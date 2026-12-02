@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="32" viewBox="0 0 216 32" role="img" aria-label="Windows x64 Installer">
+  <title>Windows x64 Installer</title>
+  <rect width="216" height="32" rx="4" fill="#1856bd"/>
+  <path fill="#fff" d="M12 8h7.5v7.5H12zm8.5 0H28v7.5h-7.5zM12 16.5h7.5V24H12zm8.5 0H28V24h-7.5z"/>
+  <text x="38" y="21" fill="#fff" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing=".5">WINDOWS x64 INSTALLER</text>
+</svg>
