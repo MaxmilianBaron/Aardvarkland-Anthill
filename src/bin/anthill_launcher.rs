@@ -2,6 +2,8 @@
 
 #[path = "../desktop_error.rs"]
 mod desktop_error;
+#[path = "../desktop_shortcuts.rs"]
+mod desktop_shortcuts;
 
 use std::io;
 use std::os::windows::process::CommandExt;
@@ -95,7 +97,19 @@ fn install(dir: &Path) -> io::Result<()> {
 fn start() -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().ok_or_else(|| error("Missing install folder"))?;
-    let only = std::env::args_os().skip(1).any(|arg| arg == "--update-only");
+    let mode = std::env::args_os().nth(1);
+    if mode.as_deref().is_some_and(|arg| arg == "--uninstall") {
+        let home = std::env::var_os("LOCALAPPDATA").ok_or_else(|| error("Missing local application folder"))?;
+        let expected = PathBuf::from(home).join("Programs").join(desktop_shortcuts::INSTALL_DIR);
+        if expected.canonicalize()? != dir.canonicalize()? {
+            return Err(error("This copy is outside the installed game folder."));
+        }
+        if desktop_error::confirm_uninstall() {
+            desktop_shortcuts::uninstall_command(dir,None,Some(std::process::id()))?.spawn()?;
+        }
+        return Ok(());
+    }
+    let only = mode.as_deref().is_some_and(|arg| arg == "--update-only");
     println!("Checking Aardvarkland updates...");
     if let Err(failure) = install(dir) {
         if only || !dir.join(GAME).is_file() { return Err(failure); }

@@ -68,6 +68,22 @@ mod tests {
             assert!(root.join(folder).join("Aardvarkland \u{2013} Anthill.lnk").is_file());
         }
         refresh(&install, Some(&root))?;
+        let cache=install.join(".aardvark-update-123-456");
+        fs::create_dir(&cache)?;
+        fs::write(cache.join("Aardvarkland-Demo-Windows.zip"), b"staged zip")?;
+        fs::write(install.join("Aardvarkland.exe"), b"downloaded game")?;
+        fs::write(install.join("LICENSE.txt"), b"downloaded license")?;
+        let save=root.join("campaign-v1.txt");
+        fs::write(&save,b"player progress")?;
+        let result=crate::desktop_shortcuts::uninstall_command(&install,Some(&root),None)?.output()?;
+        if !result.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&result.stderr).into_owned()));
+        }
+        assert!(!install.exists());
+        assert_eq!(fs::read(&save)?,b"player progress");
+        for folder in ["Desktop","Programs"] {
+            assert!(!root.join(folder).join("Aardvarkland \u{2013} Anthill.lnk").exists());
+        }
         fs::remove_dir_all(&root)
     }
 }
