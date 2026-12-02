@@ -1,3 +1,6 @@
+## v0.1.14
+- Separated campaign state, combat, enemy behavior, rendering and the HUD into dedicated modules.
+
 ## v0.1.13
 - Fixed Windows shortcut cleanup when uninstalling. A portable or installed launcher can refresh its bootstrap on subsequent launches.
 
