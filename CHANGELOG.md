@@ -1,3 +1,7 @@
+## v0.1.10
+- Switch unlocked gear with the mouse wheel, or use 1, 2 and 3.
+- Open Keybinds from the main menu or pause menu to see the controls.
+
 ## v0.1.9
 - Launch from your desktop shortcut to check for updates automatically.
 - After an update, see the changes for every intervening version in one window.

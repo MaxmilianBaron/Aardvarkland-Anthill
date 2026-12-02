@@ -87,7 +87,7 @@ extern "system" fn callback(window: Handle,id: u32,w: usize,l: isize)->isize {
     } }
 }
 
-pub struct Window { handle: Handle, mouse_hidden: bool, input: [bool;256], previous: [bool;256], primary_click: Option<(i32,i32)> }
+pub struct Window { handle: Handle, mouse_hidden: bool, input: [bool;256], previous: [bool;256], primary_click: Option<(i32,i32)>, wheel_delta:i32, wheel_steps:i32 }
 impl Window {
     pub fn new()->Result<Self,String> {
         unsafe {
@@ -99,7 +99,7 @@ impl Window {
             let handle=CreateWindowExA(0,name,b"Aardvarkland\0".as_ptr(),
                 0x10cf0000,i32::MIN,i32::MIN,1072,633,NULL,NULL,instance,NULL);
             if handle.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
-            Ok(Self{handle,mouse_hidden:false,input:[false;256],previous:[false;256],primary_click:None})
+            Ok(Self{handle,mouse_hidden:false,input:[false;256],previous:[false;256],primary_click:None,wheel_delta:0,wheel_steps:0})
         }
     }
 
@@ -115,15 +115,22 @@ impl Window {
                     let y=(msg.l>>16) as i16 as i32;
                     self.primary_click=Some((x,y));
                 }
+                if msg.window==self.handle && msg.id==0x020a {
+                    self.wheel_delta+=(msg.w>>16) as i16 as i32;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageA(&msg);
             }
             self.previous=self.input;
             let focus=GetForegroundWindow()==self.handle;
+            if !focus { self.wheel_delta=0; }
+            self.wheel_steps=self.wheel_delta/120;
+            self.wheel_delta%=120;
             self.input=std::array::from_fn(|i| focus && GetAsyncKeyState(i as i32)<0);
             true
         }
     }
+    pub fn wheel_steps(&self)->i32 { self.wheel_steps }
     pub fn focused(&self)->bool { unsafe { GetForegroundWindow()==self.handle } }
     pub fn held(&self,key: usize)->bool { self.input[key] }
     pub fn pressed(&self,key: usize)->bool { self.input[key] && !self.previous[key] }

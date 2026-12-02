@@ -28,7 +28,8 @@ pub fn main(win:&mut win32::Window,frame:&mut [u32],path:Option<&Path>)->Option<
                     return Chapter::all().nth(selected).map(Start::Practice);
                 }
             }
-            3=>{
+            3=>keybinds(win,frame),
+            4=>{
                 let _=std::process::Command::new("explorer.exe")
                     .arg("https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/issues/new/choose").spawn();
             }
@@ -37,8 +38,8 @@ pub fn main(win:&mut win32::Window,frame:&mut [u32],path:Option<&Path>)->Option<
     }
 }
 
-fn main_options(has_checkpoint:bool)->[(&'static str,bool);5] {
-    [("Continue",has_checkpoint),("New Campaign",true),("Select Map",true),("Feedback",true),("Quit",true)]
+fn main_options(has_checkpoint:bool)->[(&'static str,bool);6] {
+    [("Continue",has_checkpoint),("New Campaign",true),("Select Map",true),("Keybinds",true),("Feedback",true),("Quit",true)]
 }
 
 pub fn preview(path:Option<&Path>)->Result<(),String> {
@@ -50,19 +51,82 @@ pub fn preview(path:Option<&Path>)->Result<(),String> {
 }
 
 pub fn pause(win:&mut win32::Window,frame:&mut [u32],chapter:Chapter)->Pause {
-    match choose(win,frame,"Paused",chapter.title(),&[("Resume",true),("Restart Map",true),("Main Menu",true),("Quit",true)],0) {
-        Some(1)=>Pause::Restart,Some(2)=>Pause::MainMenu,Some(3)=>Pause::Quit,
-        None if !win.focused()=>Pause::MainMenu,
-        _=>Pause::Resume,
+    loop {
+        match choose(win,frame,"Paused",chapter.title(),
+            &[("Resume",true),("Restart Map",true),("Keybinds",true),("Main Menu",true),("Quit",true)],0) {
+            Some(1)=>return Pause::Restart,
+            Some(2)=>keybinds(win,frame),
+            Some(3)=>return Pause::MainMenu,
+            Some(4)=>return Pause::Quit,
+            None if !win.focused()=>return Pause::MainMenu,
+            _=>return Pause::Resume,
+        }
     }
+}
+
+fn keybinds(win:&mut win32::Window,frame:&mut [u32]) {
+    let mut pacer=win32::FramePacer::new();
+    win.aim(false);
+    let mut view=Vec::new();
+    while win.poll() {
+        let back_at=|(x,y):(i32,i32)| (438..618).contains(&x) && (KEYBINDS_BACK_Y..KEYBINDS_BACK_Y+42).contains(&y);
+        if win.pressed(27) || win.pressed(13) || win.primary_click_in_frame().is_some_and(back_at) {
+            break;
+        }
+        let hover=win.cursor_in_frame().is_some_and(back_at);
+        if view.is_empty() {
+            draw_keybinds(frame);
+            view.extend_from_slice(frame);
+        }
+        frame.copy_from_slice(&view);
+        draw_keybinds_back(frame,hover);
+        win.present(frame,WIDTH,HEIGHT);
+        pacer.wait();
+    }
+}
+
+fn draw_keybinds(frame:&mut [u32]) {
+    draw_panel(frame,"Keybinds","Keyboard and mouse");
+    let bindings=[
+        ("Move","W A S D"),
+        ("Aim","Mouse / Left and Right"),
+        ("Sprint","Shift"),
+        ("Fire","Left Mouse (hold to fire)"),
+        ("Switch gear","Wheel Up / Down or 1 / 2 / 3"),
+        ("Doors and levers","Space"),
+        ("Automap","Tab"),
+        ("Pause / Restart","Esc / R"),
+        ("Capture / Palette / Music","F1 / F3 / F8"),
+    ];
+    for (row,(action,key)) in bindings.into_iter().enumerate() {
+        let y=200+row as i32*27;
+        ui_rect(frame,1,238,y,580,24,if row%2==0 {0x30231f} else {0x291e1a});
+        ui_label(frame,1,249,y+4,action,2,0xe4c3a7);
+        ui_label(frame,1,802-key.len() as i32*12,y+4,key,2,0xffd0a0);
+    }
+    ui_center(frame,1,528,503,"Esc or Enter to return",2,0xa78a79);
+}
+
+pub fn preview_keybinds()->Result<(),String> {
+    let mut frame=vec![0;WIDTH*HEIGHT];
+    draw_keybinds(&mut frame);
+    draw_keybinds_back(&mut frame,false);
+    write_preview("Aardvarkland-Keybinds.bmp",frame).map_err(|error|error.to_string())
+}
+
+const KEYBINDS_BACK_Y:i32=454;
+
+fn draw_keybinds_back(frame:&mut [u32],hover:bool) {
+    ui_rect(frame,1,438,KEYBINDS_BACK_Y,180,42,if hover {0x784c35} else {0x493026});
+    ui_center(frame,1,528,KEYBINDS_BACK_Y+10,"Back",3,0xffdfad);
 }
 
 const ROW_LEFT:i32=288;
 const ROW_TOP:i32=202;
 const ROW_WIDTH:i32=480;
-const ROW_HEIGHT:i32=43;
-const ROW_STRIDE:i32=53;
-const VISIBLE_ROWS:usize=5;
+const ROW_HEIGHT:i32=37;
+const ROW_STRIDE:i32=45;
+const VISIBLE_ROWS:usize=6;
 
 fn option_at(options:&[(&str,bool)],selected:usize,(x,y):(i32,i32))->Option<usize> {
     let offset=y-ROW_TOP;
@@ -103,7 +167,7 @@ fn choose(win:&mut win32::Window,frame:&mut [u32],title:&str,subtitle:&str,optio
     None
 }
 
-fn draw(frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],selected:usize) {
+fn draw_panel(frame:&mut [u32],title:&str,subtitle:&str) {
     static BACKDROP:OnceLock<Vec<u32>>=OnceLock::new();
     let texture=BACKDROP.get_or_init(|| {
         (0..WIDTH*HEIGHT).map(|p| {
@@ -120,13 +184,18 @@ fn draw(frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],selecte
     ui_rect(frame,1,267,186,522,2,0x79523a);
     ui_center(frame,1,cx,105,title,5,0xffd0a0);
     ui_center(frame,1,cx,157,subtitle,2,0xaac7b7);
+}
+
+fn draw(frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],selected:usize) {
+    draw_panel(frame,title,subtitle);
+    let cx=WIDTH as i32/2;
     let first=selected.saturating_sub(VISIBLE_ROWS-1);
     for (row,&(label,enabled)) in options.iter().skip(first).take(VISIBLE_ROWS).enumerate() {
         let y=ROW_TOP+row as i32*ROW_STRIDE;
         let active=row+first==selected;
         ui_rect(frame,1,ROW_LEFT,y,ROW_WIDTH,ROW_HEIGHT,if active {0x784c35} else {0x33231f});
         ui_rect(frame,1,ROW_LEFT,y,3,ROW_HEIGHT,if active {0xe8a45e} else {0x533a2e});
-        ui_center(frame,1,cx,y+12,label,3,if active {0xffdfad} else if enabled {0xe4c3a7} else {0x9e8b81});
+        ui_center(frame,1,cx,y+8,label,3,if active {0xffdfad} else if enabled {0xe4c3a7} else {0x9e8b81});
     }
     ui_center(frame,1,cx,484,"Mouse Or Arrows    Click Or Enter    Esc Back",2,0xa78a79);
 }
@@ -143,5 +212,6 @@ mod tests {
         assert_eq!(option_at(&options,1,(ROW_LEFT,ROW_TOP+ROW_STRIDE+ROW_HEIGHT)),None);
         assert_eq!(option_at(&options,1,(ROW_LEFT+ROW_WIDTH,ROW_TOP+ROW_STRIDE)),None);
         assert_eq!(option_at(&options,1,(ROW_LEFT,ROW_TOP+4*ROW_STRIDE)),Some(4));
+        assert_eq!(option_at(&options,1,(ROW_LEFT,ROW_TOP+5*ROW_STRIDE)),Some(5));
     }
 }

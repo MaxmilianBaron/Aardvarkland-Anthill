@@ -478,6 +478,15 @@ impl Game {
         self.next_tool=Some(tool);
         self.swap=SWAP_TIME;
     }
+    fn cycle_tool(&mut self,steps:i32) {
+        let options=[(Tool::Tongue,true),(Tool::Resonator,self.owned),(Tool::Riveter,self.riveter)];
+        let available=options.iter().filter(|(_,unlocked)| *unlocked);
+        let count=available.clone().count() as i32;
+        let current=available.clone().position(|(tool,_)| *tool==self.tool).unwrap_or(0) as i32;
+        let target=(current+steps.rem_euclid(count)).rem_euclid(count) as usize;
+        if let Some((tool,_))=available.into_iter().nth(target) { self.equip(*tool); }
+    }
+
     fn tick_equip(&mut self,dt:f32) {
         self.swap=(self.swap-dt).max(0.0);
         if self.swap<=SWAP_IN {
@@ -2450,6 +2459,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         audio::select_music(g.chapter.score());
         let (mut capture,mut automap_open)=(true,false);
         let mut block_primary=true;
+        let mut queued_wheel=0i32;
         let mut last=Instant::now();
         let mut pacer=win32::FramePacer::new();
         while win.poll() {
@@ -2458,6 +2468,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             last=now;
             let restart=if win.pressed(27) {
                 block_primary=true;
+                queued_wheel=0;
                 match menu::pause(&mut win,&mut frame,g.chapter) {
                     Pause::Resume=>false,
                     Pause::Restart=>true,
@@ -2467,6 +2478,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             } else {win.pressed(b'R' as usize)};
             if restart {
                 g=entry.clone();
+                queued_wheel=0;
                 next_entry=None;
                 automap_open=false;
             }
@@ -2505,9 +2517,15 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 let (f,s)=(axis(87,83),axis(68,65));
                 let level=g.level(map);
                 g.move_player(&level,f,s,win.held(16),dt);
-                if win.pressed(b'1' as usize) { g.equip(Tool::Tongue); }
-                if win.pressed(b'2' as usize) { g.equip(Tool::Resonator); }
-                if win.pressed(b'3' as usize) { g.equip(Tool::Riveter); }
+                queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
+                let direct_tool=[Tool::Tongue,Tool::Resonator,Tool::Riveter].into_iter()
+                    .zip(b'1'..=b'3').find(|(_,key)|win.pressed(*key as usize));
+                if let Some((tool,_))=direct_tool {
+                    queued_wheel=0;
+                    g.equip(tool);
+                } else if g.swap<=0.0 && queued_wheel!=0 {
+                    g.cycle_tool(std::mem::take(&mut queued_wheel));
+                }
                 if win.pressed(b' ' as usize) { g.use_control(&level); }
                 if fire { g.attack(&level); }
                 g.tick_ant(&level,dt);
@@ -2558,6 +2576,7 @@ fn main()->Result<(),String> {
             checkpoint::check()?;
             full_run::check_campaign_saves()?;
         }
+        Some("--preview-keybinds") => menu::preview_keybinds()?,
         Some("--preview-menu") => menu::preview(checkpoint::Checkpoint::path().as_deref().ok())?,
         Some("--probe-checkpoint") => {
             let path=checkpoint::Checkpoint::path().map_err(|error|error.to_string())?;
@@ -2678,4 +2697,26 @@ fn main()->Result<(),String> {
         _ => play(None)?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tool_wheel_tests {
+    use super::*;
+
+    #[test]
+    fn wheel_wraps_both_directions_and_skips_locked_gear() {
+        let mut game=Game::new();
+        game.cycle_tool(1);
+        assert!(game.next_tool.is_none());
+        game.riveter=true;
+        game.cycle_tool(1);
+        assert!(game.next_tool==Some(Tool::Riveter));
+        game.tick_equip(SWAP_TIME);
+        game.owned=true;
+        game.cycle_tool(-1);
+        assert!(game.next_tool==Some(Tool::Resonator));
+        game.tick_equip(SWAP_TIME);
+        game.cycle_tool(2);
+        assert!(game.next_tool==Some(Tool::Tongue));
+    }
 }
