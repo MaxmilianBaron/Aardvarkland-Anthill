@@ -1,0 +1,11 @@
+name: Demo feedback
+description: Share impressions on combat, maps, controls, or presentation
+title: "[Feedback]: "
+body:
+  - type: textarea
+    id: comments
+    attributes:
+      label: Your feedback
+      description: Tell us what worked for you and what you would change. Mention the map if relevant. Issues are public.
+    validations:
+      required: true

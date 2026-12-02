@@ -1,0 +1,25 @@
+name: Bug report
+description: Report a crash, gameplay issue, or launcher problem
+title: "[Bug]: "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Demo version and Windows version
+      description: Check DEMO-VERSION.txt in the extracted demo folder.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the map, location, and what you did before the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened and what you expected
+      description: Screenshots or short clips are welcome. Issues are public, so leave out personal data.
+    validations:
+      required: true
