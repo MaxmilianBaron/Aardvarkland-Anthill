@@ -17,6 +17,10 @@ impl Action {
          "Sprint","Doors and levers","Automap","Restart map","Equip tongue","Equip Resonator",
          "Equip Riveter","Toggle music"][self as usize]
     }
+    fn id(self) -> &'static str {
+        ["forward", "backward", "left", "right", "turn-left", "turn-right", "sprint",
+            "interact", "map", "restart", "tongue", "resonator", "riveter", "music-toggle"][self as usize]
+    }
 }
 
 #[derive(Clone,Copy)]
@@ -32,15 +36,43 @@ impl Default for Settings {
 
 impl Settings {
     pub fn path()->Option<PathBuf> {
-        crate::checkpoint::Checkpoint::path().ok().map(|path|path.with_file_name("settings-v1.txt"))
+        crate::checkpoint::Checkpoint::path().ok().map(|path|path.with_file_name("settings-v2.txt"))
     }
 
     pub fn load(path:Option<&Path>)->Self {
-        path.and_then(|path|std::fs::read_to_string(path).ok())
-            .and_then(|text|Self::parse(&text)).unwrap_or_default()
+        path.and_then(|path| crate::profile_store::load(path, Self::parse).ok().flatten()
+            .or_else(|| crate::profile_store::load(&path.with_file_name("settings-v1.txt"), Self::parse_v1).ok().flatten()))
+            .unwrap_or_default()
     }
 
     fn parse(text:&str)->Option<Self> {
+        let mut lines=text.lines();
+        if lines.next()? != "anthill-settings-2" { return None; }
+        let mut settings=Self::default();
+        let mut bindings=[None; Action::ALL.len()];
+        let mut seen_master=false;
+        let mut seen_music=false;
+        for line in lines {
+            let (id, value)=line.split_once('=')?;
+            if id == "master-volume" || id == "music-volume" {
+                let (volume, seen)=if id == "master-volume" { (&mut settings.master, &mut seen_master) }
+                    else { (&mut settings.music, &mut seen_music) };
+                *volume=value.parse().ok()?;
+                if *volume>100 || *seen {return None;}
+                *seen=true;
+            } else if let Some(action)=Action::ALL.into_iter().find(|action|action.id()==id) {
+                let code=value.parse().ok()?;
+                if !valid_key(code) || bindings.contains(&Some(code)) || bindings[action as usize].is_some() {return None;}
+                bindings[action as usize]=Some(code);
+            }
+        }
+        for (action, code) in Action::ALL.into_iter().zip(bindings) {
+            if let Some(code)=code {settings.rebind(action, code);}
+        }
+        Some(settings)
+    }
+
+    fn parse_v1(text:&str)->Option<Self> {
         let mut values=text.split_ascii_whitespace();
         if values.next()? != "anthill-settings-1" { return None; }
         let mut settings=Self::default();
@@ -56,23 +88,16 @@ impl Settings {
     }
 
     fn encode(self)->String {
-        let mut text=String::from("anthill-settings-1");
-        for key in self.keys { text.push_str(&format!(" {key}")); }
-        text.push_str(&format!(" {} {}\n",self.master,self.music));
+        use std::fmt::Write;
+        let mut text=String::from("anthill-settings-2\n");
+        for action in Action::ALL { let _=writeln!(text, "{}={}", action.id(), self.key(action)); }
+        let _=writeln!(text, "master-volume={}\nmusic-volume={}", self.master,self.music);
         text
     }
 
     pub fn save(self,path:Option<&Path>)->io::Result<()> {
-        use io::Write;
         let path=path.ok_or_else(||io::Error::other("Settings folder unavailable"))?;
-        std::fs::create_dir_all(path.parent().ok_or_else(||io::Error::other("Settings folder unavailable"))?)?;
-        let temp=path.with_extension(format!("{}.tmp",std::process::id()));
-        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        let result=file.write_all(self.encode().as_bytes()).and_then(|_|file.sync_all());
-        drop(file);
-        let result=result.and_then(|_|std::fs::rename(&temp,path));
-        if result.is_err() {let _=std::fs::remove_file(temp);}
-        result
+        crate::profile_store::save(path, self.encode().as_bytes(), Self::parse)
     }
 
     pub fn key(self,action:Action)->usize {usize::from(self.keys[action as usize])}
@@ -115,5 +140,16 @@ mod tests {
         assert_eq!(decoded.key(Action::Interact),b'W' as usize);
         assert_eq!(decoded.music,42);
         assert!(Settings::parse("invalid").is_none());
+    }
+
+    #[test]
+    fn named_settings_can_be_extended_and_legacy_settings_are_readable() {
+        let legacy=Settings::parse_v1("anthill-settings-1 87 83 65 68 37 39 16 32 9 82 49 50 51 119 92 44").unwrap();
+        assert_eq!((legacy.master,legacy.music),(92,44));
+        let text="anthill-settings-2\nnew-feature=foo\nmusic-volume=44\ninteract=87\n";
+        let extended=Settings::parse(text).unwrap();
+        assert_eq!((extended.key(Action::Interact),extended.key(Action::Forward)),(87,32));
+        assert_eq!(extended.music,44);
+        assert!(Settings::parse("anthill-settings-2\nforward=88\nleft=88\n").is_none());
     }
 }

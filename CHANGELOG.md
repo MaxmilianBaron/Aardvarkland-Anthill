@@ -1,3 +1,10 @@
+## v0.1.12
+- Updates verify the publisher's signature before installing. The previous version stays available if installation fails. The launcher shows update progress and offers offline play.
+- Fixed invisible collisions with dormant enemies. Enemies wake up when there is room for them to enter the fight.
+- Made simulation timing independent of frame rate. Mouse aim uses relative input when available.
+- The game retries the default audio device after an interruption.
+- Campaign checkpoints and settings preserve a backup. One running game can write to a profile at a time.
+
 ## v0.1.11
 - Change and save keyboard bindings from Keybinds.
 - Set game and music volume separately in Sounds.

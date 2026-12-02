@@ -1,7 +1,11 @@
+mod simulation;
 mod settings;
 mod update_notes;
-mod desktop_install;
-mod desktop_shortcuts;
+mod file_store;
+mod profile_store;
+mod desktop_error;
+#[allow(dead_code)]
+mod release_paths;
 mod checkpoint;
 mod menu;
 mod relay;
@@ -33,7 +37,8 @@ use win32::{HEIGHT, WIDTH};
 
 const W: usize = 32;
 const H: usize = 27;
-type Map = [[u8; W]; H];
+mod world;
+use world::{Geometry,Map};
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Point { x: f32, y: f32 }
@@ -82,29 +87,6 @@ fn clear(map:&Map,p:Point,core:bool)->bool {
         !solid(map,(p.x+dx).floor() as i32,(p.y+dy).floor() as i32,core)))
 }
 fn distance(a:Point,b:Point)->f32 { (a.x-b.x).hypot(a.y-b.y) }
-fn floor_at(x:i32,y:i32)->f32 {
-    if x==21 && y==20 { return 0.22; }
-    if (20..=22).contains(&x) && (21..=23).contains(&y) { return 0.44; }
-    if x==DOOR_X as i32 && y>DOOR_Y as i32 { return -0.22*(y-DOOR_Y as i32) as f32; }
-    if (9..=10).contains(&x) && (13..=14).contains(&y) { return 0.44; }
-    if (9..=11).contains(&x) && (12..=14).contains(&y) { return 0.22; }
-    if (14..=16).contains(&x) && y==7 { return 0.44; }
-    if (11..=13).contains(&x) && (4..=8).contains(&y) {
-        return match y { 8=>0.22,7=>0.44,_=>0.66 };
-    }
-    if (16..=19).contains(&x) && (3..=8).contains(&y) {
-        return match y { 8=>0.22,7=>0.44,_=>0.66 };
-    }
-    if (8..=13).contains(&x) && (4..=6).contains(&y) { return 0.66; }
-    if x==7 && (4..=6).contains(&y) { return 0.44; }
-    if x==6 && (4..=6).contains(&y) { return 0.22; }
-    0.0
-}
-fn floor(p:Point)->f32 { floor_at(p.x.floor() as i32,p.y.floor() as i32) }
-fn ceiling_at(x:i32,y:i32)->f32 {
-    if (9..=20).contains(&x) && (3..=15).contains(&y) { 1.72 } else { floor_at(x,y)+1.12 }
-}
-fn legal_step(from:Point,to:Point)->bool { (floor(from)-floor(to)).abs()<=0.235 }
 const PLAYER_RADIUS:f32=0.24;
 
 fn walk(map:&Map,p:&mut Point,dx:f32,dy:f32,core:bool) {
@@ -116,7 +98,7 @@ fn walk_blocked(map:&Map,p:&mut Point,dx:f32,dy:f32,core:bool,blocked:&impl Fn(P
     for _ in 0..steps {
         for delta in [point(dx/steps as f32,0.0),point(0.0,dy/steps as f32)] {
             let next=point(p.x+delta.x,p.y+delta.y);
-            if clear(map,next,core) && legal_step(*p,next) && !blocked(*p,next) { *p=next; }
+            if clear(map,next,core) && map.legal_step(*p,next) && !blocked(*p,next) { *p=next; }
         }
     }
 }
@@ -150,13 +132,13 @@ fn trace(map:&Map,p:Point,dx:f32,dy:f32,core:bool,mut visit:impl FnMut(i32,i32,H
 fn visible(map:&Map,a:Point,b:Point,core:bool)->bool {
     let d=distance(a,b);
     if d<0.001 { return true; }
-    let from=floor(a)+0.56;
-    let to=floor(b)+0.48;
+    let from=map.floor(a)+0.56;
+    let to=map.floor(b)+0.48;
     let mut occluded=false;
     let wall=trace(map,a,(b.x-a.x)/d,(b.y-a.y)/d,core,|_,_,edge| {
         if edge.distance>=d { return; }
         let z=from+(to-from)*edge.distance/d;
-        if z<=floor_at(edge.x,edge.y) || z>=ceiling_at(edge.x,edge.y) { occluded=true; }
+        if z<=map.floor_at(edge.x,edge.y) || z>=map.ceiling_at(edge.x,edge.y) { occluded=true; }
     });
     !occluded && wall.distance>=d
 }
@@ -242,25 +224,25 @@ struct Acid {
     pos:Point, height:f32, velocity:Point, vertical_speed:f32, time:f32, splash:bool,
 }
 impl Acid {
-    fn new(from:Point,to:Point)->Self {
+    fn new(map:&Map,from:Point,to:Point)->Self {
         let travel=distance(from,to).max(0.35)/ACID_SPEED;
-        Self{pos:from,height:floor(from)+0.62,velocity:point((to.x-from.x)/travel,(to.y-from.y)/travel),
-            vertical_speed:(floor(to)+0.48-floor(from)-0.62)/travel,time:2.1,splash:false}
+        Self{pos:from,height:map.floor(from)+0.62,velocity:point((to.x-from.x)/travel,(to.y-from.y)/travel),
+            vertical_speed:(map.floor(to)+0.48-map.floor(from)-0.62)/travel,time:2.1,splash:false}
     }
     fn from_mouth(ant:&Ant,target:Point,map:&Map,core:bool)->Self {
         let (sin,cos)=ant.heading.sin_cos();
         let mouth=point(ant.pos.x+cos*MOUTH_FORWARD-sin*MOUTH_OFFSET,
             ant.pos.y+sin*MOUTH_FORWARD+cos*MOUTH_OFFSET);
-        let height=floor(ant.pos)+MOUTH_HEIGHT;
-        let mut acid=Self::new(mouth,target);
+        let height=map.floor(ant.pos)+MOUTH_HEIGHT;
+        let mut acid=Self::new(map,mouth,target);
         acid.height=height;
         let travel=distance(mouth,target).max(0.35)/ACID_SPEED;
-        acid.vertical_speed=(floor(target)+0.48-height)/travel;
+        acid.vertical_speed=(map.floor(target)+0.48-height)/travel;
         let reach=distance(ant.pos,mouth);
         let direction=point((mouth.x-ant.pos.x)/reach,(mouth.y-ant.pos.y)/reach);
         let wall=trace(map,ant.pos,direction.x,direction.y,core,|_,_,_|{});
         let (x,y)=(mouth.x.floor() as i32,mouth.y.floor() as i32);
-        if wall.distance<=reach || height<=floor_at(x,y) || height>=ceiling_at(x,y) {
+        if wall.distance<=reach || height<=map.floor_at(x,y) || height>=map.ceiling_at(x,y) {
             let stop=(wall.distance-0.02).clamp(0.0,reach-0.02);
             acid.pos=point(ant.pos.x+direction.x*stop,ant.pos.y+direction.y*stop);
             acid.splash();
@@ -276,7 +258,7 @@ impl Acid {
 #[derive(Clone)]
 struct Game {
     pos:Point, angle:f32, core:bool, objective_at:Option<f32>, finished:bool, chapter:Chapter, episode_time:f32, results_age:f32, death_age:f32, hurt_side:f32, pickup_flash:Option<(u32,f32)>, spit_cd:f32, survey:automap::Survey,
-    ants:Vec<Ant>, hp:u8, armor:u8, blood:Vec<Blood>, acid:Vec<Acid>, tongue:f32, pulse:f32, pulse_cd:f32, hurt:f32,
+    ants:Vec<Ant>, active_ants:Vec<bool>, hp:u8, armor:u8, blood:Vec<Blood>, acid:Vec<Acid>, tongue:f32, pulse:f32, pulse_cd:f32, hurt:f32,
     view_floor:f32, velocity:Point, gait:f32, stride:f32, lean:f32, sound:Option<Sound>, ant_sound:Option<Sound>, tool:Tool, next_tool:Option<Tool>, swap:f32, owned:bool, ammo:u8, riveter:bool, rivets:u8,  rivet_reload:f32, cache:bool, time:f32, door:f32,
     collected:Vec<bool>, secret_progress:Vec<(f32,bool)>, secret_notice:Option<(&'static str,f32)>, armory_door:f32, cache_door:f32, core_gate:f32, lift_gate:f32, lift_timer:f32,
     lift_ride:f32, lift_found:bool, armory_found:bool,
@@ -287,14 +269,27 @@ impl Game {
         let map=chapter.definition();
         Self{pos:map.entry,angle:map.angle,core:false,objective_at:None,finished:false,chapter,episode_time:0.0,results_age:0.0,death_age:0.0,hurt_side:0.0,pickup_flash:None,spit_cd:0.0,survey:[0;H],
              ants:map.spawns.iter().map(|spawn|spawn.create()).collect(),
+             active_ants:map.spawns.iter().map(|spawn|matches!(spawn.when,Activation::Always)).collect(),
              hp:PLAYER_HP,armor:0,blood:Vec::new(),acid:Vec::new(),tongue:0.0,pulse:0.0,pulse_cd:0.0,hurt:0.0,
-             view_floor:floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,
+             view_floor:map.geometry.floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,
              tool:Tool::Tongue,next_tool:None,swap:0.0,owned:false,ammo:0,riveter:false,rivets:0,rivet_reload:0.0,cache:false,time:0.0,door:0.0,
              collected:vec![false;map.pickups.len()],secret_progress:vec![(0.0,false);map.secrets.len()],secret_notice:None,armory_door:0.0,cache_door:0.0,core_gate:0.0,lift_gate:0.0,lift_timer:0.0,
              lift_ride:0.0,lift_found:false,armory_found:false}
     }
     fn enemy_active(&self,index:usize)->bool {
-        self.chapter.definition().spawns.get(index).is_some_and(|spawn|spawn.when.met(self))
+        self.active_ants.get(index).copied().unwrap_or(false)
+    }
+    fn activate_ants(&mut self) {
+        let requirements=ActivationState::from_game(self);
+        for (index,spawn) in self.chapter.definition().spawns.iter().enumerate() {
+            if self.active_ants[index] || !requirements.met(spawn.when) {continue;}
+            let ant=&self.ants[index];
+            let has_room=distance(ant.pos,self.pos)>=ant.radius()+PLAYER_RADIUS
+                && self.ants.iter().zip(&self.active_ants).all(|(other,active)| {
+                    !active || other.hp==0 || distance(ant.pos,other.pos)>=ant.radius()+other.radius()
+                });
+            self.active_ants[index]=has_room;
+        }
     }
     fn secrets(&self)->usize {
         [self.armory_found,self.cache,self.lift_found].into_iter().filter(|found|*found).count()
@@ -316,6 +311,7 @@ impl Game {
                 self.secret_notice=Some((secret.name,self.time+2.25));
             }
         }
+        self.activate_ants();
         if self.door_open() && (map.exit.reached)(self.pos) { self.finished=true; }
     }
     fn armory_open(&self)->bool { self.armory_door>=OPEN_TIME }
@@ -347,7 +343,8 @@ impl Game {
     }
     fn lift_boarding(&self)->bool { self.lift_timer>0.0 && self.lift_ride==0.0 }
     fn on_lift(&self)->bool {
-        self.pos.x.floor() as usize==LIFT_ENTRY.0 && self.pos.y.floor() as usize==LIFT_ENTRY.1
+        self.chapter.definition().burrow_mechanisms
+            && self.pos.x.floor() as usize==LIFT_ENTRY.0 && self.pos.y.floor() as usize==LIFT_ENTRY.1
     }
     fn door_motion(&self,material:u8)->Option<f32> {
         let phase=match material {
@@ -434,7 +431,8 @@ impl Game {
     fn walk_player(&mut self,map:&Map,dx:f32,dy:f32) {
         let ants=&self.ants;
         walk_blocked(map,&mut self.pos,dx,dy,self.core,&|from,next|
-            ants.iter().any(|ant|ant.hp>0 && body_blocks(from,next,ant.pos,PLAYER_RADIUS+ant.radius())));
+            ants.iter().zip(&self.active_ants).any(|(ant,active)|*active && ant.hp>0
+                && body_blocks(from,next,ant.pos,PLAYER_RADIUS+ant.radius())));
     }
     fn move_player(&mut self,map:&Map,forward:f32,side:f32,sprint:bool,dt:f32) {
         if self.lift_ride>0.0 && self.lift_ride<LIFT_ASCENT && self.on_lift() {
@@ -479,13 +477,13 @@ impl Game {
         self.next_tool=Some(tool);
         self.swap=SWAP_TIME;
     }
-    fn cycle_tool(&mut self,steps:i32) {
+    fn cycled_tool(&self,steps:i32)->Option<Tool> {
         let options=[(Tool::Tongue,true),(Tool::Resonator,self.owned),(Tool::Riveter,self.riveter)];
         let available=options.iter().filter(|(_,unlocked)| *unlocked);
         let count=available.clone().count() as i32;
         let current=available.clone().position(|(tool,_)| *tool==self.tool).unwrap_or(0) as i32;
         let target=(current+steps.rem_euclid(count)).rem_euclid(count) as usize;
-        if let Some((tool,_))=available.into_iter().nth(target) { self.equip(*tool); }
+        available.into_iter().nth(target).map(|(tool,_)|*tool).filter(|tool|*tool!=self.tool)
     }
 
     fn tick_equip(&mut self,dt:f32) {
@@ -496,7 +494,7 @@ impl Game {
     }
     fn spray(&mut self,pos:Point,lethal:bool,shattered:bool,species:usize) {
         let amount=if shattered {36} else if lethal {15} else {8};
-        let ground=floor(pos);
+        let ground=self.chapter.definition().geometry.floor(pos);
         for n in 0..amount {
             let yaw=if shattered {n as f32*2.39996} else {self.angle+(n as f32*2.39996).sin()*1.7};
             let speed=(0.36+(n%6) as f32*0.21)*if shattered {2.35} else {1.0};
@@ -654,7 +652,7 @@ impl Game {
             self.lift_gate=(self.lift_gate-dt).max(0.0);
         }
         if self.lift_ride>0.0 { self.lift_ride=(self.lift_ride+dt).min(LIFT_ASCENT); }
-        let standing=if self.on_lift() {self.platform_height()} else {floor(self.pos)};
+        let standing=if self.on_lift() {self.platform_height()} else {map.floor(self.pos)};
         self.view_floor+=(standing-self.view_floor)*(dt*12.0).min(1.0);
         for drop in self.blood.iter_mut().filter(|drop|!drop.landed) {
             let next=point(drop.pos.x+drop.vx*dt,drop.pos.y+drop.vy*dt);
@@ -666,7 +664,7 @@ impl Game {
             }
             drop.z+=drop.vz*dt;
             drop.vz-=8.8*dt;
-            let ground=floor(drop.pos)+if drop.fragment>0 && drop.pattern!=255 {drop.size*0.26} else {0.006};
+            let ground=map.floor(drop.pos)+if drop.fragment>0 && drop.pattern!=255 {drop.size*0.26} else {0.006};
             if drop.z<=ground {
                 drop.z=ground;
                 drop.landed=true;
@@ -681,7 +679,7 @@ impl Game {
                 let next=point(acid.pos.x+acid.velocity.x*step,acid.pos.y+acid.velocity.y*step);
                 let height=acid.height+acid.vertical_speed*step;
                 let (x,y)=(next.x.floor() as i32,next.y.floor() as i32);
-                if solid(map,x,y,self.core) || height<=floor_at(x,y) || height>=ceiling_at(x,y) {
+                if solid(map,x,y,self.core) || height<=map.floor_at(x,y) || height>=map.ceiling_at(x,y) {
                     acid.splash();
                     break;
                 }
@@ -703,8 +701,8 @@ impl Game {
             if *motion>0.0 { *motion=(*motion+dt).min(OPEN_TIME); }
         }
         self.spit_cd=(self.spit_cd-dt).max(0.0);
-        let activation=ActivationState::from_game(self);
-        let spawns=self.chapter.definition().spawns;
+        self.activate_ants();
+        let active_ants=&self.active_ants;
         for i in 0..self.ants.len() {
             let (before,tail)=self.ants.split_at_mut(i);
             let (ant,after)=tail.split_first_mut().expect("index is in bounds");
@@ -714,19 +712,20 @@ impl Game {
                 if ant.death_slime && previous<0.44 && ant.fall>=0.44 {
                     for (n,reach) in [-0.12,0.14,0.31,0.46].into_iter().enumerate() {
                         let out=point(ant.pos.x+ant.heading.cos()*reach,ant.pos.y+ant.heading.sin()*reach);
-                        let pos=if clear(map,out,self.core) && legal_step(ant.pos,out) {out} else {ant.pos};
-                        self.blood.push(Blood{pos,z:floor(pos)+0.006,vx:0.0,vy:0.0,vz:0.0,
+                        let pos=if clear(map,out,self.core) && map.legal_step(ant.pos,out) {out} else {ant.pos};
+                        self.blood.push(Blood{pos,z:map.floor(pos)+0.006,vx:0.0,vy:0.0,vz:0.0,
                             landed:true,size:[0.22,0.18,0.12,0.08][n],fragment:4,pattern:255,species:ant.species()});
                     }
                 }
                 continue;
             }
-            if !activation.met(spawns[i].when) { continue; }
+            if !active_ants[i] { continue; }
             let radius=ant.radius();
             let player=self.pos;
             let block=|from,next| body_blocks(from,next,player,radius+PLAYER_RADIUS)
-                || before.iter().chain(after.iter()).any(|other|
-                    other.hp>0 && body_blocks(from,next,other.pos,radius+other.radius()));
+                || before.iter().zip(&active_ants[..i]).chain(after.iter().zip(&active_ants[i+1..]))
+                    .any(|(other,active)|*active && other.hp>0
+                        && body_blocks(from,next,other.pos,radius+other.radius()));
             ant.moving=false;
             ant.flinch=(ant.flinch-dt).max(0.0);
             ant.recovery=(ant.recovery-dt).max(0.0);
@@ -1208,7 +1207,7 @@ fn check_feedback()->Result<(),String> {
     let map=map();
     let mut g=Game::new();
     g.pos=point(4.5,17.5);
-    g.view_floor=floor(g.pos);
+    g.view_floor=map.floor(g.pos);
     g.angle=0.0;
     for ant in &mut g.ants { ant.hp=0; }
     for spawn in [
@@ -1316,7 +1315,7 @@ fn check_cover()->Result<(),String> {
         }
         g.ants[0].hp=0;
         g.pos=to;
-        g.acid.push(Acid::new(from,to));
+        g.acid.push(Acid::new(&map,from,to));
         let hp=g.hp;
         for _ in 0..22 {
             g.tick_ant(&map,0.02);
@@ -1336,7 +1335,7 @@ fn check_cover()->Result<(),String> {
             for dx in [-footprint,footprint] {
                 for dy in [-footprint,footprint] {
                     let p=point(supply.pos.x+dx,supply.pos.y+dy);
-                    if solid(&map,p.x.floor() as i32,p.y.floor() as i32,false) || floor(p)!=floor(supply.pos) {
+                    if solid(&map,p.x.floor() as i32,p.y.floor() as i32,false) || map.floor(p)!=map.floor(supply.pos) {
                         return Err(format!("{} pickup intersects terrain at {:?}",chapter.title(),supply.pos));
                     }
                 }
@@ -1371,19 +1370,19 @@ fn check_layout(map:&Map)->Result<(),String> {
     let entries=burrow::PICKUPS.iter().map(|pickup| (pickup.pos,pickup.size*0.5,pickup.size))
         .collect::<Vec<_>>();
     for (index,&(pos,radius,height)) in entries.iter().enumerate() {
-        let ground=floor(pos);
+        let ground=map.floor(pos);
         for y in (pos.y-radius).floor() as i32..=(pos.y+radius).floor() as i32 {
             for x in (pos.x-radius).floor() as i32..=(pos.x+radius).floor() as i32 {
                 let nearest=point(pos.x.clamp(x as f32,x as f32+1.0),pos.y.clamp(y as f32,y as f32+1.0));
                 if distance(pos,nearest)>=radius { continue; }
-                if solid(map,x,y,false) || (floor_at(x,y)-ground).abs()>0.001
-                    || ground+height>ceiling_at(x,y) {
+                if solid(map,x,y,false) || (map.floor_at(x,y)-ground).abs()>0.001
+                    || ground+height>map.ceiling_at(x,y) {
                     return Err(format!("Asset at {:.2},{:.2} intersects terrain at {x},{y}",pos.x,pos.y));
                 }
             }
         }
         for &(other,other_radius,other_height) in &entries[..index] {
-            let other_ground=floor(other);
+            let other_ground=map.floor(other);
             if ground<other_ground+other_height && other_ground<ground+height
                 && distance(pos,other)<radius+other_radius+0.03 {
                 return Err(format!("Assets at {:.2},{:.2} and {:.2},{:.2} overlap",pos.x,pos.y,other.x,other.y));
@@ -1405,11 +1404,16 @@ fn is_nursery(x:f32,y:f32)->bool {
 }
 
 fn light_pool(x:f32,y:f32,center:Point,radius:f32)->f32 {
-    (1.0-(x-center.x).hypot(y-center.y)/radius).max(0.0).powi(2)
+    let dx=f64::from(x-center.x);
+    let dy=f64::from(y-center.y);
+    let squared=dx*dx+dy*dy;
+    if squared>=f64::from(radius)*f64::from(radius) {return 0.0;}
+    let strength=(1.0-squared.sqrt() as f32/radius).max(0.0);
+    strength*strength
 }
 
 fn mirrored_texel(value:f32)->usize {
-    let period=value.rem_euclid(2.0);
+    let period=value-(value*0.5).floor()*2.0;
     ((period.min(2.0-period)*256.0) as usize).min(255)
 }
 
@@ -1482,8 +1486,8 @@ fn plane_color(wx:f32,wy:f32,t:f32,roof:bool,cozy:bool)->u32 {
         };
         rgb(channel(16),channel(8),channel(0))
     };
-    let fx=wx.rem_euclid(1.0);
-    let fy=wy.rem_euclid(1.0);
+    let fx=wx-wx.floor();
+    let fy=wy-wy.floor();
     let grit=((wx*8.0).floor() as i32*17+(wy*8.0).floor() as i32*31).rem_euclid(12) as f32;
     let rail=wx>=9.0 && wx<26.0 && (17.0..20.0).contains(&wy);
     let workshop=wx<8.0 && wy>=12.0;
@@ -1993,7 +1997,7 @@ fn route(map:&Map,start:Point,end:Point,core:bool)->Vec<Point> {
         }
         let (x,y)=((cell%W) as i32,(cell/W) as i32);
         for (a,b) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
-            if solid(map,a,b,core) || (floor_at(x,y)-floor_at(a,b)).abs()>0.235 { continue; }
+            if solid(map,a,b,core) || (map.floor_at(x,y)-map.floor_at(a,b)).abs()>0.235 { continue; }
             let n=b as usize*W+a as usize;
             if previous[n]==usize::MAX { previous[n]=cell; queue.push_back(n); }
         }
@@ -2092,7 +2096,7 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
         for ant in &mut g.ants { ant.hp=0; }
         g.ants[6]=Ant::spitter(point(17.5,9.5));
         g.pos=player;
-        g.view_floor=floor(player);
+        g.view_floor=map.floor(player);
         g
     };
     let mut preview=None;
@@ -2120,13 +2124,13 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
         let (sin,cos)=visible_shot.ants[6].heading.sin_cos();
         let expected=point(target.x+cos*MOUTH_FORWARD-sin*MOUTH_OFFSET,
             target.y+sin*MOUTH_FORWARD+cos*MOUTH_OFFSET);
-        if distance(release.pos,expected)>0.001 || (release.height-floor(target)-MOUTH_HEIGHT).abs()>0.001 {
+        if distance(release.pos,expected)>0.001 || (release.height-map.floor(target)-MOUTH_HEIGHT).abs()>0.001 {
             return Err("Projectile does not start between the mandibles".into());
         }
         preview=Some(visible_shot);
     }
     let mut blocked=trial(point(12.5,9.5));
-    blocked.acid.push(Acid::new(point(17.5,9.5),blocked.pos));
+    blocked.acid.push(Acid::new(map,point(17.5,9.5),blocked.pos));
     for _ in 0..15 { blocked.tick_ant(map,0.02); }
     if !blocked.acid.iter().any(|drop|drop.splash && drop.pos.x>=17.0) || blocked.hp!=PLAYER_HP {
         return Err("The nursery pillar fails to block an acid projectile".into());
@@ -2317,7 +2321,7 @@ fn preview(map:&Map,cozy:bool,equipped:bool,file:&str,position:Point,angle:f32)-
         g.tick_equip(SWAP_TIME+0.01);
     }
     g.pos=position;
-    g.view_floor=floor(position);
+    g.view_floor=map.floor(position);
     g.angle=angle;
     g.ants[0].heading=-1.05;
     let mut frame=vec![0;WIDTH*HEIGHT];
@@ -2353,7 +2357,7 @@ fn record(map:&Map)->std::io::Result<()> {
         g.owned=true;
         g.ammo=START_AMMO;
         g.pos=point(12.4,7.05);
-        g.view_floor=floor(g.pos);
+        g.view_floor=map.floor(g.pos);
         g.angle=FRAC_PI_2-0.18;
         let mut frame=vec![0;WIDTH*HEIGHT];
         let mut bytes=vec![0;WIDTH*HEIGHT*4];
@@ -2383,13 +2387,14 @@ fn record(map:&Map)->std::io::Result<()> {
                     if g.ants[0].charge>0.0 { backed_off=true; }
                 }
                 if i==112 { g.equip(Tool::Resonator); }
-                if i>=133+fired*16 && fired<usize::from(WORKER_HP.div_ceil(PULSE_DAMAGE)) && g.swap<=0.0 {
+                if i>=133 && fired<usize::from(WORKER_HP.div_ceil(PULSE_DAMAGE)) && g.swap<=0.0 {
                     let target=g.ants[0].pos;
                     g.angle=(target.y-g.pos.y).atan2(target.x-g.pos.x);
+                    let before=g.ammo;
                     g.attack(map);
-                    fired+=1;
+                    if g.ammo<before { fired+=1; }
                 }
-                if i==193 { g.equip(Tool::Tongue); }
+                if i>=211 && g.ants[0].hp==0 { g.equip(Tool::Tongue); }
                 if (207..281).contains(&i) {
                     if i<242 { walk(map,&mut g.pos,0.0,0.049,g.core); }
                     g.angle-=0.011;
@@ -2431,12 +2436,20 @@ fn play(start:Option<Chapter>)->Result<(),String> {
     use checkpoint::Checkpoint;
     use menu::{Pause,Start};
     use settings::{Action,Settings};
+    use simulation::{InputFrame,SimClock};
+    let path=Checkpoint::path();
+    let _profile=match path.as_ref().map_err(|error| std::io::Error::other(error.to_string()))
+        .and_then(|file| profile_store::lock(file)) {
+        Ok(lock)=>lock,
+        Err(failure)=>{
+            desktop_error::show_error(&failure);
+            return Err(failure.to_string());
+        }
+    };
     win32::detach_console();
     update_notes::show_pending();
-    desktop_install::refresh_installed_game();
     let mut win=win32::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
-    let path=Checkpoint::path();
     let mut direct=start.map(Start::Practice);
     let maps=Chapter::all().map(Chapter::layout).collect::<Vec<_>>();
     audio::select_music(music::Track::Burrow);
@@ -2464,17 +2477,25 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         let mut automap_open=false;
         let mut block_primary=true;
         let mut queued_wheel=0i32;
+        let mut clock=SimClock::default();
+        let mut pending=InputFrame::default();
         let mut last=Instant::now();
         let mut pacer=win32::FramePacer::new();
         while win.poll() {
             let now=Instant::now();
-            let dt=(now-last).as_secs_f32().min(0.04);
+            let elapsed=now-last;
+            let dt=elapsed.as_secs_f32().min(0.1);
             last=now;
             let restart=if win.pressed(27) {
                 block_primary=true;
                 queued_wheel=0;
                 match menu::pause(&mut win,&mut frame,g.chapter,&mut config,config_path.as_deref()) {
-                    Pause::Resume=>false,
+                    Pause::Resume=>{
+                        clock=SimClock::default();
+                        pending=InputFrame::default();
+                        last=Instant::now();
+                        continue;
+                    },
                     Pause::Restart=>true,
                     Pause::MainMenu=>continue 'menu,
                     Pause::Quit=>return Ok(()),
@@ -2483,6 +2504,8 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             if restart {
                 g=entry.clone();
                 queued_wheel=0;
+                clock=SimClock::default();
+                pending=InputFrame::default();
                 next_entry=None;
                 automap_open=false;
             }
@@ -2505,38 +2528,47 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             if win.pressed(config.key(Action::Map)) { automap_open=!automap_open; }
             if win.pressed(config.key(Action::Music)) { audio::toggle_music(); }
             let primary=win.held(1);
-            let fire=!block_primary && (primary || win.primary_click_in_frame().is_some());
+            let fire_pressed=!block_primary && win.primary_click_in_frame().is_some();
+            let fire_held=!block_primary && primary;
             if !primary { block_primary=false; }
             let active=!g.finished && g.hp>0 && win.focused();
             let mouse=win.aim(active);
             if active {
                 let axis=|a,b| i32::from(win.held(config.key(a))) as f32-i32::from(win.held(config.key(b))) as f32;
-                g.angle+=mouse as f32*0.0024+axis(Action::TurnRight,Action::TurnLeft)*dt*2.0;
-                let (f,s)=(axis(Action::Forward,Action::Backward),axis(Action::Right,Action::Left));
-                let level=g.level(map);
-                g.move_player(&level,f,s,win.held(config.key(Action::Sprint)),dt);
+                pending.forward=axis(Action::Forward,Action::Backward);
+                pending.strafe=axis(Action::Right,Action::Left);
+                pending.turn=axis(Action::TurnRight,Action::TurnLeft);
+                pending.sprint=win.held(config.key(Action::Sprint));
+                pending.mouse_turn+=mouse as f32*0.0024;
+                pending.fire_press|=fire_pressed;
+                pending.fire_hold=fire_held;
+                pending.interact|=win.pressed(config.key(Action::Interact));
                 queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
                 let direct_tool=[Tool::Tongue,Tool::Resonator,Tool::Riveter].into_iter()
                     .zip([Action::Tongue,Action::Resonator,Action::Riveter]).find(|(_,action)|win.pressed(config.key(*action)));
                 if let Some((tool,_))=direct_tool {
                     queued_wheel=0;
-                    g.equip(tool);
-                } else if g.swap<=0.0 && queued_wheel!=0 {
-                    g.cycle_tool(std::mem::take(&mut queued_wheel));
+                    pending.equip=Some(tool);
                 }
-                if win.pressed(config.key(Action::Interact)) { g.use_control(&level); }
-                if fire { g.attack(&level); }
-                g.tick_ant(&level,dt);
-                if g.hp>0 {
-                    g.objective();
+                for _ in 0..clock.advance(elapsed) {
+                    if pending.equip.is_none() && g.swap<=0.0 && queued_wheel!=0 {
+                        pending.equip=g.cycled_tool(std::mem::take(&mut queued_wheel));
+                    }
+                    g.step_player(map,pending.take_tick());
+                    audio::play(g.sound.take(),g.ant_sound.take());
                     if g.finished {
                         next_entry=g.chapter.next().map(|chapter|chapter.begin(Some(&g)));
                         if campaign {
                             if let Some(next)=&next_entry {save_error=save_checkpoint(&path,next);}
                         }
+                        break;
                     }
+                    if g.hp==0 {break;}
                 }
-                audio::play(g.sound.take(),g.ant_sound.take());
+            } else {
+                clock=SimClock::default();
+                pending=InputFrame::default();
+                if !win.focused() {queued_wheel=0;}
             }
             if g.hp==0 { g.death_age=(g.death_age+dt).min(1.0); }
             render(&g.level(map),&g,&mut frame,automap_open,true);
@@ -2594,6 +2626,17 @@ fn main()->Result<(),String> {
         }
         Some("--check-secrets") => { check_doors(&map)?; check_lift(&map)?; full_run::check_main_route(&map)?; }
         Some("--check-feedback") => check_feedback()?,
+        Some("--check-audio") => {
+            audio::check_device().map_err(|error| error.to_string())?;
+            println!("The default Windows audio device returned a submitted buffer.");
+        }
+        Some("--check-window") => {
+            let g=Game::new();
+            let mut frame=vec![0;WIDTH*HEIGHT];
+            render(&map,&g,&mut frame,false,true);
+            win32::check_window(&frame)?;
+            println!("A hidden Windows window presented the 1056 × 594 frame without grabbing input.");
+        }
         Some("--check-cover") => check_cover()?,
         Some("--check-assets") => check_layout(&map)?,
         Some("--check-run") => {
@@ -2669,7 +2712,7 @@ fn main()->Result<(),String> {
             let mut pickup=foundry::begin(None);
             pickup.pos=point(8.5,15.5);
             pickup.angle=-FRAC_PI_2;
-            pickup.view_floor=floor(pickup.pos);
+            pickup.view_floor=level.floor(pickup.pos);
             let mut ground=vec![0;WIDTH*HEIGHT];
             render(&level,&pickup,&mut ground,false,true);
             write_preview("AmberRun-Foundry-Pickup.bmp",ground).map_err(|e|e.to_string())?;
@@ -2682,7 +2725,7 @@ fn main()->Result<(),String> {
             }
             let mut lever=foundry::begin(None);
             lever.pos=point(24.72,17.5);
-            lever.view_floor=floor(lever.pos);
+            lever.view_floor=level.floor(lever.pos);
             for (file,door) in [("AmberRun-Lever-Idle.bmp",0.0),("AmberRun-Lever-Open.bmp",OPEN_TIME)] {
                 lever.door=door;
                 let mut frame=vec![0;WIDTH*HEIGHT];
@@ -2705,17 +2748,13 @@ mod tool_wheel_tests {
     #[test]
     fn wheel_wraps_both_directions_and_skips_locked_gear() {
         let mut game=Game::new();
-        game.cycle_tool(1);
-        assert!(game.next_tool.is_none());
+        assert!(game.cycled_tool(1).is_none());
         game.riveter=true;
-        game.cycle_tool(1);
-        assert!(game.next_tool==Some(Tool::Riveter));
-        game.tick_equip(SWAP_TIME);
+        assert!(game.cycled_tool(1)==Some(Tool::Riveter));
+        game.tool=Tool::Riveter;
         game.owned=true;
-        game.cycle_tool(-1);
-        assert!(game.next_tool==Some(Tool::Resonator));
-        game.tick_equip(SWAP_TIME);
-        game.cycle_tool(2);
-        assert!(game.next_tool==Some(Tool::Tongue));
+        assert!(game.cycled_tool(-1)==Some(Tool::Resonator));
+        game.tool=Tool::Resonator;
+        assert!(game.cycled_tool(2)==Some(Tool::Tongue));
     }
 }

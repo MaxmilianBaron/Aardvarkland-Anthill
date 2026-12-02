@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{self,Write};
+use std::io;
 use std::path::{Path,PathBuf};
 
 #[derive(Clone,Copy,Debug,PartialEq)]
@@ -36,42 +36,30 @@ impl Checkpoint {
         Ok(folder.join("campaign-v1.txt"))
     }
     pub fn load(path:&Path)->io::Result<Option<Self>> {
-        let text=match std::fs::read_to_string(path) {
-            Ok(text)=>text,
-            Err(error) if error.kind()==io::ErrorKind::NotFound=>return Ok(None),
-            Err(error)=>return Err(error),
-        };
-        let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Invalid campaign checkpoint");
+        crate::profile_store::load(path, Self::parse)
+    }
+    fn parse(text: &str) -> Option<Self> {
         let parts=text.split_ascii_whitespace().collect::<Vec<_>>();
-        let [version,chapter,hp,armor,owned,riveter,ammo,rivets,tool,time]=parts.as_slice() else { return Err(invalid()); };
-        if *version!="aardvarkland-1" {return Err(invalid());}
-        let small=|value:&str|value.parse::<u8>().map_err(|_|invalid());
-        let flag=|value:&str|match value {"0"=>Ok(false),"1"=>Ok(true),_=>Err(invalid())};
-        let chapter=Chapter::all().find(|map|map.definition().save_id==*chapter).ok_or_else(invalid)?.index();
+        let [version,chapter,hp,armor,owned,riveter,ammo,rivets,tool,time]=parts.as_slice() else { return None; };
+        if *version!="aardvarkland-1" {return None;}
+        let small=|value:&str|value.parse::<u8>().ok();
+        let flag=|value:&str|match value {"0"=>Some(false),"1"=>Some(true),_=>None};
+        let chapter=Chapter::all().find(|map|map.definition().save_id==*chapter)?.index();
         let data=Self{chapter,hp:small(hp)?,armor:small(armor)?,owned:flag(owned)?,riveter:flag(riveter)?,
-            ammo:small(ammo)?,rivets:small(rivets)?,tool:small(tool)?,time:time.parse().map_err(|_|invalid())?};
+            ammo:small(ammo)?,rivets:small(rivets)?,tool:small(tool)?,time:time.parse().ok()?};
         if data.hp==0 || data.hp>PLAYER_HP || data.armor>100 || data.tool>2
             || (data.tool==1 && !data.owned) || (data.tool==2 && !data.riveter)
             || !data.time.is_finite() || data.time<0.0 {
-            return Err(invalid());
+            return None;
         }
-        Ok(Some(data))
+        Some(data)
     }
     pub fn write(self,path:&Path)->io::Result<()> {
-        std::fs::create_dir_all(path.parent().ok_or_else(||io::Error::other("Missing checkpoint directory"))?)?;
-        let temp=path.with_extension(format!("{}.tmp",std::process::id()));
-        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        let result=(|| {
-            let map=Chapter::all().nth(self.chapter).expect("current chapter");
-            writeln!(file,"aardvarkland-1 {} {} {} {} {} {} {} {} {}",
-                map.definition().save_id,self.hp,self.armor,u8::from(self.owned),u8::from(self.riveter),
-                self.ammo,self.rivets,self.tool,self.time)?;
-            file.sync_all()
-        })();
-        drop(file);
-        let result=result.and_then(|_|std::fs::rename(&temp,path));
-        if result.is_err() {let _=std::fs::remove_file(temp);}
-        result
+        let map=Chapter::all().nth(self.chapter).expect("current chapter");
+        let text=format!("aardvarkland-1 {} {} {} {} {} {} {} {} {}\n",
+            map.definition().save_id,self.hp,self.armor,u8::from(self.owned),u8::from(self.riveter),
+            self.ammo,self.rivets,self.tool,self.time);
+        crate::profile_store::save(path, text.as_bytes(), Self::parse)
     }
 }
 
@@ -103,7 +91,11 @@ pub fn check()->Result<(),String> {
     if Checkpoint::from_entry(&restored)!=data || restored.pos!=entry.pos || restored.items()!=0 || restored.secrets()!=0 {
         return Err("Restored checkpoint does not match the new map entry".into());
     }
-    println!("Cold-process resume and replacement passed: {}. HP {}, armor {}, cells {}, rivets {}, both weapons, selected Riveter.",
+    std::fs::write(&path, b"incomplete save").map_err(|e| e.to_string())?;
+    verify_new_process(Checkpoint::from_entry(&previous))?;
+    data.write(&path).map_err(|e| e.to_string())?;
+    verify_new_process(data)?;
+    println!("Cold-process resume, replacement and backup passed: {}. HP {}, armor {}, cells {}, rivets {}, both weapons, selected Riveter.",
         data.title(),restored.hp,restored.armor,restored.ammo,restored.rivets);
     Ok(())
 }

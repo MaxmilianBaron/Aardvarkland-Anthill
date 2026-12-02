@@ -5,21 +5,28 @@ mod desktop_error;
 mod setup_ui;
 #[path = "../src/desktop_shortcuts.rs"]
 mod desktop_shortcuts;
+#[path = "../src/file_store.rs"]
+mod file_store;
+#[allow(dead_code)]
+#[path = "../src/release_paths.rs"]
+mod release_paths;
+#[allow(dead_code)]
+#[path = "../src/release_install.rs"]
+mod release_install;
 use desktop_shortcuts::{shortcuts, INSTALL_DIR};
+use release_install::{InstallLock, Stage, GAME, LAUNCHER, MARKER};
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const GAME: &str = "Aardvarkland.exe";
-const LAUNCHER: &str = "Aardvarkland-Launcher.exe";
-const VERSION: &str = "DEMO-VERSION.txt";
+const TAG: &str = include_str!(concat!(env!("ANTHILL_PAYLOAD"), "/DEMO-VERSION.txt"));
 const PAYLOAD: &[(&str, &[u8])] = &[
     (GAME, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland.exe"))),
     (LAUNCHER, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland-Launcher.exe"))),
     ("LICENSE.txt", include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/LICENSE.txt"))),
     ("START-HERE.txt", include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/START-HERE.txt"))),
-    (VERSION, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/DEMO-VERSION.txt"))),
+    (MARKER, TAG.as_bytes()),
 ];
 
 fn folder(name: &str) -> io::Result<PathBuf> {
@@ -27,41 +34,28 @@ fn folder(name: &str) -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other(format!("{name} is unavailable")))
 }
 
-fn version(text: &str) -> Option<[u32; 3]> {
-    let mut parts = text.trim().strip_prefix('v')?.split('.');
-    let values = [parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
-    parts.next().is_none().then_some(values)
-}
-
-fn copy_payload(install: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(install)?;
-    let installed = std::fs::read_to_string(install.join(VERSION)).ok().and_then(|s| version(&s));
-    let bundled = version(include_str!(concat!(env!("ANTHILL_PAYLOAD"), "/DEMO-VERSION.txt")))
-        .ok_or_else(|| io::Error::other("Invalid setup version"))?;
-    if installed.is_some_and(|v| v > bundled) && install.join(GAME).is_file()
-        && install.join(LAUNCHER).is_file() {
-        println!("Keeping the newer installed version.");
-        return Ok(());
+fn copy_payload(install: &Path) -> io::Result<String> {
+    let tag = TAG.trim();
+    let bundled = release_install::parse_version(tag).ok_or_else(|| io::Error::other("Invalid setup version"))?;
+    if let Some(installed) = release_install::current(install) {
+        if release_install::parse_version(&installed.tag).is_some_and(|current| current > bundled) {
+            return Ok(installed.tag);
+        }
+    } else if release_install::marker(install).is_none() {
+        for &(name, payload) in PAYLOAD {
+            let file = install.join(name);
+            if std::fs::symlink_metadata(&file).is_ok()
+                && !(name == LAUNCHER && file_store::read(&file, payload.len() as u64).is_ok_and(|data| data == payload)) {
+                return Err(io::Error::other("Choose a folder without files from another installation."));
+            }
+        }
     }
-
-    // Stage each file on the same volume before replacing its installed copy.
-    let stage = install.join(format!(".setup-{}", std::process::id()));
-    std::fs::create_dir(&stage)?;
-    let result = (|| {
-        for (name, bytes) in PAYLOAD {
-            use std::io::Write;
-            let mut file = std::fs::File::create(stage.join(name))?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-        }
-        for (name, _) in PAYLOAD {
-            std::fs::rename(stage.join(name), install.join(name))?;
-        }
-        Ok(())
-    })();
-    for (name, _) in PAYLOAD { let _ = std::fs::remove_file(stage.join(name)); }
-    let _ = std::fs::remove_dir(stage);
-    result
+    std::fs::create_dir_all(install)?;
+    release_install::cleanup(install);
+    let stage = Stage::new(install)?;
+    release_install::write_payload(&stage, PAYLOAD)?;
+    release_install::publish(install, &stage, tag, true)?;
+    Ok(tag.to_owned())
 }
 
 fn run() -> io::Result<()> {
@@ -98,13 +92,11 @@ fn run() -> io::Result<()> {
     if std::fs::symlink_metadata(&install).is_ok_and(|metadata| metadata.file_attributes() & 0x400 != 0) {
         return Err(io::Error::other("Choose a folder that is not a Windows directory link."));
     }
-    if !install.join(VERSION).is_file()
-        && PAYLOAD.iter().any(|(name,_)| install.join(name).exists()) {
-        return Err(io::Error::other("Choose a folder without files from another installation."));
-    }
     println!("Installing Aardvarkland: Anthill Demo...");
-    copy_payload(&install)?;
-    shortcuts(&install, testing.as_deref())?;
+    let lock = InstallLock::acquire(10_000)?;
+    let tag = copy_payload(&install)?;
+    shortcuts(&install, testing.as_deref(), &tag)?;
+    drop(lock);
     println!("Installed to {}", install.display());
     if testing.is_none() {
         Command::new(install.join(LAUNCHER)).current_dir(&install).spawn()?;

@@ -4,129 +4,196 @@
 mod desktop_error;
 #[path = "../desktop_shortcuts.rs"]
 mod desktop_shortcuts;
+#[path = "../file_store.rs"]
+mod file_store;
+#[path = "../release_paths.rs"]
+mod release_paths;
+#[path = "../release_install.rs"]
+mod release_install;
+#[path = "anthill_launcher/status.rs"]
+mod status;
+#[path = "anthill_launcher/verification.rs"]
+mod verification;
 
+use release_install::{InstallLock, Release, Stage, FILES, GAME, LAUNCHER, MANIFEST, PACKAGE, SIGNATURE};
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-const RELEASES: &str = "https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases";
-const GAME: &str = "Aardvarkland.exe";
-const MARKER: &str = "DEMO-VERSION.txt";
-const PACKAGE: &str = "Aardvarkland-Demo-Windows.zip";
-
-fn error(message: impl Into<String>) -> io::Error { io::Error::other(message.into()) }
+const RELEASES_URL: &str = "https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases";
+const HIDDEN: u32 = 0x0800_0000;
 
 fn system(name: &str) -> io::Result<Command> {
-    let win = std::env::var_os("SystemRoot").ok_or_else(|| error("Missing Windows folder"))?;
+    let win = std::env::var_os("SystemRoot").ok_or_else(|| io::Error::other("Missing Windows folder"))?;
     let mut command = Command::new(PathBuf::from(win).join("System32").join(name));
-    command.creation_flags(0x0800_0000);
+    command.creation_flags(HIDDEN);
     Ok(command)
 }
 
-fn output(mut command: Command) -> io::Result<Vec<u8>> {
-    let result = command.output()?;
+fn output(mut command: Command, status: Option<&status::Status>) -> io::Result<Vec<u8>> {
+    use std::process::Stdio;
+    let result = if let Some(status) = status {
+        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        while child.try_wait()?.is_none() {
+            if status.cancelled() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Offline play selected"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(32));
+        }
+        child.wait_with_output()?
+    } else {
+        command.output()?
+    };
     if result.status.success() { return Ok(result.stdout); }
-    Err(error(String::from_utf8_lossy(&result.stderr).trim().to_owned()))
+    let message = String::from_utf8_lossy(&result.stderr);
+    Err(io::Error::other(format!("{} {}", result.status, message.trim())))
 }
 
-fn download(url: &str, path: Option<&Path>, seconds: &str) -> io::Result<Vec<u8>> {
+fn download(url: &str, path: Option<&Path>, seconds: &str, limit: u64,
+    status: &status::Status) -> io::Result<Vec<u8>> {
     let mut curl = system("curl.exe")?;
-    curl.args(["--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-        "--proto-redir", "=https", "--connect-timeout", "6", "--max-time", seconds]);
+    curl.args(["--disable", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "6",
+        "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "6", "--max-time", seconds,
+        "--max-filesize"]).arg(limit.to_string());
     if let Some(path) = path { curl.arg("--output").arg(path); }
     curl.arg(url);
-    output(curl)
+    output(curl, Some(status))
 }
 
-fn version(tag: &str) -> Option<[u32; 3]> {
-    let mut parts = tag.strip_prefix('v')?.split('.');
-    let result = [parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
-    parts.next().is_none().then_some(result)
+fn verify_package(path: &Path, digest: [u8; 32]) -> io::Result<()> {
+    if verification::hash(&file_store::read(path, verification::MAX_PACKAGE_BYTES)?)? != digest {
+        return Err(io::Error::other("Download SHA-256 did not match the signed manifest"));
+    }
+    Ok(())
 }
 
-fn install(dir: &Path) -> io::Result<()> {
-    let manifest = download(&format!("{RELEASES}/latest/download/Aardvarkland-Demo-Update.txt"), None, "12")?;
-    let manifest = std::str::from_utf8(&manifest).map_err(|_| error("Invalid release metadata"))?;
-    let mut fields = manifest.split_ascii_whitespace();
-    let tag = fields.next().ok_or_else(|| error("Missing release version"))?;
-    let latest = version(tag).ok_or_else(|| error("Invalid release version"))?;
-    let sha = fields.next().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| error("Missing or invalid checksum"))?;
-    if fields.next().is_some() { return Err(error("Unexpected release metadata")); }
-    let marker = dir.join(MARKER);
-    let installed = std::fs::read_to_string(&marker).ok().and_then(|s| version(s.trim()));
-    if dir.join(GAME).is_file() && installed.is_some_and(|v| v >= latest) {
-        println!("Aardvarkland is up to date.");
+fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
+    status: Option<&status::Status>) -> io::Result<()> {
+    let zip = stage.dir.join(PACKAGE);
+    verify_package(&zip, checksum)?;
+    if let Some(status) = status {
+        status.installing();
+        if status.cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Offline play selected"));
+        }
+    }
+    let mut tar = system("tar.exe")?;
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&stage.dir).args(FILES);
+    output(tar, None)?;
+    release_install::publish(root, stage, tag, false)?;
+    if desktop_shortcuts::is_registered(root) {
+        if let Err(failure) = desktop_shortcuts::shortcuts(root, None, tag) {
+            release_install::log(root, format!("Updated to {tag}. Windows integration: {failure}"));
+            return Ok(());
+        }
+    }
+    release_install::log(root, format!("Updated to {tag}."));
+    Ok(())
+}
+
+fn update(root: &Path, installed: &Release, status: &status::Status) -> io::Result<()> {
+    let latest = format!("{RELEASES_URL}/latest/download");
+    let bytes = download(&format!("{latest}/{MANIFEST}"), None, "10", verification::MANIFEST_BYTES, status)?;
+    // Fetch by the version URL after parsing only the canonical version field.
+    // Publication of a newer tag during this check cannot mix two releases.
+    let tag = std::str::from_utf8(&bytes).ok().and_then(|text| text.lines().nth(1))
+        .filter(|tag| release_install::parse_version(tag).is_some())
+        .ok_or_else(|| io::Error::other("Invalid update metadata"))?;
+    let signature = download(&format!("{RELEASES_URL}/download/{tag}/{SIGNATURE}"), None, "10",
+        verification::SIGNATURE_BYTES, status)?;
+    let (tag, checksum) = verification::manifest(&bytes, &signature)?;
+    if release_install::parse_version(tag) <= release_install::parse_version(&installed.tag) {
+        release_install::log(root, format!("Installed version {} is up to date.", installed.tag));
         return Ok(());
     }
+    status.downloading();
+    let stage = Stage::new(root)?;
+    let zip = stage.dir.join(PACKAGE);
+    download(&format!("{RELEASES_URL}/download/{tag}/{PACKAGE}"), Some(&zip), "120",
+        verification::MAX_PACKAGE_BYTES, status)?;
+    finish_update(root, &stage, tag, checksum, Some(status))
+}
 
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| error(e.to_string()))?.as_nanos();
-    let stage = dir.join(format!(".aardvark-update-{}-{nonce}", std::process::id()));
-    std::fs::create_dir(&stage)?;
-    let result = (|| {
-        println!("Downloading Aardvarkland {tag}...");
-        let zip = stage.join(PACKAGE);
-        download(&format!("{RELEASES}/download/{tag}/{PACKAGE}"), Some(&zip), "120")?;
-        let mut certutil = system("certutil.exe")?;
-        certutil.arg("-hashfile").arg(&zip).arg("SHA256");
-        let digest = output(certutil)?;
-        if !String::from_utf8_lossy(&digest).lines().any(|line| line.trim().eq_ignore_ascii_case(sha)) {
-            return Err(error("Download checksum did not match."));
-        }
-        let mut tar = system("tar.exe")?;
-        tar.arg("-xf").arg(&zip).arg("-C").arg(&stage).args([GAME, MARKER]);
-        output(tar)?;
-        if std::fs::read_to_string(stage.join(MARKER))?.trim() != tag {
-            return Err(error("Package version did not match."));
-        }
-        if std::fs::metadata(stage.join(GAME))?.len() < 4096 { return Err(error("Invalid game file.")); }
-        let pending=dir.join("UPDATE-FROM.txt");
-        if let Some([major,minor,patch])=installed {
-            // Keep the oldest unseen starting point if several updates run before play.
-            if !pending.is_file() {
-                std::fs::write(&pending,format!("v{major}.{minor}.{patch}"))?;
-            }
-        }
-        std::fs::rename(stage.join(GAME), dir.join(GAME))?;
-        std::fs::rename(stage.join(MARKER), marker)?;
-        println!("Updated to {tag}.");
-        Ok(())
-    })();
-    for file in [PACKAGE, GAME, MARKER] {
-        let _ = std::fs::remove_file(stage.join(file));
-    }
-    let _ = std::fs::remove_dir(stage);
-    result
+fn launch(file: &Path, root: &Path, args: &[std::ffi::OsString]) -> io::Result<()> {
+    Command::new(file).args(args).current_dir(root).creation_flags(HIDDEN).spawn()?;
+    Ok(())
+}
+
+fn disk_manifest(args: &[std::ffi::OsString]) -> io::Result<(String, [u8; 32])> {
+    let [manifest, signature] = args else { return Err(io::Error::other("Expected a manifest and signature")); };
+    let bytes = file_store::read(Path::new(manifest), verification::MANIFEST_BYTES)?;
+    let signature = file_store::read(Path::new(signature), verification::SIGNATURE_BYTES)?;
+    let (tag, digest) = verification::manifest(&bytes, &signature)?;
+    Ok((tag.to_owned(), digest))
 }
 
 fn start() -> io::Result<()> {
     let exe = std::env::current_exe()?;
-    let dir = exe.parent().ok_or_else(|| error("Missing install folder"))?;
-    let mode = std::env::args_os().nth(1);
-    if mode.as_deref().is_some_and(|arg| arg == "--uninstall") {
-        if dir.file_name().is_none_or(|name|name!=desktop_shortcuts::INSTALL_DIR) {
-            return Err(error("This copy is outside the installed game folder."));
+    let exe_dir = exe.parent().ok_or_else(|| io::Error::other("Missing installation folder"))?;
+    let root = release_paths::install_root(exe_dir);
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mode = args.first().and_then(|arg| arg.to_str()).unwrap_or("");
+    if mode == "--verify-update" && args.len() == 4 {
+        let (_, digest) = disk_manifest(&args[1..3])?;
+        return verify_package(Path::new(&args[3]), digest);
+    }
+    if mode == "--uninstall" && args.len() == 1 {
+        if !desktop_shortcuts::is_registered(root) {
+            return Err(io::Error::other("This copy is outside the registered installation folder."));
         }
         if desktop_error::confirm_uninstall() {
-            desktop_shortcuts::uninstall_command(dir,None,Some(std::process::id()))?.spawn()?;
+            desktop_shortcuts::uninstall_command(root, None, Some(std::process::id()))?.spawn()?;
         }
         return Ok(());
     }
-    let only = mode.as_deref().is_some_and(|arg| arg == "--update-only");
-    println!("Checking Aardvarkland updates...");
-    if let Err(failure) = install(dir) {
-        if only || !dir.join(GAME).is_file() { return Err(failure); }
-        eprintln!("Update unavailable. Launching the installed game. ({failure})");
+    let only = mode == "--update-only";
+    let offline = mode == "--offline";
+    let package = mode == "--install-package";
+    if !args.is_empty() && !((only || offline) && args.len() == 1 || package && args.len() == 4) {
+        return Err(io::Error::other("Unexpected launcher option"));
     }
-    if !only { Command::new(dir.join(GAME)).current_dir(dir).creation_flags(0x0800_0000).spawn()?; }
+    let _lock = InstallLock::acquire(10_000)?;
+    release_install::cleanup(root);
+    let installed = release_install::current(root).ok_or_else(|| {
+        io::Error::other("Game files are incomplete. Run setup again or extract a fresh portable ZIP.")
+    })?;
+    if exe_dir == root && installed.dir != root && !offline {
+        if only || package {
+            drop(_lock);
+            let result = Command::new(installed.dir.join(LAUNCHER)).args(&args)
+                .current_dir(root).creation_flags(HIDDEN).status()?;
+            return if result.success() { Ok(()) } else { Err(io::Error::other("Update failed")) };
+        }
+        return launch(&installed.dir.join(LAUNCHER), root, &args);
+    }
+    if package {
+        let (tag, digest) = disk_manifest(&args[1..3])?;
+        let stage = Stage::new(root)?;
+        let bytes = file_store::read(Path::new(&args[3]), verification::MAX_PACKAGE_BYTES)?;
+        std::fs::write(stage.dir.join(PACKAGE), bytes)?;
+        return finish_update(root, &stage, &tag, digest, None);
+    }
+    if !offline {
+        let status = status::Status::new(!only);
+        if let Err(failure) = update(root, &installed, &status) {
+            release_install::log(root, format!("Update unavailable. Installed version {}. {failure}", installed.tag));
+            if only { return Err(failure); }
+        }
+    }
+    if !only {
+        let playable = release_install::current(root).unwrap_or(installed);
+        launch(&playable.dir.join(GAME), root, &[])?;
+    }
     Ok(())
 }
 
 fn main() -> ExitCode {
     if let Err(failure) = start() {
-        if std::env::args_os().skip(1).all(|arg| arg != "--update-only") {
+        if std::env::args_os().len() == 1
+            || std::env::args_os().nth(1).is_some_and(|arg| arg == "--offline" || arg == "--uninstall") {
             desktop_error::show_error(&failure);
         }
         return ExitCode::FAILURE;

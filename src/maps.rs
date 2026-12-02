@@ -17,7 +17,10 @@ impl Chapter {
     pub fn title(self) -> &'static str { self.definition().title }
     pub fn score(self) -> music::Track { self.definition().score }
     pub fn par(self) -> u32 { self.definition().par }
-    pub fn layout(self) -> Map { (self.definition().layout)() }
+    pub fn layout(self) -> Map {
+        let definition=self.definition();
+        Map::new((definition.tiles)(), definition.geometry)
+    }
     pub fn foes(self) -> usize { self.definition().spawns.len() }
     pub fn item_total(self) -> usize { self.definition().pickups.len() }
     pub fn next(self) -> Option<Self> { Self::all().nth(self.0+1) }
@@ -48,7 +51,8 @@ pub(super) struct MapDefinition {
     pub save_id: &'static str,
     pub score: music::Track,
     pub par: u32,
-    pub layout: fn() -> Map,
+    pub tiles: fn() -> world::Tiles,
+    pub geometry: &'static Geometry,
     pub entry: Point,
     pub angle: f32,
     pub loadout: fn(&mut Game),

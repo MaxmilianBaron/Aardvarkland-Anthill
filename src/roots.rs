@@ -45,7 +45,9 @@ const PICKUPS:&[Pickup]=&[
 ];
 const SOLID_ROOTS:[(usize,usize);5]=[(26,20),(22,19),(19,16),(15,19),(10,21)];
 
-pub fn layout()->Map {
+pub fn layout()->Map { Chapter::ROOTS.layout() }
+
+fn tiles()->world::Tiles {
     let mut m=[[b'Z';W];H];
     for (x1,y1,x2,y2) in [
         (23,22,25,24),(23,16,27,21),(11,16,22,19),
@@ -90,10 +92,15 @@ const SPAWNS:&[Spawn]=&[
     Spawn::spitter(point(30.5,17.5),Always),
 ];
 
+static GEOMETRY:Geometry=Geometry::flat()
+    .floor_region((21,20,21,20),0.22).floor_region((20,21,22,23),0.44)
+    .ceiling_region((12,14,13,15),1.72);
+
 pub const DEFINITION:MapDefinition=MapDefinition {
+    geometry:&GEOMETRY,
     save_id:"roots",
     title:"WHISPERING ROOTS",score:music::Track::Roots,par:55,
-    layout,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:None,
+    tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:None,
     spawns:SPAWNS,pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&[EXIT], lever:true, requires:Objective,
         reached:|pos|pos.x<7.4 && pos.y>19.65,

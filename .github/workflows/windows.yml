@@ -1,0 +1,57 @@
+name: Windows build and checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - name: Set up the Windows toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '20260519'
+          $file = "llvm-mingw-$version-ucrt-x86_64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $file
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/$file" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '72dbd6e64614e3b3401998992d1bd9c8ace29e74611d71c80309ea71c3fb26f9') {
+              throw 'LLVM-MinGW archive checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          (Join-Path $env:RUNNER_TEMP "llvm-mingw-$version-ucrt-x86_64/bin") | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnullvm
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
+          'RUSTUP_TOOLCHAIN=1.100.1' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Test the game and launcher
+        shell: pwsh
+        run: ./tools/check-windows.ps1
+      - name: Build and verify Windows packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $font = Join-Path $env:RUNNER_TEMP 'AardvarkMono-Regular.ttf'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/MaxmilianBaron/Aardvark-Mono/9403c7cb06008c73e7444c9208398f117756f42c/fonts/AardvarkMono-Regular.ttf' -OutFile $font
+          if ((Get-FileHash -LiteralPath $font).Hash -ne '7CCBE499A4B1568CE5C583E19696CA256F545B332B7D96DA0454F0F2B1C64586') {
+              throw 'Aardvark Mono checksum mismatch.'
+          }
+          ./tools/package-demo.ps1 -OutputDirectory build/windows-packages -SetupFont $font -NoBuild
+          ./tools/check-package.ps1 -PackageDirectory build/windows-packages
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anthill-windows-x64
+          path: |
+            build/windows-packages/Aardvarkland-Anthill-Setup.exe
+            build/windows-packages/Aardvarkland-Demo-Windows.zip
+          if-no-files-found: error
+          retention-days: 7

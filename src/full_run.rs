@@ -101,7 +101,7 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
     ];
     if !all_secrets {
         goals.retain(|goal|match goal {
-            Goal::Control {..}|Goal::Enemy(11)|Goal::BoardLift=>false,
+            Goal::Control {..}|Goal::Enemy(9..=11)|Goal::BoardLift=>false,
             Goal::Pickup(p)=>[VEST,CACHE,LIFT_CELLS,LIFT_MEDKIT].into_iter()
                 .all(|hidden|distance(hidden,*p)>0.01),
             _=>true,
@@ -126,7 +126,8 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
         let level=g.level(map);
         let boarding=matches!(goals[stage],Goal::BoardLift);
         let target=g.ants.iter().enumerate()
-            .filter(|(i,a)| a.hp>0 && g.enemy_active(*i) && !boarding)
+            .filter(|(i,a)| a.hp>0 && g.enemy_active(*i) && !boarding
+                && (all_secrets || !matches!(goals[stage],Goal::Exit)))
             .map(|(_,a)| (a.pos,distance(g.pos,a.pos)))
             .filter(|(p,d)| *d<if g.ammo>0 && g.owned {8.1} else {2.35} && visible(&level,g.pos,*p,g.core))
             .min_by(|a,b| a.1.total_cmp(&b.1));
@@ -160,14 +161,13 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
             follow(&mut g,&level,&mut path,target,if boarding {5.6} else {3.55},dt);
         }
         g.update_gait(old,dt);
-        g.tick_ant(&level,dt);
-        if g.hp>0 { g.objective(); }
+        g.finish_step(&level,dt);
         frames.push(g.clone());
         g.sound=None;
         g.ant_sound=None;
     }
     let success=if all_secrets {g.complete_clear()}
-        else {g.finished && g.hp>0 && g.kills()==g.ants.len()-1 && g.secrets()==0 && g.items()==ITEM_TOTAL-4};
+        else {g.finished && g.hp>0 && g.secrets()==0 && g.items()==ITEM_TOTAL-4};
     if !success {
         return Err(format!("Clear failed, stage {}, position {:?}, HP {}, kills {}, items {}, current goal {:?}, waypoint {:?}, foes {:?}",
             stage,g.pos,g.hp,g.kills(),g.items(),goals.get(stage).map(|p|p.target(&g)),path.front(),
@@ -296,7 +296,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
                 for direction in [1.0,-1.0] {
                     let step=point(side.x*direction,side.y*direction);
                     let landing=point(old.x+step.x*0.17,old.y+step.y*0.17);
-                    if !clear(&level,landing,g.core) || !legal_step(old,landing) { continue; }
+                    if !clear(&level,landing,g.core) || !level.legal_step(old,landing) { continue; }
                     g.walk_player(&level,step.x*STEP,step.y*STEP);
                     dodged=g.pos!=old;
                     if dodged { path.clear(); break; }
@@ -362,8 +362,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
         }};
         if done { action+=1; action_frames=0; path.clear(); } else { action_frames+=1; }
         g.update_gait(old,STEP);
-        g.tick_ant(&level,STEP);
-        if g.hp>0 { g.objective(); }
+        g.finish_step(&level,STEP);
         if g.sound==Some(Sound::Pulse) { pulses.push(frames.len()); }
         for ant in &g.ants[..chapter.foes()] {
             if !ant.moving || ant.combat_position.is_none() { continue; }
@@ -377,7 +376,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
     if !g.finished || g.kills()!=chapter.foes() || !g.complete_clear() || (chapter==Chapter::FOUNDRY && !showed_tactics) {
         println!("Uncollected items: {:?}",chapter.definition().pickups.iter().zip(&g.collected)
             .filter(|(_,taken)|!**taken).map(|(pickup,_)|pickup.pos).collect::<Vec<_>>());
-        println!("Remaining foes: {:?}",g.ants.iter().enumerate().filter(|(_,ant)|ant.hp>0)
+        println!("Remaining foes: {:?}",g.ants.iter().enumerate().filter(|(i,ant)|ant.hp>0 && g.enemy_active(*i))
             .map(|(i,ant)|(i,ant.pos,ant.hp)).collect::<Vec<_>>());
         return Err(format!("{} failed at {:?}, position {:?}, HP {}, kills {}, items {}, secrets {}, ammunition {}/{}, hits at range {ranged_hits}, close hits {close_hits}, relocation {moved_spitter:?}, flank {flanked:?}",
             chapter.title(),actions.get(action),g.pos,g.hp,g.kills(),g.items(),g.secrets(),g.ammo,g.rivets));
@@ -503,12 +502,12 @@ pub fn check_roots()->Result<(),String> {
 
 fn check_actor_spacing(frames:&[Game])->Result<(),String> {
     for g in frames {
-        for (index,ant) in g.ants.iter().enumerate().filter(|(_,ant)|ant.hp>0) {
+        for (index,ant) in g.ants.iter().enumerate().filter(|(i,ant)|ant.hp>0 && g.enemy_active(*i)) {
             if distance(g.pos,ant.pos)+0.001<PLAYER_RADIUS+ant.radius() {
                 return Err(format!("Player and enemy {index} overlap at {:.2} s",g.time));
             }
-            if g.ants[..index].iter().any(|other|
-                other.hp>0 && distance(ant.pos,other.pos)+0.001<ant.radius()+other.radius()) {
+            if g.ants[..index].iter().enumerate().any(|(other_index,other)|
+                other.hp>0 && g.enemy_active(other_index) && distance(ant.pos,other.pos)+0.001<ant.radius()+other.radius()) {
                 return Err(format!("Enemy {index} overlaps another at {:.2} s",g.time));
             }
         }
@@ -541,7 +540,27 @@ pub fn check_bodies()->Result<(),String> {
     if g.ants[0].pos.x<5.2 || g.ants[0].pos.x>=g.ants[1].pos.x {
         return Err("Ant charge fails to stop behind another live ant".into());
     }
-    println!("Swept player movement, ant charge, and passage over defeated ants verified.");
+    let map=Chapter::RELAY.layout();
+    let mut relay=Chapter::RELAY.begin(None);
+    let spawn=9;
+    for (index,ant) in relay.ants.iter_mut().enumerate() {
+        if index!=spawn {ant.hp=0;}
+    }
+    let position=relay.ants[spawn].pos;
+    relay.pos=point(position.x-0.8,position.y);
+    relay.walk_player(&map,0.8,0.0);
+    if distance(relay.pos,position)>0.01 || relay.enemy_active(spawn) {
+        return Err("A dormant ant blocks the relay passage".into());
+    }
+    relay.core=true;
+    relay.activate_ants();
+    if relay.enemy_active(spawn) {return Err("An ant wakes up on top of the player".into());}
+    relay.walk_player(&map,-0.8,0.0);
+    relay.activate_ants();
+    if !relay.enemy_active(spawn) {return Err("Unblocked relay ant failed to activate".into());}
+    relay.walk_player(&map,0.8,0.0);
+    check_actor_spacing(&[relay])?;
+    println!("Swept movement, ant charge, dormant activation and passage over defeated ants verified.");
     Ok(())
 }
 
@@ -587,7 +606,7 @@ fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.5);
-    g.view_floor=floor(g.pos);
+    g.view_floor=map.floor(g.pos);
     g.angle=0.0;
     g.hp=45;
     g.armor=0;
@@ -629,7 +648,7 @@ fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.65);
-    g.view_floor=floor(g.pos);
+    g.view_floor=map.floor(g.pos);
     g.angle=-FRAC_PI_2;
     for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
     g.ants[2]=Ant::spitter(point(16.5,17.8));
@@ -658,7 +677,7 @@ pub fn record_relay_remains()->Result<(),String> {
     let overlook=point(16.5,20.45);
     let focus=point(16.80,18.4);
     g.pos=overlook;
-    g.view_floor=floor(g.pos);
+    g.view_floor=map.floor(g.pos);
     g.angle=-FRAC_PI_2;
     for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
     g.ants[0]=Ant::new(point(16.15,18.65),false);
@@ -813,7 +832,7 @@ pub fn check_fps()->Result<(),String> {
     let frames=weapon_demo();
     let first_map=super::map();
     let first_run=playthrough(&first_map)?;
-    let mut window=win32::Window::new()?;
+    let mut window=win32::Window::create(false)?;
     let mut pixels=vec![0;WIDTH*HEIGHT];
     render(&map,&frames[0],&mut pixels,false,true);
     for (name,level_map,gameplay,range,tab) in [
@@ -890,7 +909,7 @@ fn weapon_demo()->Vec<Game> {
         let target=if melee {point(16.85,12.5)} else {point(18.5,10.5)};
         g.pos=if melee {point(15.15,12.5)} else {point(18.5,15.5)};
         g.angle=if melee {0.0} else {-FRAC_PI_2};
-        g.view_floor=floor(g.pos);
+        g.view_floor=map.floor(g.pos);
         g.ants[2]=Ant::new(target,true);
         g.ants[2].recovery=1.35;
         for frame in 0..FPS*4 {

@@ -87,7 +87,7 @@ struct Scene {
 impl Scene {
     fn new()->Self {
         Self {
-            map:[[0;W];H],view_map:[[0;W];H],pos:point(0.0,0.0),
+            map:Chapter::BURROW.layout(),view_map:Chapter::BURROW.layout(),pos:point(0.0,0.0),
             floor:0.0,platform:0.0,chapter:Chapter::BURROW,core:false,exit_lever:LeverState::new(0.0,false),
             armory_lever:LeverState::new(0.0,false),lift_lever:LeverState::new(0.0,false),doors:[None;256],
             cx:0.0,cy:0.0,dx:0.0,dy:0.0,focal:0.0,dark:false,
@@ -130,7 +130,7 @@ impl Scene {
         self.actors.sort_by(|a,b| b.1.total_cmp(&a.1));
         self.loot.clear();
         for (index,pickup) in g.chapter.definition().pickups.iter().enumerate() {
-            if g.collected[index] { continue; }
+            if g.collected[index] || !pickup.when.met(g) { continue; }
             let (pixels,tile,slot,scale)=pickup.kind.sprite();
             let (x,depth)=project(pickup.pos);
             let bounds=LootBounds::get(pixels,tile,slot);
@@ -148,7 +148,7 @@ impl Scene {
         self.floor_marks.clear();
         for drop in &g.blood {
             if drop.landed && (drop.fragment==0 || drop.pattern==255) {
-                self.floor_marks.push(FloorStain{pos:drop.pos,ground:floor(drop.pos),radius:drop.size,slime:(drop.fragment==4).then_some(drop.species)});
+                self.floor_marks.push(FloorStain{pos:drop.pos,ground:map.floor(drop.pos),radius:drop.size,slime:(drop.fragment==4).then_some(drop.species)});
             } else {
                 let (x,z)=project(drop.pos);
                 if z>0.22 { self.spray.push((drop.clone(),x,z)); }
@@ -194,15 +194,16 @@ impl Scene {
         let shade=map_definition.shade;
         let surface_floor=|x:i32,y:i32| if map_definition.burrow_mechanisms && (x,y)==(LIFT_ENTRY.0 as i32,LIFT_ENTRY.1 as i32) {
             self.platform
-        } else { floor_at(x,y) };
+        } else { self.map.floor_at(x,y) };
         let u=(x as f32-cx)/focal;
         let (rx,ry)=(dx-dy*u,dy+dx*u);
+        let ray_length=rx.hypot(ry);
         let mut enter=0.024;
         let eye=self.floor+0.56;
         let hit=trace(&self.view_map,self.pos,rx,ry,self.core,|tx,ty,edge| {
             let exit=edge.distance.max(enter);
             let low=surface_floor(tx,ty);
-            let high=ceiling_at(tx,ty);
+            let high=self.map.ceiling_at(tx,ty);
             let project=|z:f32,t:f32| cy+(eye-z)*focal/t;
             for (height,is_roof) in [(low,false),(high,true)] {
                 // A plane is visible from its exposed side, including lower ceilings viewed from a ledge.
@@ -244,7 +245,7 @@ impl Scene {
             let material=tile(&self.map,edge.x,edge.y);
             let blocked=solid(&self.view_map,edge.x,edge.y,self.core);
             let next_low=surface_floor(edge.x,edge.y);
-            let next_high=ceiling_at(edge.x,edge.y);
+            let next_high=self.map.ceiling_at(edge.x,edge.y);
             let bars=material==b'W';
             let sill=low.max(next_low).max(if edge.x==LIFT_VIEW.0 as i32 && edge.y==LIFT_VIEW.1 as i32 {0.44} else {0.0})+0.04;
             let lintel=(sill+0.69).min(high.min(next_high));
@@ -327,7 +328,7 @@ impl Scene {
             let far=projected_depth+radius;
             let height=eye-mark.ground;
             if far<=0.024 || near>hit.distance || height<=0.0 { continue; }
-            if (offset.x*ry-offset.y*rx).abs()>radius*rx.hypot(ry) { continue; }
+            if (offset.x*ry-offset.y*rx).abs()>radius*ray_length { continue; }
             let start=(cy+focal*height/far).ceil().max(0.0) as usize;
             let end=(cy+focal*height/near.max(0.024)).ceil().min(hud as f32) as usize;
             for y in start..end {
@@ -406,7 +407,7 @@ impl Scene {
             let y=if drop.landed {cy+(eye-ground)*focal/z-h}
                 else {cy+(eye-drop.z)*focal/z};
             let is_piece=drop.fragment>0 && drop.pattern!=255;
-            let rotation=f32::from(drop.pattern)*2.39996+(drop.z-floor(drop.pos))*2.2;
+            let rotation=f32::from(drop.pattern)*2.39996+(drop.z-self.map.floor(drop.pos))*2.2;
             let (sin,cos)=if is_piece && !drop.landed {rotation.sin_cos()} else {(0.0,1.0)};
             let extent=if drop.landed {1.0} else {1.35};
             for row in (y-h*extent).ceil().max(0.0) as usize..(y+h*extent).ceil().min(hud as f32) as usize {
@@ -455,7 +456,7 @@ impl Scene {
             let ant_w=focal*(if ant.warden {1.30} else if ant.guard {1.18} else {0.9})/z;
             if (x as f32-ant_x).abs()>=ant_w*0.5 { continue; }
             let ant_h=ant_w*0.85*pose.height;
-            let bottom=cy+focal*(self.floor+0.56-floor(ant.pos))/z;
+            let bottom=cy+focal*(self.floor+0.56-self.map.floor(ant.pos))/z;
             let baseline=87.0/88.0;
             let top=bottom-ant_h*baseline;
             let sx=(((x as f32-ant_x+ant_w*0.5)/ant_w*ant_w_px as f32) as usize).min(ant_w_px-1);

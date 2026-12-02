@@ -55,7 +55,9 @@ const SPAWNS:&[Spawn]=&[
     Spawn::guard(point(6.5,15.5),ExitOpen),
 ];
 
-pub fn layout()->Map {
+pub fn layout()->Map { Chapter::RELAY.layout() }
+
+fn tiles()->world::Tiles {
     let mut m=[[b'R';W];H];
     for (x1,y1,x2,y2) in [
         (5,21,7,23),(5,17,12,20),(10,15,23,20),(23,10,26,20),(21,7,24,9),
@@ -79,10 +81,13 @@ pub fn layout()->Map {
     m
 }
 
+static GEOMETRY:Geometry=Geometry::flat();
+
 pub const DEFINITION:MapDefinition=MapDefinition {
+    geometry:&GEOMETRY,
     save_id:"relay",
     title:"THE ECHO RELAY",score:music::Track::Relay,par:100,
-    layout,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:Some(radio),
+    tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:Some(radio),
     spawns:SPAWNS,pickups:SUPPLIES,
     exit:Exit {control:LEVER,tiles:&[EXIT],lever:true,requires:Objective,
         reached:|pos|pos.x<7.8 && pos.y<13.45,required_label:"RELAY LEDGER REQUIRED",

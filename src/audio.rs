@@ -1,6 +1,9 @@
+use std::cell::UnsafeCell;
+use std::ffi::c_void;
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool,AtomicU8,Ordering};
+use std::io;
+use std::sync::atomic::{AtomicBool,AtomicU32,AtomicU8,Ordering};
 use crate::music::{self,Track};
 
 pub const RATE: usize=22_050;
@@ -41,6 +44,14 @@ extern "system" {
     fn waveOutReset(handle:usize)->u32;
     fn waveOutUnprepareHeader(handle:usize,header:*mut WaveHeader,size:u32)->u32;
     fn waveOutClose(handle:usize)->u32;
+}
+
+#[link(name="kernel32")]
+extern "system" {
+    fn CreateEventW(attributes:*mut c_void,manual:i32,signaled:i32,name:*const u16)->*mut c_void;
+    fn ResetEvent(event:*mut c_void)->i32;
+    fn WaitForSingleObject(handle:*mut c_void,timeout:u32)->u32;
+    fn CloseHandle(handle:*mut c_void)->i32;
 }
 
 pub fn wave(samples:&[i16])->Vec<u8> {
@@ -206,21 +217,129 @@ pub fn mix_music(track:&mut [i16],music_track:Track) {
     for sample in track { *sample=mixer.sample(score,i32::from(*sample),100); }
 }
 
+static DROPPED_EFFECTS:AtomicU32=AtomicU32::new(0);
+
 pub fn play(primary:Option<Sound>,ant:Option<Sound>) {
-    use std::sync::mpsc::{sync_channel,SyncSender};
-    static OUTPUT:OnceLock<SyncSender<Sound>>=OnceLock::new();
-    let output=OUTPUT.get_or_init(|| {
+    use std::sync::{Mutex,mpsc::{sync_channel,SyncSender,TrySendError}};
+    static OUTPUT:Mutex<Option<SyncSender<Sound>>>=Mutex::new(None);
+    let Ok(mut output)=OUTPUT.lock() else { return; };
+    let open=|| {
         let (sender,receiver)=sync_channel(64);
         std::thread::spawn(move || playback(receiver));
         sender
-    });
-    for sound in primary.into_iter().chain(ant) { let _=output.try_send(sound); }
+    };
+    let sender=output.get_or_insert_with(open);
+    for sound in primary.into_iter().chain(ant) {
+        match sender.try_send(sound) {
+            Ok(())=>{},
+            Err(TrySendError::Full(_))=>{ DROPPED_EFFECTS.fetch_add(1,Ordering::Relaxed); },
+            Err(TrySendError::Disconnected(sound))=>{
+                audio_status("Audio worker stopped. Restarting output.");
+                *sender=open();
+                if sender.try_send(sound).is_err() {DROPPED_EFFECTS.fetch_add(1,Ordering::Relaxed);}
+            },
+        }
+    }
+}
+
+fn audio_status(message: &str) {
+    eprintln!("Audio: {message}");
+    if let Ok(profile)=crate::checkpoint::Checkpoint::path() {
+        let _=crate::file_store::write(&profile.with_file_name("audio-status.txt"),message.as_bytes());
+    }
+}
+
+const FRAMES:usize=384;
+const BLOCKS:usize=4;
+const HEADER_BYTES:u32=std::mem::size_of::<WaveHeader>() as u32;
+type Blocks = [UnsafeCell<[i16; FRAMES]>; BLOCKS];
+type Headers = [UnsafeCell<WaveHeader>; BLOCKS];
+
+fn wave_result(result: u32, operation: &str) -> io::Result<()> {
+    if result == 0 { Ok(()) } else { Err(io::Error::other(format!("{operation} (WinMM {result})"))) }
+}
+
+struct AudioDevice {
+    device:usize,
+    event:*mut c_void,
+    blocks:Box<Blocks>,
+    headers:Box<Headers>,
+    prepared:usize,
+}
+
+impl AudioDevice {
+    fn open()->io::Result<Self> {
+        let event=unsafe {CreateEventW(std::ptr::null_mut(),1,0,std::ptr::null())};
+        if event.is_null() {return Err(io::Error::last_os_error());}
+        let format=WaveFormat{tag:1,channels:1,rate:RATE as u32,bytes_per_second:(RATE*2) as u32,
+            block_align:2,bits_per_sample:16,extra_size:0};
+        let mut device=0;
+        const CALLBACK_EVENT:u32=0x50000;
+        if let Err(failure)=wave_result(unsafe {waveOutOpen(&mut device,u32::MAX,&format,event as usize,0,CALLBACK_EVENT)},
+            "Could not open the default output") {
+            unsafe {CloseHandle(event);}
+            return Err(failure);
+        }
+        let blocks=Box::new(std::array::from_fn(|_|UnsafeCell::new([0;FRAMES])));
+        let headers=Box::new(std::array::from_fn(|i| UnsafeCell::new(WaveHeader{
+            data:blocks[i].get().cast(),bytes:(FRAMES*2) as u32,recorded:0,user:0,
+            flags:0,loops:0,next:std::ptr::null_mut(),reserved:0,
+        })));
+        let mut output=Self{device,event,blocks,headers,prepared:0};
+        for header in output.headers.iter_mut() {
+            wave_result(unsafe {waveOutPrepareHeader(device,header.get(),HEADER_BYTES)},"Could not prepare an audio buffer")?;
+            output.prepared+=1;
+        }
+        Ok(output)
+    }
+
+    fn wait(&self,index:usize)->io::Result<()> {
+        use std::{ptr::addr_of,time::{Duration,Instant}};
+        const DONE:u32=1;
+        let deadline=Instant::now()+Duration::from_secs(1);
+        loop {
+            // Reset before inspecting WHDR_DONE so a later completion signals the event.
+            if unsafe {ResetEvent(self.event)}==0 {return Err(io::Error::last_os_error());}
+            let header=self.headers[index].get();
+            if unsafe {addr_of!((*header).flags).read_volatile()} & DONE!=0 {return Ok(());}
+            let remaining=deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+            match unsafe {WaitForSingleObject(self.event,remaining)} {
+                0 if remaining>0=>{},
+                0 | 0x102=>return Err(io::Error::new(io::ErrorKind::TimedOut,"Output stopped returning audio buffers")),
+                _=>return Err(io::Error::last_os_error()),
+            }
+        }
+    }
+
+    fn queue(&mut self,index:usize)->io::Result<()> {
+        wave_result(unsafe {waveOutWrite(self.device,self.headers[index].get(),HEADER_BYTES)},
+            "Could not submit an audio buffer")
+    }
+}
+
+impl Drop for AudioDevice {
+    fn drop(&mut self) {
+        unsafe {
+            waveOutReset(self.device);
+            for header in &mut self.headers[..self.prepared] {
+                waveOutUnprepareHeader(self.device,header.get(),HEADER_BYTES);
+            }
+            if waveOutClose(self.device)==0 {
+                CloseHandle(self.event);
+            } else {
+                // A failed driver may still own these addresses and signal this event.
+                // Keep that memory alive and let Windows reclaim it when the process exits.
+                let buffers=std::mem::replace(&mut self.blocks,Box::new(std::array::from_fn(|_|UnsafeCell::new([0;FRAMES]))));
+                let headers=std::mem::replace(&mut self.headers,Box::new(std::array::from_fn(|_|UnsafeCell::new(std::mem::zeroed()))));
+                std::mem::forget(buffers);
+                std::mem::forget(headers);
+            }
+        }
+    }
 }
 
 fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
-    use std::{mem::size_of,ptr::addr_of,time::Duration};
-    const FRAMES:usize=384;
-    const BLOCKS:usize=4;
+    use std::{sync::mpsc::RecvTimeoutError,time::{Duration,Instant}};
     for sound in [Sound::Click,Sound::Lash,Sound::Pulse,Sound::Mechanism,
                   Sound::RivetShot,Sound::RivetRack,Sound::Aardvark(false),Sound::Aardvark(true)] {
         samples(sound);
@@ -231,69 +350,86 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
         samples(Sound::Ant(cue,true));
     }
     let scores=[Track::Burrow,Track::Foundry,Track::Roots,Track::Relay].map(music::samples);
-    const HEADER_BYTES:u32=size_of::<WaveHeader>() as u32;
-    const DONE:u32=1;
-    let format=WaveFormat{tag:1,channels:1,rate:RATE as u32,bytes_per_second:(RATE*2) as u32,
-        block_align:2,bits_per_sample:16,extra_size:0};
-    let mut device=0;
-    // The device and prepared headers are owned by this audio thread.
-    if unsafe { waveOutOpen(&mut device,u32::MAX,&format,0,0,0) }!=0 { return; }
-    let mut blocks=Box::new([[0i16;FRAMES];BLOCKS]);
-    let mut headers=Box::new(std::array::from_fn::<_,BLOCKS,_>(|i| WaveHeader{
-        data:blocks[i].as_mut_ptr(),bytes:(FRAMES*2) as u32,recorded:0,user:0,
-        flags:0,loops:0,next:std::ptr::null_mut(),reserved:0,
-    }));
-    let mut prepared=0;
-    for header in headers.iter_mut() {
-        if unsafe { waveOutPrepareHeader(device,header,HEADER_BYTES) }!=0 { break; }
-        prepared+=1;
+    let mut previous=String::new();
+    loop {
+        let result=AudioDevice::open().and_then(|mut output| {
+            audio_status("Default audio output active.");
+            previous.clear();
+            stream(&receiver,&scores,&mut output)
+        });
+        let Err(failure)=result else {return;};
+        let message=format!("{failure}. Retrying the default output.");
+        if message!=previous {
+            audio_status(&message);
+            previous=message;
+        }
+        // Avoid playing old combat effects after getting a device back.
+        let retry=Instant::now()+Duration::from_secs(1);
+        while let Some(remaining)=retry.checked_duration_since(Instant::now()) {
+            match receiver.recv_timeout(remaining) {
+                Ok(_)=>{DROPPED_EFFECTS.fetch_add(1,Ordering::Relaxed);},
+                Err(RecvTimeoutError::Timeout)=>break,
+                Err(RecvTimeoutError::Disconnected)=>return,
+            }
+        }
     }
+}
+
+fn stream(receiver:&std::sync::mpsc::Receiver<Sound>,scores:&[&[i16];4],output:&mut AudioDevice)->io::Result<()> {
+    use std::{sync::mpsc::TryRecvError,time::{Duration,Instant}};
     let mut voices=Vec::<(&[i16],usize)>::new();
     let mut queued=[false;BLOCKS];
     let mut index=0;
     let mut music_track=Track::Burrow;
     let mut music=MusicMix::new();
     let mut master_gain=256;
-    if prepared==headers.len() {
-        loop {
-            let header=unsafe { headers.as_mut_ptr().add(index) };
-            if queued[index] && unsafe { addr_of!((*header).flags).read_volatile() } & DONE==0 {
-                std::thread::sleep(Duration::from_millis(2));
-                continue;
+    let mut last_status=Instant::now()-Duration::from_secs(5);
+    loop {
+        if queued[index] {output.wait(index)?;}
+        for _ in 0..32 {
+            match receiver.try_recv() {
+                Ok(sound)=>voices.push((samples(sound),0)),
+                Err(TryRecvError::Empty)=>break,
+                Err(TryRecvError::Disconnected)=>return Ok(()),
             }
-            queued[index]=false;
-            for sound in receiver.try_iter().take(32) { voices.push((samples(sound),0)); }
-            let requested=match LEVEL_SCORE.load(Ordering::Relaxed) {1=>Track::Foundry,2=>Track::Roots,3=>Track::Relay,_=>Track::Burrow};
-            if requested!=music_track && music.level==0 {
-                music_track=requested;
-                music.position=0;
-            }
-            let enabled=MUSIC_ENABLED.load(Ordering::Relaxed) && requested==music_track;
-            let score=scores[music_track as usize];
-            let volume=if enabled {i32::from(MUSIC_VOLUME.load(Ordering::Relaxed))} else {0};
-            let master_target=i32::from(MASTER_VOLUME.load(Ordering::Relaxed))*256/100;
-            for sample in &mut blocks[index] {
-                let mut sum=0;
-                for (clip,offset) in &mut voices {
-                    if let Some(value)=clip.get(*offset) {
-                        sum+=i32::from(*value);
-                        *offset+=1;
-                    }
+        }
+        let requested=match LEVEL_SCORE.load(Ordering::Relaxed) {1=>Track::Foundry,2=>Track::Roots,3=>Track::Relay,_=>Track::Burrow};
+        if requested!=music_track && music.level==0 {
+            music_track=requested;
+            music.position=0;
+        }
+        let enabled=MUSIC_ENABLED.load(Ordering::Relaxed) && requested==music_track;
+        let score=scores[music_track as usize];
+        let volume=if enabled {i32::from(MUSIC_VOLUME.load(Ordering::Relaxed))} else {0};
+        let master_target=i32::from(MASTER_VOLUME.load(Ordering::Relaxed))*256/100;
+        // The driver has returned this buffer (or it has never been queued).
+        for sample in unsafe {&mut *output.blocks[index].get()} {
+            let mut sum=0;
+            for (clip,offset) in &mut voices {
+                if let Some(value)=clip.get(*offset) {
+                    sum+=i32::from(*value);
+                    *offset+=1;
                 }
-                master_gain+=(master_target-master_gain).clamp(-1,1);
-                *sample=(i32::from(music.sample(score,sum,volume))*master_gain/256) as i16;
             }
-            voices.retain(|(clip,offset)| *offset<clip.len());
-            if unsafe { waveOutWrite(device,header,HEADER_BYTES) }!=0 { break; }
-            queued[index]=true;
-            index=(index+1)%headers.len();
+            master_gain+=(master_target-master_gain).clamp(-1,1);
+            *sample=(i32::from(music.sample(score,sum,volume))*master_gain/256) as i16;
+        }
+        voices.retain(|(clip,offset)| *offset<clip.len());
+        output.queue(index)?;
+        queued[index]=true;
+        index=(index+1)%BLOCKS;
+        if last_status.elapsed()>=Duration::from_secs(5) {
+            let dropped=DROPPED_EFFECTS.swap(0,Ordering::Relaxed);
+            if dropped>0 {audio_status(&format!("Output active. Skipped {dropped} stale or excess sound effects."));}
+            last_status=Instant::now();
         }
     }
-    unsafe {
-        waveOutReset(device);
-        for header in &mut headers[..prepared] { waveOutUnprepareHeader(device,header,HEADER_BYTES); }
-        waveOutClose(device);
-    }
+}
+
+pub fn check_device()->io::Result<()> {
+    let mut output=AudioDevice::open()?;
+    output.queue(0)?;
+    output.wait(0)
 }
 
 #[cfg(test)]

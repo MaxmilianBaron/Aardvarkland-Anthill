@@ -1,0 +1,24 @@
+Aardvarkland: Anthill Demo
+Windows x64
+
+Extract the ZIP to a writable folder and run Aardvarkland-Launcher.exe.
+The launcher verifies the signature of each update and keeps the previous
+playable version if an update fails. Choose Play offline in the update
+window or start Aardvarkland-Launcher.exe --offline to skip the update check.
+
+Versions through v0.1.11 require a one-time migration with the current
+installer or a fresh extraction of this ZIP. Campaign progress is kept.
+
+WASD: Move
+Mouse: Aim
+Left mouse button: Hold to fire
+Space: Open doors and operate levers
+Mouse wheel or 1 / 2 / 3: Switch tools
+Shift: Sprint
+Tab: Automap
+Esc: Pause
+R: Restart map
+
+Keybinds and Sounds are available from the main and pause menus.
+Choose Feedback on the main menu to report bugs or share impressions.
+Installed with setup? Remove it through Windows Installed apps or Control Panel.

@@ -53,7 +53,9 @@ pub const LOAD_TIME:f32=0.92;
 pub const PELLET_DAMAGE:u8=10;
 pub const SPREAD:[f32;7]=[-0.22,-0.146,-0.073,0.0,0.073,0.146,0.22];
 
-pub fn layout()->Map {
+pub fn layout()->Map { Chapter::FOUNDRY.layout() }
+
+fn tiles()->world::Tiles {
     let mut m=[[b'#';W];H];
     for (x1,y1,x2,y2) in [
         (5,4,13,6),(11,7,13,9),(5,7,6,14),(7,10,19,16),
@@ -99,10 +101,20 @@ const SPAWNS:&[Spawn]=&[
     Spawn::guard(point(27.5,18.5),ExitOpen),
 ];
 
+// The high entrance, firing step and raised service floor overlook the foundry.
+static GEOMETRY:Geometry=Geometry::flat()
+    .floor_region((6,4,6,6),0.22).floor_region((7,4,7,6),0.44).floor_region((8,4,13,6),0.66)
+    .floor_region((11,7,19,7),0.44)
+    .floor_region((11,8,13,8),0.22).floor_region((16,8,19,8),0.22)
+    .floor_region((16,4,19,6),0.66)
+    .floor_region((9,12,11,14),0.22).floor_region((9,13,10,14),0.44)
+    .ceiling_region((9,3,20,15),1.72);
+
 pub const DEFINITION:MapDefinition=MapDefinition {
+    geometry:&GEOMETRY,
     save_id:"foundry",
     title:"THE MOLTING WORKS",score:music::Track::Foundry,par:65,
-    layout,entry:ENTRY,angle:0.0,loadout,carry_min_cells:9,radio:None,
+    tiles,entry:ENTRY,angle:0.0,loadout,carry_min_cells:9,radio:None,
     spawns:SPAWNS,pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&GATES, lever:true, requires:Always,
         reached:|pos|pos.y>22.35 && pos.x>23.0, required_label:"",status:"SHAFT GATE",results:"SHAFT REACHED"},
@@ -140,7 +152,7 @@ pub fn combat_position(map:&Map,from:Point,target:Point,core:bool,spitter:bool,s
         }
         if steps==11 { continue; }
         for (nx,ny) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
-            if solid(map,nx,ny,core) || (floor_at(x,y)-floor_at(nx,ny)).abs()>0.235 { continue; }
+            if solid(map,nx,ny,core) || (map.floor_at(x,y)-map.floor_at(nx,ny)).abs()>0.235 { continue; }
             if !seen[ny as usize][nx as usize] {
                 seen[ny as usize][nx as usize]=true;
                 queue.push_back(((nx,ny),steps+1));
@@ -274,7 +286,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
         for dx in [-radius,radius] {
             for dy in [-radius,radius] {
                 let target=point(pos.x+dx,pos.y+dy);
-                require(!solid(&map,target.x as i32,target.y as i32,false) && floor(target)==floor(pos),
+                require(!solid(&map,target.x as i32,target.y as i32,false) && map.floor(target)==map.floor(pos),
                     "A foundry prop intersects a wall or stair")?;
             }
         }
@@ -354,7 +366,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     g.tick_equip(SWAP_TIME);
     require(g.tool==Tool::Riveter && g.rivets==5 && g.ammo==18,"Riveter pickup changes the wrong ammo pool")?;
     g.pos=point(15.15,12.5);
-    g.view_floor=floor(g.pos);
+    g.view_floor=map.floor(g.pos);
     g.angle=0.0;
     for ant in &mut g.ants { ant.hp=0; }
     g.ants[2]=Ant::new(point(16.5,12.5),true);

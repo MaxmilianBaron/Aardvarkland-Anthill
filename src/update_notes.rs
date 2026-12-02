@@ -1,7 +1,7 @@
 use std::{io, path::Path};
 use std::os::windows::process::CommandExt;
 
-pub const PENDING_FROM: &str = "UPDATE-FROM.txt";
+use crate::release_paths::{install_root, MARKER, NOTES_FROM};
 const SEEN: &str = "CHANGELOG-SEEN.txt";
 const HISTORY: &str = include_str!("../CHANGELOG.md");
 
@@ -24,18 +24,22 @@ fn notes(history: &str, from: [u32;3], through: [u32;3]) -> String {
 
 pub fn show_pending() {
     let Ok(exe)=std::env::current_exe() else { return };
-    let Some(install)=exe.parent() else { return };
+    let Some(release) = exe.parent() else { return };
+    let install = install_root(release);
     let current=env!("CARGO_PKG_VERSION");
     let Some(through)=version(current) else { return };
     let read_version=|name| std::fs::read_to_string(install.join(name))
         .ok().and_then(|value| version(&value));
-    if read_version("DEMO-VERSION.txt")!=Some(through) || read_version(SEEN)==Some(through) { return; }
-    let from=read_version(PENDING_FROM).or_else(||read_version("DESKTOP-VERSION.txt"));
+    let installed = crate::file_store::read(&release.join(MARKER), 64).ok()
+        .and_then(|bytes| std::str::from_utf8(&bytes).ok().and_then(version));
+    if installed != Some(through) || read_version(SEEN)==Some(through) { return; }
+    let from=read_version(NOTES_FROM).or_else(||read_version("DESKTOP-VERSION.txt"));
     let Some(from)=from.filter(|old| *old < through) else { return };
     let message=notes(HISTORY,from,through);
     if !message.is_empty() && show(current,&message).is_ok() {
-        let _=std::fs::write(install.join(SEEN),current);
-        let _=std::fs::remove_file(install.join(PENDING_FROM));
+        if crate::file_store::write(&install.join(SEEN), current.as_bytes()).is_ok() {
+            let _=std::fs::remove_file(install.join(NOTES_FROM));
+        }
     }
 }
 

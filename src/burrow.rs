@@ -34,7 +34,9 @@ pub(super) const CACHE_AMMO:u8=10;
 pub(super) const EXIT_APPROACH:Point=Point{x:4.5,y:21.5};
 pub(super) const EXIT_LANDING:Point=Point{x:4.5,y:24.0};
 
-pub fn layout()->Map {
+pub fn layout()->Map { Chapter::BURROW.layout() }
+
+fn tiles()->world::Tiles {
     let mut m=[[b'#';W];H];
     for (x1,y1,x2,y2) in [(2,15,8,20),(5,4,7,15),(2,12,4,15),(7,4,13,6),(11,6,13,8),
         (11,7,19,15),(9,9,20,14),(16,5,19,7),(17,3,19,5),(18,12,23,14),(20,15,22,16),(21,8,23,12),(23,3,29,9),(28,8,30,11),
@@ -91,10 +93,22 @@ pub const PICKUPS: &[Pickup] = &[
     Pickup::new(LIFT_MEDKIT,FirstAid(25),0.53,0.58),
 ];
 
+// The nursery stairs, the rail lift, and the final descent belong to this map.
+static GEOMETRY:Geometry=Geometry::flat()
+    .floor_region((6,4,6,6),0.22).floor_region((7,4,7,6),0.44).floor_region((8,4,13,6),0.66)
+    .floor_region((11,7,16,7),0.44).floor_region((11,8,13,8),0.22)
+    .floor_region((16,3,19,6),0.66).floor_region((16,7,19,7),0.44).floor_region((16,8,19,8),0.22)
+    .floor_region((9,12,11,14),0.22).floor_region((9,13,10,14),0.44)
+    .floor_region((21,20,21,20),0.22).floor_region((20,21,22,23),0.44)
+    .floor_region((4,23,4,23),-0.22).floor_region((4,24,4,24),-0.22*2.0)
+    .floor_region((4,25,4,25),-0.22*3.0).floor_region((4,26,4,26),-0.22*4.0)
+    .ceiling_region((9,3,20,15),1.72);
+
 pub const DEFINITION: MapDefinition = MapDefinition {
+    geometry:&GEOMETRY,
     save_id:"burrow",
     title:"THE AMBER RUN", score:music::Track::Burrow, par:125,
-    layout, entry:START, angle:-0.92, loadout:|_|{},carry_min_cells:0,radio:None,
+    tiles, entry:START, angle:-0.92, loadout:|_|{},carry_min_cells:0,radio:None,
     spawns:SPAWNS, pickups:PICKUPS,
     exit:Exit {control:(DOOR_X,DOOR_Y),tiles:&[(DOOR_X,DOOR_Y)],lever:false,requires:Objective,
         reached:|pos|pos.y>=23.5, required_label:"AMBER CORE REQUIRED",status:"AMBER CORE",results:"DESCENT OPEN"},

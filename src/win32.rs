@@ -7,17 +7,36 @@ const FRAME_INTERVAL:Duration=Duration::from_nanos(1_000_000_000/60);
 
 pub struct FramePacer {
     deadline:Instant,
+    timer:Handle,
 }
 
 impl FramePacer {
-    pub fn new()->Self { Self{deadline:Instant::now()+FRAME_INTERVAL} }
+    pub fn new()->Self {
+        const HIGH_RESOLUTION:u32=2;
+        const TIMER_ACCESS:u32=0x0010_0002;
+        let timer=unsafe {CreateWaitableTimerExW(NULL,NULL,HIGH_RESOLUTION,TIMER_ACCESS)};
+        Self{deadline:Instant::now()+FRAME_INTERVAL,timer}
+    }
 
     pub fn wait(&mut self) {
-        let now=Instant::now();
-        if now<self.deadline {
-            std::thread::sleep(self.deadline-now);
+        if let Some(remaining)=self.deadline.checked_duration_since(Instant::now()) {
+            let due=-(remaining.as_nanos().div_ceil(100).max(1) as i64);
+            let precise=!self.timer.is_null() && unsafe {
+                SetWaitableTimer(self.timer,&due,0,NULL,NULL,0)!=0
+                    && WaitForSingleObject(self.timer,100)==0
+            };
+            if !precise {
+                if let Some(rest)=self.deadline.checked_duration_since(Instant::now()) {std::thread::sleep(rest);}
+            }
         }
-        self.deadline=(self.deadline+FRAME_INTERVAL).max(now);
+        let now=Instant::now();
+        let next=self.deadline+FRAME_INTERVAL;
+        self.deadline=if now>=next {now+FRAME_INTERVAL} else {next};
+    }
+}
+impl Drop for FramePacer {
+    fn drop(&mut self) {
+        if !self.timer.is_null() {unsafe {CloseHandle(self.timer);}}
     }
 }
 type Handle = *mut c_void;
@@ -27,7 +46,7 @@ const NULL: Handle = std::ptr::null_mut();
 #[derive(Default)]
 struct Point { x: i32, y: i32 }
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
 struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
 #[repr(C)]
 struct Message { window: Handle, id: u32, w: usize, l: isize, time: u32, point: Point, private: u32 }
@@ -42,11 +61,25 @@ struct BitmapHeader {
     size: u32, width: i32, height: i32, planes: u16, depth: u16,
     compression: u32, bytes: u32, x_density: i32, y_density: i32, colors: u32, important: u32,
 }
+#[repr(C)]
+struct RawDevice { usage_page:u16, usage:u16, flags:u32, target:Handle }
+#[repr(C)]
+struct RawHeader { kind:u32, size:u32, device:Handle, w:usize }
+#[repr(C)]
+struct RawMouse {
+    flags:u16, buttons:u32, raw_buttons:u32, x:i32, y:i32, extra:u32,
+}
+#[repr(C)]
+struct RawInput { header:RawHeader, mouse:RawMouse }
 
 #[link(name="kernel32")]
 extern "system" {
     fn GetModuleHandleA(name: Handle)->Handle;
     fn FreeConsole()->i32;
+    fn CreateWaitableTimerExW(attributes:Handle,name:Handle,flags:u32,access:u32)->Handle;
+    fn SetWaitableTimer(timer:Handle,due:*const i64,period:i32,callback:Handle,arg:Handle,resume:i32)->i32;
+    fn WaitForSingleObject(handle:Handle,timeout:u32)->u32;
+    fn CloseHandle(handle:Handle)->i32;
 }
 
 pub fn detach_console() { unsafe { FreeConsole(); } }
@@ -72,6 +105,9 @@ extern "system" {
     fn ShowCursor(show: i32)->i32;
     fn LoadIconA(instance: Handle,name: usize)->Handle;
     fn LoadCursorA(instance: Handle,name: usize)->Handle;
+    fn RegisterRawInputDevices(devices:*const RawDevice,count:u32,bytes:u32)->i32;
+    fn GetRawInputData(input:Handle,kind:u32,data:Handle,size:*mut u32,header_size:u32)->u32;
+    fn ClipCursor(rect:*const Rect)->i32;
 }
 #[link(name="gdi32")]
 extern "system" {
@@ -87,19 +123,57 @@ extern "system" fn callback(window: Handle,id: u32,w: usize,l: isize)->isize {
     } }
 }
 
-pub struct Window { handle: Handle, mouse_hidden: bool, input: [bool;256], previous: [bool;256], primary_click: Option<(i32,i32)>, wheel_delta:i32, wheel_steps:i32 }
+fn first_key_press(msg: &Message) -> Option<usize> {
+    (matches!(msg.id,0x100|0x104) && msg.w<256 && msg.l & (1<<30)==0).then_some(msg.w)
+}
+
+fn mouse_motion(input: Handle) -> Option<(bool,i32)> {
+    unsafe {
+        let mut raw = std::mem::MaybeUninit::<RawInput>::zeroed();
+        let mut bytes=std::mem::size_of::<RawInput>() as u32;
+        const RID_INPUT:u32=0x10000003;
+        let read=GetRawInputData(input,RID_INPUT,raw.as_mut_ptr().cast(),&mut bytes,
+            std::mem::size_of::<RawHeader>() as u32);
+        if read!=std::mem::size_of::<RawInput>() as u32 {return None;}
+        let raw=raw.assume_init();
+        (raw.header.kind==0).then_some((raw.mouse.flags & 1!=0,raw.mouse.x))
+    }
+}
+
+pub struct Window {
+    handle:Handle,
+    mouse_hidden:bool,
+    input:[bool;256],
+    pressed:[bool;256],
+    was_focused:bool,
+    primary_click:Option<(i32,i32)>,
+    wheel_delta:i32,
+    wheel_steps:i32,
+    relative_mouse:bool,
+    raw_x:i32,
+    clip:Option<Rect>,
+}
 impl Window {
     pub fn new()->Result<Self,String> {
+        Self::create(true)
+    }
+
+    pub(super) fn create(visible:bool)->Result<Self,String> {
         unsafe {
             let instance=GetModuleHandleA(NULL);
             let name=b"AardvarklandRust\0".as_ptr();
             let class=WindowClass {style:0,callback,extra_class:0,extra_window:0,instance,
                 icon:LoadIconA(instance,101),cursor:LoadCursorA(NULL,32512),background:NULL,menu:std::ptr::null(),class:name};
             if RegisterClassA(&class)==0 { return Err(std::io::Error::last_os_error().to_string()); }
+            let style=0x00cf0000 | if visible {0x10000000} else {0};
             let handle=CreateWindowExA(0,name,b"Aardvarkland\0".as_ptr(),
-                0x10cf0000,i32::MIN,i32::MIN,1072,633,NULL,NULL,instance,NULL);
+                style,i32::MIN,i32::MIN,1072,633,NULL,NULL,instance,NULL);
             if handle.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
-            Ok(Self{handle,mouse_hidden:false,input:[false;256],previous:[false;256],primary_click:None,wheel_delta:0,wheel_steps:0})
+            let mouse=RawDevice{usage_page:1,usage:2,flags:0,target:handle};
+            RegisterRawInputDevices(&mouse,1,std::mem::size_of::<RawDevice>() as u32);
+            Ok(Self{handle,mouse_hidden:false,input:[false;256],pressed:[false;256],
+                was_focused:GetForegroundWindow()==handle,primary_click:None,wheel_delta:0,wheel_steps:0,
+                relative_mouse:false,raw_x:0,clip:None})
         }
     }
 
@@ -108,32 +182,49 @@ impl Window {
         unsafe {
             let mut msg: Message=std::mem::zeroed();
             self.primary_click=None;
+            self.raw_x=0;
+            let mut taps=[false;256];
             while PeekMessageA(&mut msg,NULL,0,0,1)!=0 {
                 if msg.id==0x12 { self.handle=NULL; return false; }
-                if msg.window==self.handle && msg.id==0x0201 {
-                    let x=msg.l as i16 as i32;
-                    let y=(msg.l>>16) as i16 as i32;
-                    self.primary_click=Some((x,y));
-                }
-                if msg.window==self.handle && msg.id==0x020a {
-                    self.wheel_delta+=(msg.w>>16) as i16 as i32;
+                if msg.window==self.handle {
+                    if let Some(key)=first_key_press(&msg) {taps[key]=true;}
+                    match msg.id {
+                        0x201=>{
+                            let x=msg.l as i16 as i32;
+                            let y=(msg.l>>16) as i16 as i32;
+                            self.primary_click=Some((x,y));
+                        }
+                        0x20a=>self.wheel_delta=self.wheel_delta.saturating_add((msg.w>>16) as i16 as i32),
+                        0xff=>{
+                            if let Some((absolute,movement))=mouse_motion(msg.l as Handle) {
+                                self.relative_mouse=!absolute;
+                                self.raw_x=if absolute {0} else {self.raw_x.saturating_add(movement)};
+                            }
+                        }
+                        _=>{},
+                    }
                 }
                 TranslateMessage(&msg);
                 DispatchMessageA(&msg);
             }
-            self.previous=self.input;
             let focus=GetForegroundWindow()==self.handle;
-            if !focus { self.wheel_delta=0; }
+            if !focus {
+                self.wheel_delta=0;
+                self.raw_x=0;
+            }
             self.wheel_steps=self.wheel_delta/120;
             self.wheel_delta%=120;
-            self.input=std::array::from_fn(|i| focus && GetAsyncKeyState(i as i32)<0);
+            let held=std::array::from_fn(|i| focus && GetAsyncKeyState(i as i32)<0);
+            self.pressed=std::array::from_fn(|i| focus && (taps[i] || self.was_focused && held[i] && !self.input[i]));
+            self.input=held;
+            self.was_focused=focus;
             true
         }
     }
     pub fn wheel_steps(&self)->i32 { self.wheel_steps }
     pub fn focused(&self)->bool { unsafe { GetForegroundWindow()==self.handle } }
     pub fn held(&self,key: usize)->bool { self.input[key] }
-    pub fn pressed(&self,key: usize)->bool { self.input[key] && !self.previous[key] }
+    pub fn pressed(&self,key: usize)->bool { self.pressed[key] }
     fn frame_point(&self,(x,y):(i32,i32))->Option<(i32,i32)> {
         let mut rect=Rect::default();
         unsafe { GetClientRect(self.handle,&mut rect); }
@@ -159,7 +250,20 @@ impl Window {
             let active=capture && GetForegroundWindow()==self.handle && rect.right>0 && rect.bottom>0;
             let changed=active!=self.mouse_hidden;
             if changed { ShowCursor(i32::from(!active)); self.mouse_hidden=active; }
-            if !active { return 0; }
+            if !active {
+                if self.clip.take().is_some() {ClipCursor(std::ptr::null());}
+                return 0;
+            }
+            if self.relative_mouse {
+                let mut first=Point{x:rect.left,y:rect.top};
+                let mut last=Point{x:rect.right,y:rect.bottom};
+                if ClientToScreen(self.handle,&mut first)!=0 && ClientToScreen(self.handle,&mut last)!=0 {
+                    let clip=Rect{left:first.x,top:first.y,right:last.x,bottom:last.y};
+                    if self.clip!=Some(clip) && ClipCursor(&clip)!=0 {self.clip=Some(clip);}
+                    if self.clip.is_some() {return if changed {0} else {self.raw_x};}
+                }
+            }
+            if self.clip.take().is_some() {ClipCursor(std::ptr::null());}
             let mut center=Point{x:rect.right/2,y:rect.bottom/2};
             let mut cursor=Point::default();
             if ClientToScreen(self.handle,&mut center)==0 || GetCursorPos(&mut cursor)==0 { return 0; }
@@ -167,26 +271,57 @@ impl Window {
             if changed { 0 } else { cursor.x-center.x }
         }
     }
-    pub fn present(&self,pixels: &[u32],width:usize,height:usize) {
+    pub fn present(&self,pixels: &[u32],width:usize,height:usize)->bool {
+        if pixels.len()!=width.saturating_mul(height) {return false;}
         unsafe {
             let mut rect=Rect::default();
             GetClientRect(self.handle,&mut rect);
-            if rect.right<=0 || rect.bottom<=0 { return; }
+            if rect.right<=0 || rect.bottom<=0 { return false; }
             let dc=GetDC(self.handle);
-            if dc.is_null() { return; }
+            if dc.is_null() { return false; }
             let header=BitmapHeader{size:40,width:width as i32,height:-(height as i32),
                 planes:1,depth:32,compression:0,bytes:0,x_density:0,y_density:0,colors:0,important:0};
-            StretchDIBits(dc,0,0,rect.right,rect.bottom,0,0,width as i32,height as i32,
+            let copied=StretchDIBits(dc,0,0,rect.right,rect.bottom,0,0,width as i32,height as i32,
                 pixels.as_ptr(),&header,0,0xcc0020);
             ReleaseDC(self.handle,dc);
+            copied>0
         }
     }
 }
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            if self.clip.is_some() {ClipCursor(std::ptr::null());}
             if self.mouse_hidden { ShowCursor(1); }
             if !self.handle.is_null() { DestroyWindow(self.handle); }
         }
+    }
+}
+
+pub fn check_window(pixels:&[u32])->Result<(),String> {
+    let mut window=Window::create(false)?;
+    if !window.poll() {return Err("Hidden Windows window stopped before its first frame".into());}
+    if !window.present(pixels,WIDTH,HEIGHT) {return Err("GDI did not accept the test frame".into());}
+    if window.focused() || window.aim(true)!=0 {return Err("Hidden test window captured real input".into());}
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyboard_messages_preserve_initial_press_and_ignore_autorepeat() {
+        let mut message:Message=unsafe {std::mem::zeroed()};
+        message.id=0x100;
+        message.w=32;
+        assert_eq!(first_key_press(&message),Some(32));
+        message.l=1<<30;
+        assert_eq!(first_key_press(&message),None);
+        message.id=0x104;
+        message.l=0;
+        assert_eq!(first_key_press(&message),Some(32));
+        message.id=0x101;
+        assert_eq!(first_key_press(&message),None);
     }
 }

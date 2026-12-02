@@ -68,7 +68,7 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
         for x in 0..W as i32 {
             if !known(g,x,y) || solid(level,x,y,g.core) { continue; }
             let (left,top)=at(x,y);
-            let height=(floor_at(x,y)*15.0).round() as i32;
+            let height=(level.floor_at(x,y)*15.0).round() as i32;
             let intensity=(height+29).clamp(20,46) as u32;
             rect_on(frame,stride,rows,left+1,top+1,tile_size-1,tile_size-1,rgb(intensity+10,intensity,intensity-4));
         }
@@ -98,7 +98,7 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
                     line(frame,inset(3*scale),inset(tile_size-3*scale),factor,color);
                 } else if hidden(g,nx,ny) || solid(level,nx,ny,g.core) {
                     line(frame,from,to,factor,WALL);
-                } else if known(g,nx,ny) && (floor_at(nx,ny)-floor_at(x,y)).abs()>0.01 {
+                } else if known(g,nx,ny) && (level.floor_at(nx,ny)-level.floor_at(x,y)).abs()>0.01 {
                     line(frame,from,to,factor,STEP);
                 }
             }

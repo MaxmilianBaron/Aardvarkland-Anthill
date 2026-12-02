@@ -39,8 +39,9 @@ $linkName = 'Aardvarkland ' + [char]0x2013 + ' Anthill.lnk'
 "#;
 
 #[allow(dead_code)]
-pub fn shortcuts(install: &Path, testing: Option<&Path>) -> io::Result<()> {
+pub fn shortcuts(install: &Path, testing: Option<&Path>, tag: &str) -> io::Result<()> {
     let mut command = desktop_command(install, testing)?;
+    command.env("ANTHILL_SETUP_VERSION", tag.trim_start_matches('v'));
     let script = r#"
 if (!$desktop -or !$programs) { throw 'Windows shortcut folders are unavailable.' }
 $shell = New-Object -ComObject WScript.Shell
@@ -50,7 +51,7 @@ foreach ($directory in @($desktop, $programs) | Select-Object -Unique) {
     $previous = Join-Path $directory 'Aardvarkland Anthill.lnk'
     $link = $shell.CreateShortcut($path)
     $link.TargetPath = $launcher
-    $link.IconLocation = $game + ',0'
+    $link.IconLocation = $launcher + ',0'
     $link.WorkingDirectory = $homePath
     $link.Description = 'Play and update Aardvarkland: Anthill Demo'
     $link.Save()
@@ -60,12 +61,12 @@ foreach ($directory in @($desktop, $programs) | Select-Object -Unique) {
     }
 }
 New-Item -Path $key -Force | Out-Null
-$version = (Get-Content -LiteralPath (Join-Path $homePath 'DEMO-VERSION.txt') -Raw).Trim().TrimStart('v')
+$version = $env:ANTHILL_SETUP_VERSION
 $uninstall = '"' + $launcher + '" --uninstall'
 foreach ($entry in @{
     DisplayName = 'Aardvarkland: Anthill'
     DisplayVersion = $version
-    DisplayIcon = $game + ',0'
+    DisplayIcon = $launcher + ',0'
     Publisher = 'Aardvarkland'
     InstallLocation = $homePath
     UninstallString = $uninstall
@@ -88,10 +89,28 @@ pub fn uninstall_command(install: &Path, testing: Option<&Path>, launcher_pid: O
     else { command.env_remove("ANTHILL_UNINSTALL_PID"); }
     let script = r#"
 $shell = New-Object -ComObject WScript.Shell
+$mutex = New-Object Threading.Mutex($false, 'Local\Aardvarkland.Anthill.Install.1')
+$locked = $false
+function Remove-ManagedFiles($directory, $names) {
+    foreach ($name in $names) {
+        $path = Join-Path $directory $name
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($item -and !$item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $path -Force
+        }
+    }
+}
+function Remove-EmptyDir($directory) {
+    if (!(Get-ChildItem -LiteralPath $directory -Force | Select-Object -First 1)) {
+        [IO.Directory]::Delete($directory)
+    }
+}
 try {
     if ($env:ANTHILL_UNINSTALL_PID) {
         Wait-Process -Id ([int]$env:ANTHILL_UNINSTALL_PID) -Timeout 10 -ErrorAction SilentlyContinue
     }
+    try { $locked = $mutex.WaitOne(10000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (!$locked) { throw 'Another Aardvarkland installation is in progress.' }
     $expected = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).InstallLocation
     if (!$expected) { throw 'The installation is not registered.' }
     if ([IO.Path]::GetFullPath($homePath) -ne [IO.Path]::GetFullPath($expected)) {
@@ -99,9 +118,37 @@ try {
     }
     $item = Get-Item -LiteralPath $homePath
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected installation folder link.' }
-    if (Get-Process -Name 'Aardvarkland' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $game }) {
+    $prefix = [IO.Path]::GetFullPath($homePath).TrimEnd('\') + '\'
+    if (Get-Process -Name 'Aardvarkland','Aardvarkland-Launcher' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }) {
         throw 'Close Aardvarkland: Anthill before uninstalling.'
     }
+    $payload = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt')
+    $zip = 'Aardvarkland-Demo-Windows.zip'
+    $legacy = @('DESKTOP-VERSION.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md',$zip)
+    $releases = Join-Path $homePath '.anthill-releases'
+    $item = Get-Item -LiteralPath $releases -Force -ErrorAction SilentlyContinue
+    if ($item -and $item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        foreach ($version in Get-ChildItem -LiteralPath $releases -Directory -Force) {
+            if (!($version.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                $version.Name -match '^v(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})$') {
+                Remove-ManagedFiles $version.FullName $payload
+                Remove-EmptyDir $version.FullName
+            }
+        }
+        Remove-EmptyDir $releases
+    }
+    foreach ($entry in Get-ChildItem -LiteralPath $homePath -Force) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if (!$entry.PSIsContainer -and $entry.Name -match '^\.(launcher-[0-9]+|anthill-write-[0-9]+-[0-9]+-[0-9]+)\.tmp$') {
+            Remove-Item -LiteralPath $entry.FullName -Force
+        }
+        if ($entry.PSIsContainer -and $entry.Name -match '^\.(setup-[0-9]+|aardvark-update-[0-9]+-[0-9]+|anthill-stage-[0-9]+-[0-9]+-[0-9]+)$') {
+            Remove-ManagedFiles $entry.FullName ($payload + $legacy)
+            Remove-EmptyDir $entry.FullName
+        }
+    }
+    Remove-ManagedFiles $homePath ($payload + $legacy + @('ACTIVE-VERSION.txt','ACTIVE-VERSION.bak','LAUNCHER-STATUS.txt'))
     foreach ($directory in @($desktop, $programs) | Where-Object { $_ } | Select-Object -Unique) {
         foreach ($name in @($linkName, 'Aardvarkland Anthill.lnk')) {
             $link = Join-Path $directory $name
@@ -111,36 +158,16 @@ try {
             }
         }
     }
-    $managed = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','DESKTOP-VERSION.txt',
-        'LICENSE.txt','START-HERE.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md','Aardvarkland-Demo-Windows.zip')
-    foreach ($name in $managed) {
-        $path = Join-Path $homePath $name
-        if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
-    }
-    foreach ($entry in Get-ChildItem -LiteralPath $homePath -Force) {
-        if (!$entry.PSIsContainer -and $entry.Name -match '^\.launcher-[0-9]+\.tmp$') {
-            Remove-Item -LiteralPath $entry.FullName -Force
-        }
-        if ($entry.PSIsContainer -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
-            $entry.Name -match '^\.(setup-[0-9]+|aardvark-update-[0-9]+-[0-9]+)$') {
-            foreach ($name in $managed) {
-                $path = Join-Path $entry.FullName $name
-                if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
-            }
-            if (!(Get-ChildItem -LiteralPath $entry.FullName -Force | Select-Object -First 1)) {
-                [IO.Directory]::Delete($entry.FullName)
-            }
-        }
-    }
-    if (!(Get-ChildItem -LiteralPath $homePath -Force | Select-Object -First 1)) {
-        [IO.Directory]::Delete($homePath)
-    }
+    Remove-EmptyDir $homePath
     if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key }
 } catch {
     if (!$env:ANTHILL_SHORTCUT_TEST_ROOT) {
         $null = $shell.Popup($_.Exception.Message, 0, 'Aardvarkland: Anthill', 16)
     }
     throw
+} finally {
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
 }
 "#;
     command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &format!("{DESKTOP_CONTEXT}{script}")]);
@@ -160,4 +187,46 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AardvarklandAn
         .args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script]).output().ok()?;
     let path=std::path::PathBuf::from(String::from_utf8(result.stdout).ok()?);
     (result.status.success() && path.is_absolute()).then_some(path)
+}
+
+#[allow(dead_code)]
+pub fn is_registered(install: &Path) -> bool {
+    install.file_name().is_some_and(|name| name == INSTALL_DIR)
+        && registered_location().and_then(|path| path.canonicalize().ok())
+            .zip(install.canonicalize().ok()).is_some_and(|(path, install)| path == install)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn uninstall_cleans_versioned_files_and_preserves_unmanaged_data() -> io::Result<()> {
+        let root = std::env::temp_dir().join(format!("anthill-desktop-{}", crate::file_store::nonce()));
+        let install = root.join("Programs").join(INSTALL_DIR);
+        let release = install.join(".anthill-releases/v1.0.0");
+        fs::create_dir_all(&release)?;
+        for (dir, names) in [(&install, &["Aardvarkland-Launcher.exe", "ACTIVE-VERSION.txt"][..]),
+            (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "DEMO-VERSION.txt"][..])] {
+            for name in names { fs::write(dir.join(name), b"demo")?; }
+        }
+        fs::write(install.join("my-file.txt"), b"keep")?;
+        fs::write(root.join("campaign-v1.txt"), b"player progress")?;
+        shortcuts(&install, Some(&root), "v1.0.0")?;
+        let link = "Aardvarkland \u{2013} Anthill.lnk";
+        assert!(root.join("Desktop").join(link).is_file());
+        let result = uninstall_command(&install, Some(&root), None)?.output()?;
+        if !result.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&result.stderr).into_owned()));
+        }
+        assert!(!install.join(".anthill-releases").exists());
+        assert!(!install.join("ACTIVE-VERSION.txt").exists());
+        assert!(!install.join("Aardvarkland-Launcher.exe").exists());
+        assert!(!root.join("Desktop").join(link).exists());
+        assert!(!root.join("Programs").join(link).exists());
+        assert_eq!(fs::read(install.join("my-file.txt"))?, b"keep");
+        assert_eq!(fs::read(root.join("campaign-v1.txt"))?, b"player progress");
+        fs::remove_dir_all(&root)
+    }
 }
