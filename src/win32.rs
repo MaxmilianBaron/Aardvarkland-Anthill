@@ -44,7 +44,12 @@ struct BitmapHeader {
 }
 
 #[link(name="kernel32")]
-extern "system" { fn GetModuleHandleA(name: Handle)->Handle; }
+extern "system" {
+    fn GetModuleHandleA(name: Handle)->Handle;
+    fn FreeConsole()->i32;
+}
+
+pub fn detach_console() { unsafe { FreeConsole(); } }
 #[link(name="user32")]
 extern "system" {
     fn RegisterClassA(class: *const WindowClass)->u16;
@@ -65,6 +70,7 @@ extern "system" {
     fn GetDC(window: Handle)->Handle;
     fn ReleaseDC(window: Handle,dc: Handle)->i32;
     fn ShowCursor(show: i32)->i32;
+    fn LoadIconA(instance: Handle,name: usize)->Handle;
     fn LoadCursorA(instance: Handle,name: usize)->Handle;
 }
 #[link(name="gdi32")]
@@ -88,7 +94,7 @@ impl Window {
             let instance=GetModuleHandleA(NULL);
             let name=b"AardvarklandRust\0".as_ptr();
             let class=WindowClass {style:0,callback,extra_class:0,extra_window:0,instance,
-                icon:NULL,cursor:LoadCursorA(NULL,32512),background:NULL,menu:std::ptr::null(),class:name};
+                icon:LoadIconA(instance,101),cursor:LoadCursorA(NULL,32512),background:NULL,menu:std::ptr::null(),class:name};
             if RegisterClassA(&class)==0 { return Err(std::io::Error::last_os_error().to_string()); }
             let handle=CreateWindowExA(0,name,b"Aardvarkland\0".as_ptr(),
                 0x10cf0000,i32::MIN,i32::MIN,1072,633,NULL,NULL,instance,NULL);

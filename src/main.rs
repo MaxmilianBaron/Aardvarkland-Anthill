@@ -1,3 +1,5 @@
+mod desktop_install;
+mod desktop_shortcuts;
 mod checkpoint;
 mod menu;
 mod relay;
@@ -920,19 +922,23 @@ impl StatusSurface<'_> {
         let top=self.y(STATUS_Y+2);
         let width=self.x(586)-left;
         let height=self.y(STATUS_Y+86)-top;
+        let angle=if dead {-0.18} else {0.075*hurt*g.hurt_side};
+        let (sin,cos)=angle.sin_cos();
+        let shift_x=12.0*g.hurt_side*hurt;
+        let shift_y=if dead {31.0} else {8.0*hurt};
         for dy in 0..height {
             for dx in 0..width {
                 let x=dx as f32*PORTRAIT_W as f32/width as f32;
                 let y=dy as f32*PORTRAIT_H as f32/height as f32;
-                let lean=if dead {0.18} else {0.045*hurt*(1.0+g.hurt_side)};
-                let mut sx=x+(y-154.0)*lean-12.0*g.hurt_side*hurt;
-                let mut sy=y-(x-212.0)*lean-if dead {31.0} else {8.0*hurt};
+                let x=x-212.0-shift_x;
+                let y=y-154.0-shift_y;
+                let sx=212.0+cos*x+sin*y;
+                let mut sy=154.0-sin*x+cos*y;
                 let centered=((sx-229.0).abs()/32.0).clamp(0.0,1.0);
                 if (sy-170.0).abs()<27.0 {
                     let squeeze=if dead {2.9} else {hurt*1.35+stage as f32*0.10};
                     sy+=(sy-170.0)*squeeze*(1.0-centered)*(1.0-(sy-170.0).abs()/27.0);
                 }
-                if sx<140.0 && sy>225.0 && sy<268.0 { sx-=6.0*hurt*(1.0-sx/140.0); }
                 if !(0.0..PORTRAIT_W as f32).contains(&sx) || !(0.0..PORTRAIT_H as f32).contains(&sy) { continue; }
                 if dead && sx<40.5 && sy>239.0 { continue; }
                 let source=(sy as usize*PORTRAIT_W+sx as usize)*4;
@@ -965,6 +971,39 @@ impl StatusSurface<'_> {
                     (fur[channel] as u32*alpha+base*(255-alpha)+127)/255
                 };
                 *pixel=rgb(blend(0,16),blend(1,8),blend(2,0));
+            }
+        }
+        if !dead {
+            // The ember is part of the portrait bitmap. Project that same point into the HUD.
+            let (x,y)=(26.0-212.0,252.0-154.0);
+            let tip_x=(212.0+cos*x-sin*y+shift_x)*width as f32/PORTRAIT_W as f32;
+            let tip_y=(154.0+sin*x+cos*y+shift_y)*height as f32/PORTRAIT_H as f32;
+            self.cigar_smoke(left,top,width,height,tip_x,tip_y,g.time);
+        }
+    }
+
+    fn cigar_smoke(&mut self,left:usize,top:usize,width:usize,height:usize,
+                   tip_x:f32,tip_y:f32,time:f32) {
+        let scale=self.factor as f32;
+        let stride=self.width();
+        for offset in [0.0,0.5] {
+            let age=(time*0.68+0.22+offset).fract();
+            let x=tip_x+scale*(-age*5.0-(age*4.6).sin()*1.3);
+            let y=tip_y-scale*(1.0+age*15.0);
+            let radius=scale*(0.8+age*1.65);
+            let opacity=0.34*(1.0-age)*(age*7.0).min(1.0);
+            for row in ((y-radius).floor() as i32).max(0)..((y+radius).ceil() as i32).min(height as i32) {
+                for col in ((x-radius).floor() as i32).max(0)..((x+radius).ceil() as i32).min(width as i32) {
+                    let distance=((col as f32+0.5-x)/radius).powi(2)
+                        +((row as f32+0.5-y)/radius).powi(2);
+                    let alpha=opacity*(1.0-distance).max(0.0);
+                    let pixel=&mut self.frame[(top+row as usize)*stride+left+col as usize];
+                    let mix=|shift:u32,gray:f32| {
+                        let base=((*pixel>>shift)&255) as f32;
+                        (base+(gray-base)*alpha).round() as u32
+                    };
+                    *pixel=rgb(mix(16,190.0),mix(8,181.0),mix(0,177.0));
+                }
             }
         }
     }
@@ -2380,6 +2419,8 @@ fn record(map:&Map)->std::io::Result<()> {
 fn play(start:Option<Chapter>)->Result<(),String> {
     use checkpoint::Checkpoint;
     use menu::{Pause,Start};
+    win32::detach_console();
+    desktop_install::refresh_installed_game();
     let mut win=win32::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
     let path=Checkpoint::path();

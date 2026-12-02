@@ -182,7 +182,13 @@ impl MusicMix {
         let background=i32::from(score[self.position])*self.level/256;
         self.position+=1;
         if self.position==score.len() { self.position=0; }
-        (effects+background).clamp(i16::MIN as i32,i16::MAX as i32) as i16
+        let sum=effects+background;
+        let knee=24_000;
+        let headroom=i16::MAX as i32-knee;
+        let over=(sum.abs()-knee).max(0);
+        let magnitude=sum.abs().min(knee) + ((i64::from(over)*i64::from(headroom))
+            / i64::from(over+headroom)) as i32;
+        (sum.signum()*magnitude) as i16
     }
 }
 
@@ -205,7 +211,18 @@ pub fn play(primary:Option<Sound>,ant:Option<Sound>) {
 
 fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
     use std::{mem::size_of,ptr::addr_of,time::Duration};
-    const FRAMES:usize=256;
+    const FRAMES:usize=384;
+    const BLOCKS:usize=4;
+    for sound in [Sound::Click,Sound::Lash,Sound::Pulse,Sound::Mechanism,
+                  Sound::RivetShot,Sound::RivetRack,Sound::Aardvark(false),Sound::Aardvark(true)] {
+        samples(sound);
+    }
+    for cue in [AntSound::Alert,AntSound::Windup,AntSound::Snap,AntSound::Hurt,
+                AntSound::Death,AntSound::Spit,AntSound::SpitWindup] {
+        samples(Sound::Ant(cue,false));
+        samples(Sound::Ant(cue,true));
+    }
+    let scores=[Track::Burrow,Track::Foundry,Track::Roots,Track::Relay].map(music::samples);
     const HEADER_BYTES:u32=size_of::<WaveHeader>() as u32;
     const DONE:u32=1;
     let format=WaveFormat{tag:1,channels:1,rate:RATE as u32,bytes_per_second:(RATE*2) as u32,
@@ -213,8 +230,8 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
     let mut device=0;
     // The device and prepared headers are owned by this audio thread.
     if unsafe { waveOutOpen(&mut device,u32::MAX,&format,0,0,0) }!=0 { return; }
-    let mut blocks=Box::new([[0i16;FRAMES];3]);
-    let mut headers=Box::new(std::array::from_fn::<_,3,_>(|i| WaveHeader{
+    let mut blocks=Box::new([[0i16;FRAMES];BLOCKS]);
+    let mut headers=Box::new(std::array::from_fn::<_,BLOCKS,_>(|i| WaveHeader{
         data:blocks[i].as_mut_ptr(),bytes:(FRAMES*2) as u32,recorded:0,user:0,
         flags:0,loops:0,next:std::ptr::null_mut(),reserved:0,
     }));
@@ -224,9 +241,8 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
         prepared+=1;
     }
     let mut voices=Vec::<(&[i16],usize)>::new();
-    let mut queued=[false;3];
+    let mut queued=[false;BLOCKS];
     let mut index=0;
-    let scores=[Track::Burrow,Track::Foundry,Track::Roots,Track::Relay].map(music::samples);
     let mut music_track=Track::Burrow;
     let mut music=MusicMix::new();
     if prepared==headers.len() {
@@ -265,5 +281,21 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
         waveOutReset(device);
         for header in &mut headers[..prepared] { waveOutUnprepareHeader(device,header,HEADER_BYTES); }
         waveOutClose(device);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loud_overlaps_have_headroom_without_flat_clipping() {
+        let mut mixer=MusicMix::new();
+        let sample=|mixer:&mut MusicMix,effect| mixer.sample(&[0],effect,false);
+        assert_eq!(sample(&mut mixer,18_000),18_000);
+        let loud=sample(&mut mixer,42_000);
+        let louder=sample(&mut mixer,64_000);
+        assert!(24_000<loud && loud<louder && louder<i16::MAX);
+        assert_eq!(sample(&mut mixer,-64_000),-louder);
     }
 }

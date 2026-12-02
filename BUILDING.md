@@ -30,3 +30,5 @@ The setup source is in tools/demo_setup.rs. It is compiled separately with
 ANTHILL_PAYLOAD pointing to a directory containing Aardvarkland.exe,
 Aardvarkland-Launcher.exe, LICENSE.txt, START-HERE.txt, and
 DEMO-VERSION.txt. The build script produces both executables.
+
+Compile assets/anthill.rc to a COFF resource with llvm-windres and pass the resulting object to rustc with -C link-arg when building the setup executable.

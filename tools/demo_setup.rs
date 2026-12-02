@@ -1,12 +1,18 @@
+#![windows_subsystem = "windows"]
+
+#[path = "../src/desktop_error.rs"]
+mod desktop_error;
+#[path = "../src/desktop_shortcuts.rs"]
+mod desktop_shortcuts;
+use desktop_shortcuts::{shortcuts, INSTALL_DIR};
+
 use std::io;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const GAME: &str = "Aardvarkland.exe";
 const LAUNCHER: &str = "Aardvarkland-Launcher.exe";
 const VERSION: &str = "DEMO-VERSION.txt";
-const INSTALL_DIR: &str = "Aardvarkland Anthill";
 const PAYLOAD: &[(&str, &[u8])] = &[
     (GAME, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland.exe"))),
     (LAUNCHER, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland-Launcher.exe"))),
@@ -57,37 +63,6 @@ fn copy_payload(install: &Path) -> io::Result<()> {
     result
 }
 
-fn shortcuts(install: &Path, testing: Option<&Path>) -> io::Result<()> {
-    let powershell = folder("SystemRoot")?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut create = Command::new(powershell);
-    create.creation_flags(0x0800_0000);
-    create.env("ANTHILL_SETUP_HOME", install);
-    if let Some(testing) = testing { create.env("ANTHILL_SHORTCUT_TEST_ROOT", testing); }
-    else { create.env_remove("ANTHILL_SHORTCUT_TEST_ROOT"); }
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-if ($env:ANTHILL_SHORTCUT_TEST_ROOT) {
-    $desktop = Join-Path $env:ANTHILL_SHORTCUT_TEST_ROOT 'Desktop'
-    $programs = Join-Path $env:ANTHILL_SHORTCUT_TEST_ROOT 'Programs'
-} else {
-    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    $programs = [Environment]::GetFolderPath('Programs')
-}
-$shell = New-Object -ComObject WScript.Shell
-foreach ($directory in @($desktop, $programs) | Where-Object { $_ } | Select-Object -Unique) {
-    [IO.Directory]::CreateDirectory($directory) | Out-Null
-    $link = $shell.CreateShortcut((Join-Path $directory 'Aardvarkland Anthill.lnk'))
-    $link.TargetPath = Join-Path $env:ANTHILL_SETUP_HOME 'Aardvarkland-Launcher.exe'
-    $link.WorkingDirectory = $env:ANTHILL_SETUP_HOME
-    $link.Description = 'Play and update Aardvarkland: Anthill Demo'
-    $link.Save()
-}
-"#;
-    let result = create.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]).output()?;
-    if result.status.success() { Ok(()) }
-    else { Err(io::Error::other(String::from_utf8_lossy(&result.stderr).trim().to_owned())) }
-}
-
 fn run() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let testing = match args.next() {
@@ -115,10 +90,10 @@ fn run() -> io::Result<()> {
 
 fn main() -> ExitCode {
     if let Err(failure) = run() {
-        eprintln!("Setup could not complete: {failure}");
         if std::env::args_os().len() == 1 {
-            eprintln!("Press Enter to close setup.");
-            let _ = io::stdin().read_line(&mut String::new());
+            desktop_error::show_error(&failure);
+        } else {
+            eprintln!("Setup could not complete: {failure}");
         }
         return ExitCode::FAILURE;
     }

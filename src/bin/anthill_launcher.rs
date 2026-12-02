@@ -1,3 +1,8 @@
+#![windows_subsystem = "windows"]
+
+#[path = "../desktop_error.rs"]
+mod desktop_error;
+
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -96,13 +101,15 @@ fn start() -> io::Result<()> {
         if only || !dir.join(GAME).is_file() { return Err(failure); }
         eprintln!("Update unavailable. Launching the installed game. ({failure})");
     }
-    if !only { Command::new(dir.join(GAME)).current_dir(dir).spawn()?; }
+    if !only { Command::new(dir.join(GAME)).current_dir(dir).creation_flags(0x0800_0000).spawn()?; }
     Ok(())
 }
 
 fn main() -> ExitCode {
     if let Err(failure) = start() {
-        eprintln!("Aardvarkland launcher: {failure}");
+        if std::env::args_os().skip(1).all(|arg| arg != "--update-only") {
+            desktop_error::show_error(&failure);
+        }
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
