@@ -1,3 +1,6 @@
+## v0.1.13
+- Fixed Windows shortcut cleanup when uninstalling. A portable or installed launcher can refresh its bootstrap on subsequent launches.
+
 ## v0.1.12
 - Updates verify the publisher's signature before installing. The previous version stays available if installation fails. The launcher shows update progress and offers offline play.
 - Fixed invisible collisions with dormant enemies. Enemies wake up when there is room for them to enter the fight.

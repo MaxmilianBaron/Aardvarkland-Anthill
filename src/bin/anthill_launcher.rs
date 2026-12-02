@@ -141,9 +141,16 @@ fn start() -> io::Result<()> {
         return verify_package(Path::new(&args[3]), digest);
     }
     if mode == "--uninstall" && args.len() == 1 {
+        let lock = InstallLock::acquire(10_000)?;
         if !desktop_shortcuts::is_registered(root) {
             return Err(io::Error::other("This copy is outside the registered installation folder."));
         }
+        if exe_dir == root {
+            if let Some(active) = release_install::current(root).filter(|release| release.dir != root) {
+                return launch(&active.dir.join(LAUNCHER), root, &args);
+            }
+        }
+        drop(lock);
         if desktop_error::confirm_uninstall() {
             desktop_shortcuts::uninstall_command(root, None, Some(std::process::id()))?.spawn()?;
         }
@@ -168,6 +175,11 @@ fn start() -> io::Result<()> {
             return if result.success() { Ok(()) } else { Err(io::Error::other("Update failed")) };
         }
         return launch(&installed.dir.join(LAUNCHER), root, &args);
+    }
+    if exe_dir == installed.dir && exe_dir != root {
+        // A running bootstrap can be read but may not be replaceable until it exits.
+        // The active release stays usable and normal launches can retry the refresh.
+        let _ = release_install::replace_bootstrap(root, &exe);
     }
     if package {
         let (tag, digest) = disk_manifest(&args[1..3])?;

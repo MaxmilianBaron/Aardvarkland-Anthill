@@ -21,7 +21,23 @@ const DESKTOP_CONTEXT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $homePath = $env:ANTHILL_SETUP_HOME
 $launcher = Join-Path $homePath 'Aardvarkland-Launcher.exe'
-$game = Join-Path $homePath 'Aardvarkland.exe'
+Add-Type -Namespace Anthill -Name ShortcutPaths -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+public static extern uint GetLongPathName(string shortPath, System.Text.StringBuilder longPath, uint capacity);
+'@
+function Get-LongPath([string]$path) {
+    $path = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($path))
+    $buffer = [Text.StringBuilder]::new(32768)
+    $length = [Anthill.ShortcutPaths]::GetLongPathName($path, $buffer, [uint32]$buffer.Capacity)
+    if ($length -gt 0 -and $length -lt $buffer.Capacity) { $buffer.ToString() } else { $path }
+}
+function Test-LauncherLink($shell, [string]$file) {
+    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { return $false }
+    try {
+        $target = $shell.CreateShortcut($file).TargetPath
+        $target -and (Get-LongPath $target) -eq (Get-LongPath $launcher)
+    } catch { $false }
+}
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AardvarklandAnthill'
 if ($env:ANTHILL_SHORTCUT_TEST_ROOT) {
     $desktop = Join-Path $env:ANTHILL_SHORTCUT_TEST_ROOT 'Desktop'
@@ -55,8 +71,7 @@ foreach ($directory in @($desktop, $programs) | Select-Object -Unique) {
     $link.WorkingDirectory = $homePath
     $link.Description = 'Play and update Aardvarkland: Anthill Demo'
     $link.Save()
-    if ((Test-Path -LiteralPath $previous -PathType Leaf) -and
-        ($shell.CreateShortcut($previous).TargetPath -eq $launcher)) {
+    if (Test-LauncherLink $shell $previous) {
         Remove-Item -LiteralPath $previous
     }
 }
@@ -113,16 +128,26 @@ try {
     if (!$locked) { throw 'Another Aardvarkland installation is in progress.' }
     $expected = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).InstallLocation
     if (!$expected) { throw 'The installation is not registered.' }
-    if ([IO.Path]::GetFullPath($homePath) -ne [IO.Path]::GetFullPath($expected)) {
+    if ((Get-LongPath $homePath) -ne (Get-LongPath $expected)) {
         throw 'Unexpected installation folder.'
     }
     $item = Get-Item -LiteralPath $homePath
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected installation folder link.' }
-    $prefix = [IO.Path]::GetFullPath($homePath).TrimEnd('\') + '\'
+    $prefix = (Get-LongPath $homePath).TrimEnd('\') + '\'
     if (Get-Process -Name 'Aardvarkland','Aardvarkland-Launcher' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }) {
         throw 'Close Aardvarkland: Anthill before uninstalling.'
     }
+    # Resolve links while the target exists. The shell can return a different
+    # path or an empty result once the launcher file has been removed.
+    $ownedLinks = @(
+        foreach ($directory in @($desktop, $programs) | Where-Object { $_ } | Select-Object -Unique) {
+            foreach ($name in @($linkName, 'Aardvarkland Anthill.lnk')) {
+                $link = Join-Path $directory $name
+                if (Test-LauncherLink $shell $link) { $link }
+            }
+        }
+    )
     $payload = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt')
     $zip = 'Aardvarkland-Demo-Windows.zip'
     $legacy = @('DESKTOP-VERSION.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md',$zip)
@@ -149,15 +174,7 @@ try {
         }
     }
     Remove-ManagedFiles $homePath ($payload + $legacy + @('ACTIVE-VERSION.txt','ACTIVE-VERSION.bak','LAUNCHER-STATUS.txt'))
-    foreach ($directory in @($desktop, $programs) | Where-Object { $_ } | Select-Object -Unique) {
-        foreach ($name in @($linkName, 'Aardvarkland Anthill.lnk')) {
-            $link = Join-Path $directory $name
-            if ((Test-Path -LiteralPath $link -PathType Leaf) -and
-                ($shell.CreateShortcut($link).TargetPath -eq $launcher)) {
-                Remove-Item -LiteralPath $link -Force
-            }
-        }
-    }
+    foreach ($link in $ownedLinks) { Remove-Item -LiteralPath $link -Force }
     Remove-EmptyDir $homePath
     if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key }
 } catch {

@@ -217,14 +217,10 @@ pub fn publish(root: &Path, stage: &Stage, tag: &str, refresh_bootstrap: bool) -
             file_store::move_file(&stage.dir, &target, false)?;
         }
     }
-    let bootstrap = root.join(LAUNCHER);
     if refresh_bootstrap {
-        let contents = fs::read(target.join(LAUNCHER))?;
-        if !plain(&bootstrap, false) || fs::read(&bootstrap)? != contents {
-            file_store::write(&bootstrap, &contents)?;
-        }
+        replace_bootstrap(root, &target.join(LAUNCHER))?;
     }
-    if !executable(&bootstrap) { return Err(io::Error::other("Missing launcher bootstrap")); }
+    if !executable(&root.join(LAUNCHER)) { return Err(io::Error::other("Missing launcher bootstrap")); }
     if installed.as_ref().is_some_and(|release| release.dir == target) { return Ok(()); }
     let previous = installed.as_ref().map(|release| release.reference(root)).unwrap_or("-");
     let pointer = format!("{tag}\n{previous}\n");
@@ -240,6 +236,15 @@ pub fn publish(root: &Path, stage: &Stage, tag: &str, refresh_bootstrap: bool) -
     file_store::write(&root.join(ACTIVE), pointer.as_bytes())?;
     clean_versions(&releases, tag, previous);
     Ok(())
+}
+
+pub fn replace_bootstrap(root: &Path, source: &Path) -> io::Result<()> {
+    let target = root.join(LAUNCHER);
+    let contents = file_store::read(source, 8 * 1024 * 1024)?;
+    if plain(&target, false) && file_store::read(&target, contents.len() as u64).is_ok_and(|bytes| bytes == contents) {
+        return Ok(());
+    }
+    file_store::write(&target, &contents)
 }
 
 #[allow(dead_code)]
