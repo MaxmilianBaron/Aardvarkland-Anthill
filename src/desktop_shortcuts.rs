@@ -92,10 +92,8 @@ try {
     if ($env:ANTHILL_UNINSTALL_PID) {
         Wait-Process -Id ([int]$env:ANTHILL_UNINSTALL_PID) -Timeout 10 -ErrorAction SilentlyContinue
     }
-    $expectedRoot = if ($env:ANTHILL_SHORTCUT_TEST_ROOT) {
-        $env:ANTHILL_SHORTCUT_TEST_ROOT
-    } else { $env:LOCALAPPDATA }
-    $expected = Join-Path $expectedRoot 'Programs\Aardvarkland Anthill'
+    $expected = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).InstallLocation
+    if (!$expected) { throw 'The installation is not registered.' }
     if ([IO.Path]::GetFullPath($homePath) -ne [IO.Path]::GetFullPath($expected)) {
         throw 'Unexpected installation folder.'
     }
@@ -114,7 +112,7 @@ try {
         }
     }
     $managed = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','DESKTOP-VERSION.txt',
-        'LICENSE.txt','START-HERE.txt','FONT-LICENSE.txt','ASSET-LICENSE.md','Aardvarkland-Demo-Windows.zip')
+        'LICENSE.txt','START-HERE.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md','Aardvarkland-Demo-Windows.zip')
     foreach ($name in $managed) {
         $path = Join-Path $homePath $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
@@ -147,4 +145,19 @@ try {
 "#;
     command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &format!("{DESKTOP_CONTEXT}{script}")]);
     Ok(command)
+}
+
+#[allow(dead_code)]
+pub fn registered_location() -> Option<std::path::PathBuf> {
+    let win=std::env::var_os("SystemRoot")?;
+    let powershell=Path::new(&win).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script=r#"
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AardvarklandAnthill'
+[Console]::Write((Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallLocation)
+"#;
+    let result=Command::new(powershell).creation_flags(0x0800_0000)
+        .args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script]).output().ok()?;
+    let path=std::path::PathBuf::from(String::from_utf8(result.stdout).ok()?);
+    (result.status.success() && path.is_absolute()).then_some(path)
 }

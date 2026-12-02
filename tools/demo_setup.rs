@@ -2,6 +2,7 @@
 
 #[path = "../src/desktop_error.rs"]
 mod desktop_error;
+mod setup_ui;
 #[path = "../src/desktop_shortcuts.rs"]
 mod desktop_shortcuts;
 use desktop_shortcuts::{shortcuts, INSTALL_DIR};
@@ -76,14 +77,38 @@ fn run() -> io::Result<()> {
         }
         Some(_) => return Err(io::Error::other("Unexpected setup option")),
     };
-    let location = if let Some(path) = &testing { path.clone() } else { folder("LOCALAPPDATA")? };
-    let install = location.join("Programs").join(INSTALL_DIR);
+    let install = if let Some(path) = &testing {
+        path.join("Programs").join(INSTALL_DIR)
+    } else {
+        let default = folder("LOCALAPPDATA")?.join("Programs").join(INSTALL_DIR);
+        match setup_ui::choose(&default)? {
+            setup_ui::Choice::Cancel => return Ok(()),
+            setup_ui::Choice::Uninstall(existing) => {
+                Command::new(existing.join(LAUNCHER)).arg("--uninstall")
+                    .current_dir(&existing).spawn()?;
+                return Ok(());
+            }
+            setup_ui::Choice::Install(path) => path,
+        }
+    };
+    if !install.is_absolute() || install.file_name().is_none_or(|name|name!=INSTALL_DIR) {
+        return Err(io::Error::other("Choose a dedicated Aardvarkland Anthill installation folder."));
+    }
+    use std::os::windows::fs::MetadataExt;
+    if std::fs::symlink_metadata(&install).is_ok_and(|metadata| metadata.file_attributes() & 0x400 != 0) {
+        return Err(io::Error::other("Choose a folder that is not a Windows directory link."));
+    }
+    if !install.join(VERSION).is_file()
+        && PAYLOAD.iter().any(|(name,_)| install.join(name).exists()) {
+        return Err(io::Error::other("Choose a folder without files from another installation."));
+    }
     println!("Installing Aardvarkland: Anthill Demo...");
     copy_payload(&install)?;
     shortcuts(&install, testing.as_deref())?;
     println!("Installed to {}", install.display());
     if testing.is_none() {
         Command::new(install.join(LAUNCHER)).current_dir(&install).spawn()?;
+        let _ = setup_ui::delete_after_exit(&std::env::current_exe()?);
     }
     Ok(())
 }

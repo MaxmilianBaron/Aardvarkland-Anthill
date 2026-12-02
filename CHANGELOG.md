@@ -1,0 +1,35 @@
+## v0.1.9
+- Launch from your desktop shortcut to check for updates automatically.
+- After an update, see the changes for every intervening version in one window.
+- Press Space to open doors and use levers.
+- Setup removes its downloaded executable after a successful installation.
+
+## v0.1.8
+- The game and shortcuts use the in-game aardvark portrait as their icon.
+- Uninstall from Installed apps or Control Panel. Campaign saves are retained.
+
+## v0.1.7
+- Improved audio buffering and loud sound mixing.
+- Setup and the launcher run without a console window.
+- The HUD cigar moves with the portrait and gives off a little smoke.
+
+## v0.1.6
+- Added distinct lowercase letters to Aardvark Mono in the menu and HUD.
+
+## v0.1.5
+- Updated the demo's license and added a standalone Windows version of Aardvark Mono.
+
+## v0.1.4
+- Replaced Cascadia Code with Aardvark Mono in the menu and HUD.
+
+## v0.1.3
+- Menus support the mouse. Hold the left mouse button to keep firing.
+
+## v0.1.2
+- Added a Windows installer, shortcuts and a gameplay preview.
+
+## v0.1.1
+- Added automatic updates and links for feedback and bug reports.
+
+## v0.1.0
+- First public demo, with four campaign maps.

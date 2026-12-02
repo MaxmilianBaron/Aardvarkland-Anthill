@@ -37,16 +37,19 @@ pub fn refresh(install: &Path, testing: Option<&Path>) -> io::Result<()> {
 pub fn refresh_installed_game() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(install) = exe.parent() else { return };
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
-    let expected = Path::new(&local).join("Programs").join(crate::desktop_shortcuts::INSTALL_DIR);
-    if expected.canonicalize().ok().zip(install.canonicalize().ok())
-        .is_some_and(|(expected,actual)| expected==actual) && install.join("DEMO-VERSION.txt").is_file() {
-        let install = install.to_owned();
-        std::thread::spawn(move || {
+    if install.file_name().is_none_or(|name|name!=crate::desktop_shortcuts::INSTALL_DIR)
+        || !install.join("DEMO-VERSION.txt").is_file() { return; }
+    let install=install.to_owned();
+    std::thread::spawn(move || {
+        let Some(local)=std::env::var_os("LOCALAPPDATA") else { return };
+        let default=Path::new(&local).join("Programs").join(crate::desktop_shortcuts::INSTALL_DIR);
+        let same=|path:&Path| path.canonicalize().ok().zip(install.canonicalize().ok())
+            .is_some_and(|(path,installed)| path==installed);
+        if same(&default) || crate::desktop_shortcuts::registered_location().is_some_and(|path|same(&path)) {
             // A failed migration can be retried on the next launch.
-            let _ = refresh(&install,None);
-        });
-    }
+            let _=refresh(&install,None);
+        }
+    });
 }
 
 #[cfg(all(test, feature = "bundled-launcher"))]
@@ -58,7 +61,7 @@ mod tests {
     fn migrates_existing_install_and_shortcuts() -> io::Result<()> {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("anthill-desktop-{nonce}"));
-        let install = root.join("Programs").join(crate::desktop_shortcuts::INSTALL_DIR);
+        let install = root.join("Custom Games").join(crate::desktop_shortcuts::INSTALL_DIR);
         fs::create_dir_all(&install)?;
         fs::write(install.join("DEMO-VERSION.txt"), format!("v{}",env!("CARGO_PKG_VERSION")))?;
         fs::write(install.join("Aardvarkland-Launcher.exe"), b"previous launcher")?;

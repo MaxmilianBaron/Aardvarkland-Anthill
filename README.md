@@ -6,7 +6,7 @@
 
 A single-player retro FPS set in the tunnels beneath Aardvarkland. Play four campaign maps, hunt for secrets, and carry your gear between levels.
 
-Run the setup to install the demo for your Windows account. It adds shortcuts to the Desktop and Start menu and opens the launcher. The launcher checks for game updates before opening the demo. To uninstall, find Aardvarkland: Anthill under Installed apps or Control Panel. A [portable ZIP](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Demo-Windows.zip) is also available.
+Run setup and choose an installation folder. Setup removes its downloaded executable after a successful installation. It adds shortcuts to the Desktop and Start menu and opens the launcher. The launcher checks for updates from the desktop shortcut and shows the changes since your previous version. Press any key or close the window to play. To uninstall, find Aardvarkland: Anthill under Installed apps or Control Panel, or use Uninstall in setup. A [portable ZIP](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Demo-Windows.zip) is also available.
 
 <a name="gameplay"></a>
 

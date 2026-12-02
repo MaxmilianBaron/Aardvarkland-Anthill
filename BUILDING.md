@@ -32,3 +32,5 @@ Aardvarkland-Launcher.exe, LICENSE.txt, START-HERE.txt, and
 DEMO-VERSION.txt. The build script produces both executables.
 
 Compile assets/anthill.rc to a COFF resource with llvm-windres and pass the resulting object to rustc with -C link-arg when building the setup executable.
+
+Set ANTHILL_SETUP_FONT to the absolute path of AardvarkMono-Regular.ttf from the [Aardvark Mono release](https://github.com/MaxmilianBaron/Aardvark-Mono/releases/latest). Only the setup UI embeds this desktop font.

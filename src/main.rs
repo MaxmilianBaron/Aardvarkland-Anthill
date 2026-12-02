@@ -1,3 +1,4 @@
+mod update_notes;
 mod desktop_install;
 mod desktop_shortcuts;
 mod checkpoint;
@@ -1892,12 +1893,12 @@ fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,factor:usize,cy
         let control=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
         if control.distance<=1.40 && (control.x as usize,control.y as usize)==lever {
             ui_rect(frame,factor,cx-131,cy+18,262,24,0x38241e);
-            let label=if !g.chapter.definition().exit.ready(g) {g.chapter.definition().exit.required_label} else {"E / CLICK TO RELEASE"};
+            let label=if !g.chapter.definition().exit.ready(g) {g.chapter.definition().exit.required_label} else {"SPACE TO RELEASE"};
             ui_center(frame,factor,cx,cy+22,label,2,0xffd3a4);
         }
     }
     if !g.finished && g.hp>0 && g.facing_exit(map) {
-        let label=if g.chapter.definition().exit.ready(g) {"E / CLICK TO OPEN"} else {g.chapter.definition().exit.required_label};
+        let label=if g.chapter.definition().exit.ready(g) {"SPACE TO OPEN"} else {g.chapter.definition().exit.required_label};
         ui_rect(frame,factor,cx-131,cy+18,262,24,0x38241e);
         ui_center(frame,factor,cx,cy+22,label,2,0xffd3a4);
     }
@@ -2420,6 +2421,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
     use checkpoint::Checkpoint;
     use menu::{Pause,Start};
     win32::detach_console();
+    update_notes::show_pending();
     desktop_install::refresh_installed_game();
     let mut win=win32::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
@@ -2506,10 +2508,8 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 if win.pressed(b'1' as usize) { g.equip(Tool::Tongue); }
                 if win.pressed(b'2' as usize) { g.equip(Tool::Resonator); }
                 if win.pressed(b'3' as usize) { g.equip(Tool::Riveter); }
-                let use_pressed=win.pressed(b'E' as usize);
-                let used=((fire && click) || use_pressed) && g.use_control(&level);
-                if used && click { block_primary=true; }
-                if fire && !used { g.attack(&level); }
+                if win.pressed(b' ' as usize) { g.use_control(&level); }
+                if fire { g.attack(&level); }
                 g.tick_ant(&level,dt);
                 if g.hp>0 {
                     g.objective();

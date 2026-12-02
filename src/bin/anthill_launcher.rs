@@ -82,6 +82,13 @@ fn install(dir: &Path) -> io::Result<()> {
             return Err(error("Package version did not match."));
         }
         if std::fs::metadata(stage.join(GAME))?.len() < 4096 { return Err(error("Invalid game file.")); }
+        let pending=dir.join("UPDATE-FROM.txt");
+        if let Some([major,minor,patch])=installed {
+            // Keep the oldest unseen starting point if several updates run before play.
+            if !pending.is_file() {
+                std::fs::write(&pending,format!("v{major}.{minor}.{patch}"))?;
+            }
+        }
         std::fs::rename(stage.join(GAME), dir.join(GAME))?;
         std::fs::rename(stage.join(MARKER), marker)?;
         println!("Updated to {tag}.");
@@ -99,9 +106,7 @@ fn start() -> io::Result<()> {
     let dir = exe.parent().ok_or_else(|| error("Missing install folder"))?;
     let mode = std::env::args_os().nth(1);
     if mode.as_deref().is_some_and(|arg| arg == "--uninstall") {
-        let home = std::env::var_os("LOCALAPPDATA").ok_or_else(|| error("Missing local application folder"))?;
-        let expected = PathBuf::from(home).join("Programs").join(desktop_shortcuts::INSTALL_DIR);
-        if expected.canonicalize()? != dir.canonicalize()? {
+        if dir.file_name().is_none_or(|name|name!=desktop_shortcuts::INSTALL_DIR) {
             return Err(error("This copy is outside the installed game folder."));
         }
         if desktop_error::confirm_uninstall() {
