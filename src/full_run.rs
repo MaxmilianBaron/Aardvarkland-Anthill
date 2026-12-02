@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::VecDeque;
 use std::io::{BufWriter,Write};
 use std::process::{Command,Stdio};
 
@@ -167,7 +168,7 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
         g.ant_sound=None;
     }
     let success=if all_secrets {g.complete_clear()}
-        else {g.finished && g.hp>0 && g.secrets()==0 && g.items()==ITEM_TOTAL-4};
+        else {g.finished && g.hp>0 && g.secrets()==0 && g.items()==Chapter::BURROW.item_total()-4};
     if !success {
         return Err(format!("Clear failed, stage {}, position {:?}, HP {}, kills {}, items {}, current goal {:?}, waypoint {:?}, foes {:?}",
             stage,g.pos,g.hp,g.kills(),g.items(),goals.get(stage).map(|p|p.target(&g)),path.front(),
@@ -175,7 +176,7 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
     }
     let result=if all_secrets {"100% CLEAR"} else {"MAIN ROUTE"};
     println!("{result}. Kills {}/{}, items {}/{}, secrets {}/{}, time {:.1}s, health {}%.",
-        g.kills(),g.ants.len(),g.items(),ITEM_TOTAL,g.secrets(),SECRET_TOTAL,g.time,g.hp);
+        g.kills(),g.ants.len(),g.items(),Chapter::BURROW.item_total(),g.secrets(),SECRET_TOTAL,g.time,g.hp);
     g.sound=None;
     g.ant_sound=None;
     append_results(&mut frames,g,fps*5,fps);
@@ -516,7 +517,7 @@ fn check_actor_spacing(frames:&[Game])->Result<(),String> {
 }
 
 pub fn check_bodies()->Result<(),String> {
-    let map=map();
+    let map=Chapter::BURROW.layout();
     let mut g=Game::new();
     for ant in &mut g.ants { ant.hp=0; }
     g.pos=point(4.5,17.5);
@@ -534,7 +535,7 @@ pub fn check_bodies()->Result<(),String> {
     g.ants[0].heading=0.0;
     g.ants[0].charge=0.4;
     for _ in 0..45 {
-        g.tick_ant(&map,1.0/120.0);
+        g.tick_world(&map,1.0/120.0);
         check_actor_spacing(std::slice::from_ref(&g))?;
     }
     if g.ants[0].pos.x<5.2 || g.ants[0].pos.x>=g.ants[1].pos.x {
@@ -621,7 +622,7 @@ fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     for i in 0..fps*12 {
         if g.hp>0 {
             let previous_hp=g.hp;
-            g.tick_ant(map,dt);
+            g.tick_world(map,dt);
             if g.hp<previous_hp && g.hurt>0.0 { first_hit.get_or_insert(i); }
             if (1..=25).contains(&g.hp) { low_frames+=1; }
         }
@@ -658,7 +659,7 @@ fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     let mut frames=Vec::new();
     let mut fired=false;
     for _ in 0..fps*2 {
-        g.tick_ant(map,1.0/fps as f32);
+        g.tick_world(map,1.0/fps as f32);
         fired|=g.acid.iter().any(|drop|!drop.splash);
         frames.push(g.clone());
         g.sound=None;
@@ -687,7 +688,7 @@ pub fn record_relay_remains()->Result<(),String> {
     let mut frames=Vec::new();
     let mut tick=|g:&mut Game,old:Point| {
         g.update_gait(old,STEP);
-        g.tick_ant(&map,STEP);
+        g.tick_world(&map,STEP);
         frames.push(g.clone());
         g.sound=None;
         g.ant_sound=None;
@@ -830,7 +831,7 @@ pub fn record_weapons()->Result<(),String> {
 pub fn check_fps()->Result<(),String> {
     let map=foundry::layout();
     let frames=weapon_demo();
-    let first_map=super::map();
+    let first_map=Chapter::BURROW.layout();
     let first_run=playthrough(&first_map)?;
     let mut window=win32::Window::create(false)?;
     let mut pixels=vec![0;WIDTH*HEIGHT];
@@ -917,7 +918,7 @@ fn weapon_demo()->Vec<Game> {
             frames.push(g.clone());
             g.sound=None;
             g.ant_sound=None;
-            g.tick_ant(&map,DT);
+            g.tick_world(&map,DT);
         }
     }
     frames

@@ -1,4 +1,5 @@
 use super::*;
+use super::enemy_ai::EnemyTactics;
 
 const MAPS: &[MapDefinition] = &[burrow::DEFINITION, foundry::DEFINITION, roots::DEFINITION, relay::DEFINITION];
 
@@ -59,6 +60,7 @@ pub(super) struct MapDefinition {
     pub carry_min_cells:u8,
     pub radio: Option<fn(&Game)->Option<(&'static str,&'static str)>>,
     pub spawns: &'static [Spawn],
+    pub enemy_tactics: EnemyTactics,
     pub pickups: &'static [Pickup],
     pub exit: Exit,
     pub update: Option<fn(&mut Game)>,

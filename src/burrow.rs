@@ -1,4 +1,5 @@
 use super::*;
+use super::enemy_ai::EnemyTactics;
 use Activation::*;
 use PickupKind::*;
 
@@ -109,6 +110,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     save_id:"burrow",
     title:"THE AMBER RUN", score:music::Track::Burrow, par:125,
     tiles, entry:START, angle:-0.92, loadout:|_|{},carry_min_cells:0,radio:None,
+    enemy_tactics:EnemyTactics::Pursuit,
     spawns:SPAWNS, pickups:PICKUPS,
     exit:Exit {control:(DOOR_X,DOOR_Y),tiles:&[(DOOR_X,DOOR_Y)],lever:false,requires:Objective,
         reached:|pos|pos.y>=23.5, required_label:"AMBER CORE REQUIRED",status:"AMBER CORE",results:"DESCENT OPEN"},

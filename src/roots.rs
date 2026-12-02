@@ -1,4 +1,5 @@
 use super::*;
+use super::enemy_ai::EnemyTactics;
 use Activation::*;
 use PickupKind::*;
 
@@ -101,6 +102,7 @@ pub const DEFINITION:MapDefinition=MapDefinition {
     save_id:"roots",
     title:"WHISPERING ROOTS",score:music::Track::Roots,par:55,
     tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:None,
+    enemy_tactics:EnemyTactics::Tactical,
     spawns:SPAWNS,pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&[EXIT], lever:true, requires:Objective,
         reached:|pos|pos.x<7.4 && pos.y>19.65,

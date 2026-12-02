@@ -1,8 +1,6 @@
 use super::*;
 use std::f32::consts::FRAC_PI_2;
 
-pub const FLINCH_TIME:f32=0.15;
-
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Pose { Idle(usize), Walk(usize), Windup, Release, Recover, Hurt(usize), Fall(usize) }
 
@@ -101,7 +99,7 @@ mod tests {
             ant.step=(i as f32+0.5)*FRAC_PI_2;
             assert_eq!(pose(&ant,0.0),Pose::Walk(i));
         }
-        ant.flinch=FLINCH_TIME;
+        ant.flinch=crate::combat::FLINCH_TIME;
         assert_eq!(pose(&ant,0.0),Pose::Hurt(0));
         ant.charge=0.15;
         assert_eq!(pose(&ant,0.0),Pose::Release);

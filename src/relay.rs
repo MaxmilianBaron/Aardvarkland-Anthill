@@ -1,4 +1,5 @@
 use super::*;
+use super::enemy_ai::EnemyTactics;
 use Activation::*;
 use PickupKind::*;
 
@@ -88,6 +89,7 @@ pub const DEFINITION:MapDefinition=MapDefinition {
     save_id:"relay",
     title:"THE ECHO RELAY",score:music::Track::Relay,par:100,
     tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:Some(radio),
+    enemy_tactics:EnemyTactics::Tactical,
     spawns:SPAWNS,pickups:SUPPLIES,
     exit:Exit {control:LEVER,tiles:&[EXIT],lever:true,requires:Objective,
         reached:|pos|pos.x<7.8 && pos.y<13.45,required_label:"RELAY LEDGER REQUIRED",

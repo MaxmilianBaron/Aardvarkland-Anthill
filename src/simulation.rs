@@ -1,4 +1,4 @@
-use super::*;
+use super::{automap, audio::Sound, combat::Tool, world::Map, Game, LIFT_ASCENT, OPEN_TIME};
 use std::time::Duration;
 
 pub(super) const TICK:Duration=Duration::from_nanos(16_666_667);
@@ -56,14 +56,53 @@ impl Game {
     }
 
     pub(super) fn finish_step(&mut self,level:&Map,dt:f32) {
-        self.tick_ant(level,dt);
+        self.tick_world(level,dt);
         if self.hp>0 {self.objective();}
+    }
+
+    pub(super) fn tick_world(&mut self,map:&Map,dt:f32) {
+        let hp_before=self.hp;
+        automap::survey(map,&mut self.survey,self.pos,self.angle,self.core);
+        if self.hp>0 && !self.finished { self.time+=dt; }
+        self.tick_combat_timers(dt);
+        let standing=self.tick_movers(map,dt);
+        // Move existing projectiles before enemies can launch new ones.
+        self.tick_combat_effects(map,dt,standing);
+        for (motion,_) in &mut self.secret_progress {
+            if *motion>0.0 { *motion=(*motion+dt).min(OPEN_TIME); }
+        }
+        self.tick_enemies(map,dt);
+        if self.hp<hp_before {
+            self.ant_sound=Some(Sound::Aardvark(self.hp==0));
+        }
+    }
+
+    fn tick_movers(&mut self,map:&Map,dt:f32)->f32 {
+        for phase in [&mut self.door,&mut self.armory_door,&mut self.cache_door] {
+            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
+        }
+        if self.core { self.core_gate=(self.core_gate+dt).min(OPEN_TIME); }
+        let was_boarding=self.lift_boarding();
+        self.lift_timer=(self.lift_timer-dt).max(0.0);
+        if was_boarding && !self.lift_boarding() {
+            self.sound.get_or_insert(Sound::Mechanism);
+        }
+        if self.lift_boarding() || self.lift_ride>0.0 {
+            self.lift_gate=(self.lift_gate+dt).min(OPEN_TIME);
+        } else {
+            self.lift_gate=(self.lift_gate-dt).max(0.0);
+        }
+        if self.lift_ride>0.0 { self.lift_ride=(self.lift_ride+dt).min(LIFT_ASCENT); }
+        let standing=if self.on_lift() {self.platform_height()} else {map.floor(self.pos)};
+        self.view_floor+=(standing-self.view_floor)*(dt*12.0).min(1.0);
+        standing
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::Chapter;
     #[test]
     fn twenty_hz_and_sixty_hz_drive_the_same_simulation() {
         let map=Chapter::BURROW.layout();

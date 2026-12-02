@@ -1,4 +1,5 @@
 use super::*;
+use super::enemy_ai::EnemyTactics;
 use Activation::*;
 use PickupKind::*;
 
@@ -46,13 +47,6 @@ const PICKUPS:&[Pickup]=&[
     Pickup::new(BYPASS_CACHE,Rivets(6),0.60,0.58),
 ];
 const SOLID_PROPS:[(usize,usize,u8);5]=[(5,9,b'M'),(12,12,b'X'),(19,10,b'X'),(25,18,b'M'),(24,22,b'Z')];
-pub const SPIT_INTERVAL:f32=1.45;
-pub const SPIT_RECOVERY:f32=2.10;
-pub const BITE_RECOVERY:f32=1.35;
-pub const LOAD_TIME:f32=0.92;
-pub const PELLET_DAMAGE:u8=10;
-pub const SPREAD:[f32;7]=[-0.22,-0.146,-0.073,0.0,0.073,0.146,0.22];
-
 pub fn layout()->Map { Chapter::FOUNDRY.layout() }
 
 fn tiles()->world::Tiles {
@@ -115,6 +109,7 @@ pub const DEFINITION:MapDefinition=MapDefinition {
     save_id:"foundry",
     title:"THE MOLTING WORKS",score:music::Track::Foundry,par:65,
     tiles,entry:ENTRY,angle:0.0,loadout,carry_min_cells:9,radio:None,
+    enemy_tactics:EnemyTactics::Tactical,
     spawns:SPAWNS,pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&GATES, lever:true, requires:Always,
         reached:|pos|pos.y>22.35 && pos.x>23.0, required_label:"",status:"SHAFT GATE",results:"SHAFT REACHED"},
@@ -129,38 +124,6 @@ fn loadout(g:&mut Game) {
 }
 
 pub fn begin(previous:Option<&Game>)->Game { Chapter::FOUNDRY.begin(previous) }
-
-pub fn combat_position(map:&Map,from:Point,target:Point,core:bool,spitter:bool,slot:usize)->Option<Point> {
-    let start=(from.x as i32,from.y as i32);
-    let mut seen=[[false;W];H];
-    seen[start.1 as usize][start.0 as usize]=true;
-    let mut queue=VecDeque::from([(start,0)]);
-    let facing=point(target.x-from.x,target.y-from.y);
-    let distance_to_target=facing.x.hypot(facing.y).max(0.1);
-    let preference=if (slot^(slot>>1))&1==0 {1.0} else {-1.0};
-    let mut best=None::<(f32,Point)>;
-    while let Some(((x,y),steps))=queue.pop_front() {
-        let candidate=point(x as f32+0.5,y as f32+0.5);
-        let range=distance(candidate,target);
-        let lateral=((candidate.x-from.x)*facing.y-(candidate.y-from.y)*facing.x)/distance_to_target;
-        let range_ok=if spitter {(2.85..5.75).contains(&range)} else {(1.05..2.85).contains(&range)};
-        if steps>0 && range_ok && lateral.abs()>=0.68 && visible(map,candidate,target,core) {
-            let ideal=if spitter {4.2} else {1.65};
-            let score=lateral.abs().min(2.6)*0.82-(range-ideal).abs()*0.8-steps as f32*0.30
-                +lateral.signum()*preference*0.45;
-            if best.is_none_or(|(old,_)| score>old) { best=Some((score,candidate)); }
-        }
-        if steps==11 { continue; }
-        for (nx,ny) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
-            if solid(map,nx,ny,core) || (map.floor_at(x,y)-map.floor_at(nx,ny)).abs()>0.235 { continue; }
-            if !seen[ny as usize][nx as usize] {
-                seen[ny as usize][nx as usize]=true;
-                queue.push_back(((nx,ny),steps+1));
-            }
-        }
-    }
-    best.map(|(_,position)|position)
-}
 
 pub fn secret_panel(material:u8,u:f32,v:f32)->u32 {
     let edge=u.min(1.0-u).min(v).min(1.0-v);
@@ -250,10 +213,10 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
         secret_game.angle=(panel.1 as f32+0.5-stand.y).atan2(panel.0 as f32+0.5-stand.x);
         require(solid(&map,panel.0 as i32,panel.1 as i32,false) && secret_game.use_control(&map),
             "A secret panel cannot be opened from its clue side")?;
-        secret_game.tick_ant(&map,OPEN_TIME/2.0);
+        secret_game.tick_world(&map,OPEN_TIME/2.0);
         require(solid(&secret_game.level(&map),panel.0 as i32,panel.1 as i32,false),
             "A moving secret door admits the player too early")?;
-        secret_game.tick_ant(&map,OPEN_TIME/2.0);
+        secret_game.tick_world(&map,OPEN_TIME/2.0);
         secret_game.objective();
         require(!secret_game.secret_progress[index].1,"A secret counts before entering the room")?;
         secret_game.pos=entry;
@@ -305,15 +268,15 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     let distant=point(16.8,16.5);
     pursuit.ants[1]=Ant::new(distant,false);
     pursuit.angle=0.0;
-    pursuit.tick_ant(&map,0.02);
+    pursuit.tick_world(&map,0.02);
     require(!pursuit.ants[1].alerted,"The distant worker notices the player outside sight range")?;
     pursuit.attack(&map);
     require(pursuit.ants[1].alerted && pursuit.ants[1].last_seen==Some(pursuit.pos),
         "A distant hit does not alert the worker")?;
-    for _ in 0..28 { pursuit.tick_ant(&map,0.02); }
+    for _ in 0..28 { pursuit.tick_world(&map,0.02); }
     require(distance(pursuit.ants[1].pos,distant)>0.25,"An alerted distant worker never pursues")?;
     pursuit.ants[1]=Ant::new(point(15.6,16.5),false);
-    pursuit.tick_ant(&map,0.02);
+    pursuit.tick_world(&map,0.02);
     require(pursuit.ants[1].alerted && pursuit.ants[1].moving,
         "A visible player inside sight range does not start pursuit")?;
 
@@ -324,10 +287,10 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     let mut last_release=[-1000;FOES];
     let mut releases=0;
     for frame in 0..440 {
-        let before=[volleys.ants[0].attack_cd,volleys.ants[2].attack_cd];
-        volleys.tick_ant(&map,0.02);
+        let before=[volleys.ants[0].attack_cooldown(),volleys.ants[2].attack_cooldown()];
+        volleys.tick_world(&map,0.02);
         for i in [0,2] {
-            if volleys.ants[i].attack_cd>before[usize::from(i==2)] {
+            if volleys.ants[i].attack_cooldown()>before[usize::from(i==2)] {
                 require(frame-last_volley>=71,"Spitters release their attacks too close together")?;
                 require(frame-last_release[i]>=141,"A spitter fires again before its personal cooldown")?;
                 last_volley=frame;
@@ -340,21 +303,21 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     let mut reposition=begin(None);
     for i in 1..FOES { reposition.ants[i].hp=0; }
     reposition.pos=FIRING_STEP;
-    reposition.tick_ant(&map,0.02);
+    reposition.tick_world(&map,0.02);
     let from=reposition.ants[0].pos;
     reposition.pos=point(18.5,7.5);
-    for _ in 0..210 { reposition.tick_ant(&map,0.02); }
+    for _ in 0..210 { reposition.tick_world(&map,0.02); }
     require(distance(from,reposition.ants[0].pos)>1.0 && clear(&map,reposition.ants[0].pos,false),
         "The spitter does not reposition around gallery cover")?;
     let mut flank=begin(None);
     for i in (0..FOES).filter(|&i| i!=3) { flank.ants[i].hp=0; }
     flank.ants[3]=Ant::new(point(16.5,13.3),false);
     flank.pos=point(17.5,13.8);
-    flank.tick_ant(&map,0.02);
+    flank.tick_world(&map,0.02);
     flank.pos=point(16.5,16.5);
     let mut used_side=false;
     for _ in 0..220 {
-        flank.tick_ant(&map,0.02);
+        flank.tick_world(&map,0.02);
         used_side|=(flank.ants[3].pos.x-16.5).abs()>0.68;
     }
     if !used_side || flank.ants[3].pos.y<14.5 || !clear(&map,flank.ants[3].pos,false) {
@@ -384,7 +347,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     reload.attack(&map);
     require(reload.rivets==4,"Riveter fires during its reload")?;
     reload.sound=None;
-    reload.tick_ant(&map,0.44);
+    reload.tick_world(&map,0.44);
     require(reload.sound==Some(Sound::RivetRack),"Riveter reload sound is missing")?;
 
     let mut far=g.clone();
@@ -409,7 +372,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     let open_lamp=control_surface(0.5,0.3,LeverState::new(OPEN_TIME,true));
     require(red(opening_lamp)>green(opening_lamp) && green(open_lamp)>red(open_lamp),
         "Lever turns green before the service gate opens")?;
-    for _ in 0..45 { g.tick_ant(&map,0.02); }
+    for _ in 0..45 { g.tick_world(&map,0.02); }
     let open=g.level(&map);
     require(g.enemy_active(5) && !route(&open,lever_stand,shaft,false).is_empty(),
         "The service gate fails to expose the exit and ambush")?;

@@ -1,7 +1,4 @@
-use super::*;
-
-pub const PULSE_TIME:f32=0.24;
-pub const TONGUE_TIME:f32=0.28;
+use super::combat::{PULSE_TIME, RIVETER_REAR_STOP, RIVETER_RELOAD_TIME, TONGUE_TIME};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum RiveterFrame { Aim, Lift, SlideForward, SlideBack }
@@ -14,10 +11,9 @@ const PISTOL_STEPS:&[(f32,usize)]=&[(0.10,0),(0.37,1),(0.70,2),(1.0,1)];
 // Use the original reference's relative hold lengths after the shot,
 // scaled to this game's own reload duration.
 const RIVETER_STEPS:&[(f32,usize)]=&[
-    (7.0/41.0,0),(12.0/41.0,1),(17.0/41.0,2),(21.0/41.0,3),
+    (7.0/41.0,0),(12.0/41.0,1),(RIVETER_REAR_STOP,2),(21.0/41.0,3),
     (26.0/41.0,2),(31.0/41.0,1),(1.0,0),
 ];
-pub const RIVETER_REAR_STOP:f32=17.0/41.0;
 const TONGUE_STEPS:&[(f32,usize)]=&[(0.16,0),(0.35,1),(0.58,2),(0.78,1),(1.0,0)];
 
 fn phase(remaining:f32,total:f32)->f32 { (1.0-remaining/total).clamp(0.0,1.0) }
@@ -32,7 +28,7 @@ pub fn pistol(remaining:f32)->(f32,bool) {
 }
 
 pub fn riveter(remaining:f32)->(RiveterFrame,u8) {
-    let progress=phase(remaining,foundry::LOAD_TIME);
+    let progress=phase(remaining,RIVETER_RELOAD_TIME);
     let flash=if progress<4.0/41.0 {1} else if progress<7.0/41.0 {2} else {0};
     (RIVETER_FRAMES[index(progress,RIVETER_STEPS)],flash)
 }
@@ -50,7 +46,7 @@ pub fn riveter_motion(remaining:f32)->[f32;3] {
         (0.60,[-281.0,-354.0,529.0]),
         (0.81,[23.0,-155.0,270.0]),
     ];
-    let progress=phase(remaining,foundry::LOAD_TIME);
+    let progress=phase(remaining,RIVETER_RELOAD_TIME);
     for pair in KEYS.windows(2) {
         let [(start,from),(end,to)]=[pair[0],pair[1]];
         if progress<=end {
@@ -72,11 +68,11 @@ pub fn check()->Result<(),String> {
         .fold(0u32,|mask,i|mask|(1<<index((i as f32+0.5)/100.0,steps)));
     if visited(PISTOL_STEPS)!=0b111 || visited(RIVETER_STEPS)!=0b1111
         || visited(TONGUE_STEPS)!=0b111 || pistol(0.0).1 || riveter(0.0).1!=0
-        || riveter(foundry::LOAD_TIME).1!=1 || riveter(foundry::LOAD_TIME*0.88).1!=2 {
+        || riveter(RIVETER_RELOAD_TIME).1!=1 || riveter(RIVETER_RELOAD_TIME*0.88).1!=2 {
         return Err("The weapon frame or flash count changed".into());
     }
     let cycle=[0.0,0.22,0.35,0.46,0.58,0.71,0.86]
-        .map(|progress|riveter(foundry::LOAD_TIME*(1.0-progress)).0);
+        .map(|progress|riveter(RIVETER_RELOAD_TIME*(1.0-progress)).0);
     use RiveterFrame::*;
     if cycle!=[Aim,Lift,SlideForward,SlideBack,SlideForward,Lift,Aim] {
         return Err("The riveter cycle does not lift before the pump stroke".into());
