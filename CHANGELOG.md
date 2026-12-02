@@ -1,3 +1,8 @@
+## v0.1.11
+- Change and save keyboard bindings from Keybinds.
+- Set game and music volume separately in Sounds.
+- Escape releases the cursor when paused. Removed the F1 and F3 shortcuts.
+
 ## v0.1.10
 - Switch unlocked gear with the mouse wheel, or use 1, 2 and 3.
 - Open Keybinds from the main menu or pause menu to see the controls.

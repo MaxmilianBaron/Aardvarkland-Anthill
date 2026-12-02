@@ -1,3 +1,4 @@
+mod settings;
 mod update_notes;
 mod desktop_install;
 mod desktop_shortcuts;
@@ -1969,7 +1970,7 @@ fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
         ui_center(frame,factor,middle,top+222,label,2,0xdfbb98);
         ui_center(frame,factor,middle,top+242,&format!("{:02}:{:02}",elapsed/60,elapsed%60),3,0xffd5a5);
     }
-    let footer=if g.chapter.next().is_some() {"ENTER  CONTINUE    R  RESTART"} else {"ENTER  MAP MENU    R  RESTART"};
+    let footer=if g.chapter.next().is_some() {"ENTER  CONTINUE    ESC  PAUSE"} else {"ENTER  MAP MENU    ESC  PAUSE"};
     ui_center(frame,factor,cx,top+294,footer,2,0xc3a88d);
 
 }
@@ -2429,6 +2430,7 @@ fn record(map:&Map)->std::io::Result<()> {
 fn play(start:Option<Chapter>)->Result<(),String> {
     use checkpoint::Checkpoint;
     use menu::{Pause,Start};
+    use settings::{Action,Settings};
     win32::detach_console();
     update_notes::show_pending();
     desktop_install::refresh_installed_game();
@@ -2440,10 +2442,12 @@ fn play(start:Option<Chapter>)->Result<(),String> {
     audio::select_music(music::Track::Burrow);
     audio::play(None,None);
     control_atlas();
-    let mut cozy=true;
+    let config_path=Settings::path();
+    let mut config=Settings::load(config_path.as_deref());
+    audio::set_volumes(config.master,config.music);
 
     'menu: loop {
-        let Some(start)=direct.take().or_else(||menu::main(&mut win,&mut frame,path.as_deref().ok()))
+        let Some(start)=direct.take().or_else(||menu::main(&mut win,&mut frame,path.as_deref().ok(),&mut config,config_path.as_deref()))
             else {return Ok(());};
         let (mut g,campaign,mut save_error)=match start {
             Start::Continue(saved)=>(saved.resume(),true,false),
@@ -2457,7 +2461,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         let mut entry=g.clone();
         let mut next_entry=None;
         audio::select_music(g.chapter.score());
-        let (mut capture,mut automap_open)=(true,false);
+        let mut automap_open=false;
         let mut block_primary=true;
         let mut queued_wheel=0i32;
         let mut last=Instant::now();
@@ -2469,13 +2473,13 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             let restart=if win.pressed(27) {
                 block_primary=true;
                 queued_wheel=0;
-                match menu::pause(&mut win,&mut frame,g.chapter) {
+                match menu::pause(&mut win,&mut frame,g.chapter,&mut config,config_path.as_deref()) {
                     Pause::Resume=>false,
                     Pause::Restart=>true,
                     Pause::MainMenu=>continue 'menu,
                     Pause::Quit=>return Ok(()),
                 }
-            } else {win.pressed(b'R' as usize)};
+            } else {win.pressed(config.key(Action::Restart))};
             if restart {
                 g=entry.clone();
                 queued_wheel=0;
@@ -2498,35 +2502,29 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 }
             }
             let map=&maps[g.chapter.index()];
-            if win.pressed(9) { automap_open=!automap_open; }
-            if win.pressed(114) { cozy=!cozy; }
-            if win.pressed(112) { capture=!capture; }
-            if win.pressed(119) { audio::toggle_music(); }
-            let click=win.primary_click_in_frame().is_some();
+            if win.pressed(config.key(Action::Map)) { automap_open=!automap_open; }
+            if win.pressed(config.key(Action::Music)) { audio::toggle_music(); }
             let primary=win.held(1);
-            let fire=capture && (click || (primary && !block_primary));
-            if click && !capture {
-                capture=true;
-                block_primary=true;
-            }
+            let fire=!block_primary && (primary || win.primary_click_in_frame().is_some());
             if !primary { block_primary=false; }
-            let mouse=win.aim(capture);
-            if capture && !g.finished && g.hp>0 && win.focused() {
-                let axis=|a,b| i32::from(win.held(a)) as f32-i32::from(win.held(b)) as f32;
-                g.angle+=mouse as f32*0.0024+axis(39,37)*dt*2.0;
-                let (f,s)=(axis(87,83),axis(68,65));
+            let active=!g.finished && g.hp>0 && win.focused();
+            let mouse=win.aim(active);
+            if active {
+                let axis=|a,b| i32::from(win.held(config.key(a))) as f32-i32::from(win.held(config.key(b))) as f32;
+                g.angle+=mouse as f32*0.0024+axis(Action::TurnRight,Action::TurnLeft)*dt*2.0;
+                let (f,s)=(axis(Action::Forward,Action::Backward),axis(Action::Right,Action::Left));
                 let level=g.level(map);
-                g.move_player(&level,f,s,win.held(16),dt);
+                g.move_player(&level,f,s,win.held(config.key(Action::Sprint)),dt);
                 queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
                 let direct_tool=[Tool::Tongue,Tool::Resonator,Tool::Riveter].into_iter()
-                    .zip(b'1'..=b'3').find(|(_,key)|win.pressed(*key as usize));
+                    .zip([Action::Tongue,Action::Resonator,Action::Riveter]).find(|(_,action)|win.pressed(config.key(*action)));
                 if let Some((tool,_))=direct_tool {
                     queued_wheel=0;
                     g.equip(tool);
                 } else if g.swap<=0.0 && queued_wheel!=0 {
                     g.cycle_tool(std::mem::take(&mut queued_wheel));
                 }
-                if win.pressed(b' ' as usize) { g.use_control(&level); }
+                if win.pressed(config.key(Action::Interact)) { g.use_control(&level); }
                 if fire { g.attack(&level); }
                 g.tick_ant(&level,dt);
                 if g.hp>0 {
@@ -2541,7 +2539,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 audio::play(g.sound.take(),g.ant_sound.take());
             }
             if g.hp==0 { g.death_age=(g.death_age+dt).min(1.0); }
-            render(&g.level(map),&g,&mut frame,automap_open,cozy);
+            render(&g.level(map),&g,&mut frame,automap_open,true);
             if save_error && (g.finished || g.time<4.0) {
                 ui_rect(&mut frame,1,332,26,392,30,0x42241b);
                 ui_center(&mut frame,1,WIDTH as i32/2,36,"CHECKPOINT COULD NOT BE SAVED",2,0xffad81);
@@ -2576,6 +2574,7 @@ fn main()->Result<(),String> {
             checkpoint::check()?;
             full_run::check_campaign_saves()?;
         }
+        Some("--preview-sounds") => menu::preview_sounds()?,
         Some("--preview-keybinds") => menu::preview_keybinds()?,
         Some("--preview-menu") => menu::preview(checkpoint::Checkpoint::path().as_deref().ok())?,
         Some("--probe-checkpoint") => {

@@ -165,6 +165,14 @@ pub fn mix(destination:&mut [i16],sounds:impl IntoIterator<Item=Sound>) {
 }
 
 static MUSIC_ENABLED:AtomicBool=AtomicBool::new(true);
+static MASTER_VOLUME:AtomicU8=AtomicU8::new(100);
+static MUSIC_VOLUME:AtomicU8=AtomicU8::new(100);
+
+pub fn set_volumes(master:u8,music:u8) {
+    MASTER_VOLUME.store(master,Ordering::Relaxed);
+    MUSIC_VOLUME.store(music,Ordering::Relaxed);
+}
+
 static LEVEL_SCORE:AtomicU8=AtomicU8::new(0);
 
 pub fn toggle_music() { MUSIC_ENABLED.fetch_xor(true,Ordering::Relaxed); }
@@ -175,9 +183,9 @@ struct MusicMix { position:usize, effect_peak:i32, level:i32 }
 impl MusicMix {
     fn new()->Self { Self{position:0,effect_peak:0,level:0} }
 
-    fn sample(&mut self,score:&[i16],effects:i32,enabled:bool)->i16 {
+    fn sample(&mut self,score:&[i16],effects:i32,music_volume:i32)->i16 {
         self.effect_peak=(self.effect_peak-4).max(effects.abs());
-        let target=if enabled {256-(self.effect_peak/104).min(100)} else {0};
+        let target=(256-(self.effect_peak/104).min(100))*music_volume/100;
         self.level+=(target-self.level).clamp(-1,1);
         let background=i32::from(score[self.position])*self.level/256;
         self.position+=1;
@@ -195,7 +203,7 @@ impl MusicMix {
 pub fn mix_music(track:&mut [i16],music_track:Track) {
     let score=music::samples(music_track);
     let mut mixer=MusicMix::new();
-    for sample in track { *sample=mixer.sample(score,i32::from(*sample),true); }
+    for sample in track { *sample=mixer.sample(score,i32::from(*sample),100); }
 }
 
 pub fn play(primary:Option<Sound>,ant:Option<Sound>) {
@@ -245,6 +253,7 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
     let mut index=0;
     let mut music_track=Track::Burrow;
     let mut music=MusicMix::new();
+    let mut master_gain=256;
     if prepared==headers.len() {
         loop {
             let header=unsafe { headers.as_mut_ptr().add(index) };
@@ -261,6 +270,8 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
             }
             let enabled=MUSIC_ENABLED.load(Ordering::Relaxed) && requested==music_track;
             let score=scores[music_track as usize];
+            let volume=if enabled {i32::from(MUSIC_VOLUME.load(Ordering::Relaxed))} else {0};
+            let master_target=i32::from(MASTER_VOLUME.load(Ordering::Relaxed))*256/100;
             for sample in &mut blocks[index] {
                 let mut sum=0;
                 for (clip,offset) in &mut voices {
@@ -269,7 +280,8 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
                         *offset+=1;
                     }
                 }
-                *sample=music.sample(score,sum,enabled);
+                master_gain+=(master_target-master_gain).clamp(-1,1);
+                *sample=(i32::from(music.sample(score,sum,volume))*master_gain/256) as i16;
             }
             voices.retain(|(clip,offset)| *offset<clip.len());
             if unsafe { waveOutWrite(device,header,HEADER_BYTES) }!=0 { break; }
@@ -291,7 +303,7 @@ mod tests {
     #[test]
     fn loud_overlaps_have_headroom_without_flat_clipping() {
         let mut mixer=MusicMix::new();
-        let sample=|mixer:&mut MusicMix,effect| mixer.sample(&[0],effect,false);
+        let sample=|mixer:&mut MusicMix,effect| mixer.sample(&[0],effect,0);
         assert_eq!(sample(&mut mixer,18_000),18_000);
         let loud=sample(&mut mixer,42_000);
         let louder=sample(&mut mixer,64_000);
