@@ -1,14 +1,15 @@
-# Aardvarkland: Anthill
-
-[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill/)
-
-<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac.svg" alt="macOS installer" height="38"></a>
+<h1><img src="media/anthill-readme-header.svg" alt="Aardvarkland: Anthill" width="960"></h1>
 
 **You're an aardvark with a cigar, a long tongue, and an anthill full of trouble.**
 
+[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill/)
+
+<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
+
+
 A single-player retro first-person shooter set beneath Aardvarkland. Fight through four campaign maps with your tongue, the Resonator and the pump-action Riveter. Hunt for hidden chambers and carry your gear into the next map.
 
-## Install and play
+## Desktop installers
 
 | Platform | Getting started |
 | --- | --- |
@@ -18,11 +19,17 @@ A single-player retro first-person shooter set beneath Aardvarkland. Fight throu
 
 Start with `New Campaign`. Use `WASD` to move, the mouse to aim, the left mouse button to fire, `Space` to open doors and `Tab` for the automap. You can change the controls in `Keybinds`.
 
-**Updates and saves.** On Windows, the launcher verifies signed updates. Choose `Update` or `Continue Without Update`. Offline installers are available for older PCs. On Linux, run the latest installer again. On macOS, replace the app in `Applications`. Your campaign and controls are stored separately from the game files. [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
-
 **Linux requirements.** The game supports x86 with SSE2, x64, ARMv7 hard-float and ARM64 desktops with `glibc 2.31+`, X11 or XWayland, and ALSA. Pass `--uninstall` to the installer to remove the game.
 
 **Mac first launch.** The app is ad-hoc signed. Gatekeeper may ask you to approve it on first launch. [Apple’s guide](https://support.apple.com/en-us/102445)
+
+## Updates
+
+- **Windows.** Launch the game from the desktop shortcut. The current launcher verifies signed updates and lets you choose `Update` or `Continue Without Update`.
+- **Windows v0.1.6–v0.1.11.** These launchers can download the v0.1.19 game, but cannot replace themselves. To switch to the signed update channel, run the [current Windows installer](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe) once and select your existing installation folder. This also refreshes the desktop shortcut.
+- **Linux.** Run the latest installer again. **macOS.** Replace the app in `Applications` with the one from the latest disk image.
+
+Your campaign, controls, and sound settings are stored separately from the game files. [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
 
 <a name="gameplay"></a>
 
