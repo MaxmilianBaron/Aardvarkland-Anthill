@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - { arch: x64, host: macos-15-intel, minimum: '10.13' }
-          - { arch: arm64, host: macos-15, minimum: '11.0' }
+          - { arch: arm64, host: macos-26, minimum: '11.0' }
     runs-on: ${{ matrix.host }}
     timeout-minutes: 20
     env:
@@ -65,7 +65,7 @@ jobs:
           path: game.tar.gz
   mac-installer:
     needs: mac
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
         with: { persist-credentials: false }
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: 'windows-${{ matrix.arch }}', path: dist/ }
   installers:
-    needs: [linux, mac-installer, windows]
+    needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
