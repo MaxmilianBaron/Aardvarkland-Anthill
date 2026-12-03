@@ -55,6 +55,8 @@ The regular portable ZIP includes `VERSION.txt`. Sign each architecture's ZIP us
 
 For the transition in v0.1.19, run `python tools/desktop/legacy-update.py <package-directory>` and sign each resulting ZIP with `-PreviousLauncher` and its architecture. These five packages use the member names expected by launchers through v0.1.18. Keep their packages and signatures attached to that tag. Include the five small signed-manifest text files from the compatibility set in each subsequent latest release. Older installations then download v0.1.19 through their original URLs before joining the current update channel.
 
+Launchers v0.1.6–v0.1.11 use the original x64 manifest. Keep the compatibility manifest `Aardvarkland-Demo-Update.txt` from v0.1.19 in each subsequent latest release alongside those five signed-channel manifests. It contains the bridge tag and the SHA-256 of its existing compatibility ZIP. These launchers update the game but cannot replace themselves. To switch such an installation to signed updates, run the current Windows installer and choose the existing installation folder. Campaign data is stored separately.
+
 ## Linux
 
 Use Rust 1.100.1, a C compiler, the X11 and ALSA development headers, and `ar`. On Debian or Ubuntu the build dependencies include `build-essential libx11-dev libasound2-dev`.
