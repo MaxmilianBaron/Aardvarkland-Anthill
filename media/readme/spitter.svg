@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="52" viewBox="0 0 520 52" role="img" aria-labelledby="label">
+  <title id="label">Acid spitter in profile</title>
+  <rect x=".5" y=".5" width="519" height="51" rx="7" fill="#211915" stroke="#534235"/>
+  <rect x="15" y="13" width="3" height="26" rx="1.5" fill="#e1a459"/>
+  <text x="30" y="34" font-family="Consolas,monospace" font-size="23" font-weight="bold" fill="#f6bd73">Acid spitter in profile</text>
+</svg>
