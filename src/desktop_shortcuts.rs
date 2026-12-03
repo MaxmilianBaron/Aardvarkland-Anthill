@@ -69,7 +69,7 @@ foreach ($directory in @($desktop, $programs) | Select-Object -Unique) {
     $link.TargetPath = $launcher
     $link.IconLocation = $launcher + ',0'
     $link.WorkingDirectory = $homePath
-    $link.Description = 'Play and update Aardvarkland: Anthill Demo'
+    $link.Description = 'Play and update Aardvarkland: Anthill'
     $link.Save()
     if (Test-LauncherLink $shell $previous) {
         Remove-Item -LiteralPath $previous
@@ -148,9 +148,12 @@ try {
             }
         }
     )
-    $payload = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt')
-    $archives = @('Aardvarkland-Demo-Windows.zip','Aardvarkland-Demo-Windows-x86.zip',
-        'Aardvarkland-Demo-Windows-arm64.zip','Aardvarkland-Demo-Windows-win7-x64.zip','Aardvarkland-Demo-Windows-win7-x86.zip')
+    $payload = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','VERSION.txt','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt')
+    $archives = @(
+        foreach ($prefix in 'Aardvarkland-Anthill-Windows','Aardvarkland-Demo-Windows') {
+            foreach ($suffix in '','-x86','-arm64','-win7-x64','-win7-x86') { "$prefix$suffix.zip" }
+        }
+    )
     $legacy = @('DESKTOP-VERSION.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md') + $archives
     $releases = Join-Path $homePath '.anthill-releases'
     $item = Get-Item -LiteralPath $releases -Force -ErrorAction SilentlyContinue
@@ -226,8 +229,8 @@ mod tests {
         let release = install.join(".anthill-releases/v1.0.0");
         fs::create_dir_all(&release)?;
         for (dir, names) in [(&install, &["Aardvarkland-Launcher.exe", "ACTIVE-VERSION.txt"][..]),
-            (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "DEMO-VERSION.txt"][..])] {
-            for name in names { fs::write(dir.join(name), b"demo")?; }
+            (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "VERSION.txt"][..])] {
+            for name in names { fs::write(dir.join(name), b"game")?; }
         }
         fs::write(install.join("my-file.txt"), b"keep")?;
         fs::write(root.join("campaign-v1.txt"), b"player progress")?;

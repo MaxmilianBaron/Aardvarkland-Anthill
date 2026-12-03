@@ -20,7 +20,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const TAG: &str = include_str!(concat!(env!("ANTHILL_PAYLOAD"), "/DEMO-VERSION.txt"));
+const TAG: &str = include_str!(concat!(env!("ANTHILL_PAYLOAD"), "/VERSION.txt"));
 const PAYLOAD: &[(&str, &[u8])] = &[
     (GAME, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland.exe"))),
     (LAUNCHER, include_bytes!(concat!(env!("ANTHILL_PAYLOAD"), "/Aardvarkland-Launcher.exe"))),
@@ -95,7 +95,7 @@ fn run() -> io::Result<()> {
     if std::fs::symlink_metadata(&install).is_ok_and(|metadata| metadata.file_attributes() & 0x400 != 0) {
         return Err(io::Error::other("Choose a folder that is not a Windows directory link."));
     }
-    println!("Installing Aardvarkland: Anthill Demo...");
+    println!("Installing Aardvarkland: Anthill...");
     let lock = InstallLock::acquire(10_000)?;
     let tag = copy_payload(&install)?;
     shortcuts(&install, testing.as_deref(), &tag)?;

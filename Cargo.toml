@@ -1,6 +1,6 @@
 [package]
 name = "aardvarkland"
-version = "0.1.18"
+version = "0.1.19"
 edition = "2021"
 publish = false
 default-run = "aardvarkland"
@@ -11,5 +11,5 @@ package-setup = []
 
 [[bin]]
 name = "anthill-setup"
-path = "tools/demo_setup.rs"
+path = "tools/anthill_setup.rs"
 required-features = ["package-setup"]

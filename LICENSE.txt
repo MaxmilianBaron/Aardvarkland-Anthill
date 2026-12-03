@@ -1,7 +1,7 @@
 Aardvarkland: Anthill
 Copyright (c) 2026 Aardvarkland contributors. All rights reserved.
 
-You may download the official demo and make the copies reasonably necessary
+You may download the official game and make the copies reasonably necessary
 to install, back up and play it for personal, non-commercial use. You may
 view and build the published source locally for the same purpose. You may
 install and use Aardvark Mono locally for personal, non-commercial use.
@@ -9,7 +9,7 @@ You may share links to the official project and its downloads.
 
 Except as permitted by applicable law or expressly licensed, you may not
 copy beyond these permissions, mirror, redistribute, sell, publicly deploy
-or create derivative works of the demo, its source code, launcher, installer,
+or create derivative works of the game, its source code, launcher, installer,
 font, graphics, sprites, maps, music, sound effects or other original project
 materials without prior written permission from the applicable rights holder.
 

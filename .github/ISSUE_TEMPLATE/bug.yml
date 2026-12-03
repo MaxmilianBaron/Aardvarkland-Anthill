@@ -5,8 +5,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Demo version and Windows version
-      description: Check DEMO-VERSION.txt in the extracted demo folder.
+      label: Game version and operating system
+      description: Include the release tag and your operating system, for example v0.1.19 on Windows 11, Ubuntu 24.04, or macOS 15.
     validations:
       required: true
   - type: textarea

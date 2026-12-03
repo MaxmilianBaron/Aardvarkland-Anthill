@@ -1,24 +1,28 @@
-# Aardvarkland: Anthill Demo
+# Aardvarkland: Anthill
 
-[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill-Demo/)
+[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill/)
 
-<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/install-linux.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/install-mac.svg" alt="macOS installer" height="38"></a>
+<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/install-linux.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/install-mac.svg" alt="macOS installer" height="38"></a>
 
 **You're an aardvark with a cigar, a long tongue, and an anthill full of trouble.**
 
-A single-player retro FPS set in the tunnels beneath Aardvarkland. Play four campaign maps, hunt for secrets, and carry your gear between levels.
+A single-player retro first-person shooter set beneath Aardvarkland. Fight through four campaign maps with your tongue, the Resonator and the pump-action Riveter. Hunt for hidden chambers and carry your gear into the next map.
 
-| Platform | Installation |
+## Install and play
+
+| Platform | Getting started |
 | --- | --- |
-| **Windows 7 SP1, 8, 8.1, 10 and 11** | Run Windows setup. It detects your system and downloads the matching x86, x64 or ARM64 build. Choose the installation folder and launch from the desktop shortcut. ARM64 requires Windows 10 or newer. |
-| **Linux** | From your download folder run `sh Aardvarkland-Anthill-Linux.sh`. It checks your CPU and selects a DEB, RPM or per-user archive. DEB and RPM installations use your package manager to resolve dependencies. |
-| **macOS** | Open the DMG and drag **Aardvarkland Anthill** to **Applications**. The same app runs natively on Intel Macs (macOS 10.13+) and Apple Silicon (macOS 11+). |
+| **Windows** | Run `Aardvarkland-Anthill-Setup.exe` and choose an installation folder. Setup selects the right build for your PC. Supports Windows 7 SP1 and newer on `x86` and `x64`, and Windows 10 or newer on `ARM64`. |
+| **Linux** | In your download folder, run `sh Aardvarkland-Anthill-Linux.sh`. It detects your CPU and installs a `.deb`, `.rpm` or per-user package. On x64 you can also open the [Debian/Ubuntu package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Anthill-Linux-x64.deb) or [Fedora/openSUSE package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Anthill-Linux-x64.rpm) directly. |
+| **macOS** | Open `Aardvarkland-Anthill-Mac.dmg` and drag the game into `Applications`. One app supports Intel Macs running macOS 10.13+ and Apple Silicon running macOS 11+. |
 
-On Windows the launcher verifies signed updates and offers **Update** or **Continue Without Update**. Uninstall from Installed apps, Control Panel or setup. If a legacy PC cannot reach GitHub over TLS, transfer the matching offline setup from the [release downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest).
+Start with `New Campaign`. Use `WASD` to move, the mouse to aim, the left mouse button to fire, `Space` to open doors and `Tab` for the automap. You can change the controls in `Keybinds`.
 
-On a typical 64-bit Intel or AMD Linux PC you can also open the [Ubuntu/Debian package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Anthill-Linux-x64.deb) or the [Fedora/openSUSE package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Anthill-Linux-x64.rpm) directly.
+**Updates and saves.** On Windows, the launcher verifies signed updates. Choose `Update` or `Continue Without Update`. Offline installers are available for older PCs. On Linux, run the latest installer again. On macOS, replace the app in `Applications`. Your campaign and controls are stored separately from the game files. [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
 
-Linux packages support x86 (SSE2), x64, ARMv7 hard-float and ARM64 desktops with glibc 2.31+, X11 or XWayland, and ALSA. Run the latest installer again to update, or use `--uninstall` to remove the game. On Mac, replace the app to update or move it to Trash to uninstall. Campaign saves live outside the installed game on all three systems. The Mac build is ad-hoc signed. Gatekeeper may ask for approval on first launch. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+**Linux requirements.** The game supports x86 with SSE2, x64, ARMv7 hard-float and ARM64 desktops with `glibc 2.31+`, X11 or XWayland, and ALSA. Pass `--uninstall` to the installer to remove the game.
+
+**Mac first launch.** The app is ad-hoc signed. Gatekeeper may ask you to approve it on first launch. [Apple’s guide](https://support.apple.com/en-us/102445)
 
 <a name="gameplay"></a>
 
@@ -26,7 +30,7 @@ Linux packages support x86 (SSE2), x64, ARMv7 hard-float and ARM64 desktops with
 
 https://github.com/user-attachments/assets/51ef11a4-1ea4-4944-9e24-aa74e226b37c
 
-This demo contains stylized insect violence and gore.
+The game contains stylized insect violence and gore.
 
 | <img src="media/label-worker.png" alt="Resonator against a worker" width="437"> | <img src="media/label-warden.png" alt="Riveter against a Warden" width="404"> |
 | --- | --- |
@@ -36,7 +40,7 @@ This demo contains stylized insect violence and gore.
 
 ## Feedback
 
-[Report a bug or share feedback](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/issues/new/choose). You can also open the form from the main menu.
+[Report a bug or share feedback](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/issues/new/choose). You can also choose `Feedback` from the main menu.
 
 ## Build from source
 
@@ -44,6 +48,6 @@ See [desktop build instructions](BUILDING.md) to compile the Rust game and launc
 
 ## License
 
-The current demo, code, game assets and font are distributed under the
+The game, code, game assets and font are distributed under the
 [proprietary Aardvarkland license](LICENSE.txt). Prior licenses remain
 applicable to copies received under their respective terms.

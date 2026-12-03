@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  demo:
+  game:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -45,13 +45,13 @@ jobs:
           if ((Get-FileHash -LiteralPath $font).Hash -ne '7CCBE499A4B1568CE5C583E19696CA256F545B332B7D96DA0454F0F2B1C64586') {
               throw 'Aardvark Mono checksum mismatch.'
           }
-          ./tools/package-demo.ps1 -OutputDirectory build/windows-packages -SetupFont $font -NoBuild
+          ./tools/package-windows.ps1 -OutputDirectory build/windows-packages -SetupFont $font -NoBuild
           ./tools/check-package.ps1 -PackageDirectory build/windows-packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: anthill-windows-x64
           path: |
             build/windows-packages/Aardvarkland-Anthill-Setup.exe
-            build/windows-packages/Aardvarkland-Demo-Windows.zip
+            build/windows-packages/Aardvarkland-Anthill-Windows.zip
           if-no-files-found: error
           retention-days: 7

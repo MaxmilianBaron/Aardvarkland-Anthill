@@ -41,10 +41,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $bin 'aardvarkland.exe') -Destination (Join-Path $stage 'Aardvarkland.exe') -Force
     Copy-Item -LiteralPath (Join-Path $bin 'anthill_launcher.exe') -Destination (Join-Path $stage 'Aardvarkland-Launcher.exe') -Force
     Copy-Item -LiteralPath LICENSE.txt,tools/START-HERE.txt -Destination $stage -Force
-    [IO.File]::WriteAllText((Join-Path $stage 'DEMO-VERSION.txt'), "v$version" + [char]10, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $stage 'VERSION.txt'), "v$version" + [char]10, [Text.Encoding]::ASCII)
     $suffix = if ($Architecture -eq 'x64') { '' } else { "-$Architecture" }
-    $zip = Join-Path $out "Aardvarkland-Demo-Windows$suffix.zip"
-    $names = 'Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt'
+    $zip = Join-Path $out "Aardvarkland-Anthill-Windows$suffix.zip"
+    $names = 'Aardvarkland.exe','Aardvarkland-Launcher.exe','VERSION.txt','LICENSE.txt','START-HERE.txt'
     if ($legacy) {
         # Explicit ZipInfo entries give the stock Windows 7 reader stored, UTF-8 member names.
         $zipCode='import sys,zipfile; from pathlib import Path; z=zipfile.ZipFile(sys.argv[1],"w",compression=zipfile.ZIP_STORED); [z.write(Path(sys.argv[2])/n,n) for n in sys.argv[3:]]; z.close()'

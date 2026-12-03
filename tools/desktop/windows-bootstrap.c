@@ -73,7 +73,7 @@ static BOOL download(Download *d, HANDLE out, HCRYPTHASH digest) {
         WinHttpSetTimeouts(session, 8000, 10000, 15000, 20000);
         server = WinHttpConnect(session, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
         if (!server || FAILED(StringCchPrintfW(path, 1600,
-            L"/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/download/%ls/%ls", release_tag, p->name))) goto done;
+            L"/MaxmilianBaron/Aardvarkland-Anthill/releases/download/%ls/%ls", release_tag, p->name))) goto done;
         request = WinHttpOpenRequest(server, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (!request || !WinHttpSendRequest(request, NULL, 0, NULL, 0, 0, 0) || !WinHttpReceiveResponse(request, NULL)) goto done;
         DWORD status = 0, cb = sizeof status;

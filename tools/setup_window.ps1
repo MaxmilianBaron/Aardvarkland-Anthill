@@ -56,7 +56,7 @@ function Button($text, $x, $y, $width, $accent) {
 }
 $title = Label 'Aardvarkland: Anthill' 28 24 575 42 $gold
 $title.Font = Mono 31
-$null = Label 'Windows demo setup' 31 71 560 28 $muted
+$null = Label 'Windows game setup' 31 71 560 28 $muted
 $null = Label 'Installation folder' 31 126 470 26 $cream
 $path = New-Object Windows.Forms.TextBox
 $path.Location = New-Object Drawing.Point(31, 155)

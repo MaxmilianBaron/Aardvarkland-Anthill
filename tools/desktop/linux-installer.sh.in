@@ -3,7 +3,7 @@
 set -eu
 umask 022
 tag='@TAG@'
-release="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/download/$tag"
+release="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/download/$tag"
 die() { printf '%s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 as_root() {

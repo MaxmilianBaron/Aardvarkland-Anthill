@@ -33,7 +33,7 @@ pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:
             4=>sounds(win,frame,config,config_path),
             5=>{
                 let _=std::process::Command::new(if cfg!(windows) {"explorer.exe"} else if cfg!(target_os="macos") {"/usr/bin/open"} else {"xdg-open"})
-                    .arg("https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/issues/new/choose").spawn();
+                    .arg("https://github.com/MaxmilianBaron/Aardvarkland-Anthill/issues/new/choose").spawn();
             }
             _=>return None,
         }

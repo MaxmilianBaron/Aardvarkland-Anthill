@@ -1,4 +1,4 @@
-# Building the desktop demo
+# Building Aardvarkland: Anthill
 
 ## Windows x64
 
@@ -22,7 +22,7 @@ recording.
 ```powershell
 .\tools\check-windows.ps1
 .\tools\check-windows.ps1 -Desktop -NoBuild
-.\tools\package-demo.ps1 -OutputDirectory build/release -SetupFont 'C:\path\to\AardvarkMono-Regular.ttf' -NoBuild
+.\tools\package-windows.ps1 -OutputDirectory build/release -SetupFont 'C:\path\to\AardvarkMono-Regular.ttf' -NoBuild
 .\tools\check-package.ps1 -PackageDirectory build/release
 ```
 
@@ -48,6 +48,12 @@ rustup target add aarch64-pc-windows-gnullvm
 ```
 
 Windows 7 SP1 through 8.1 use separate x86 and x64 builds with a statically linked Microsoft C runtime. The Desktop packages workflow builds the Rust standard library for the Win7 target and inspects PE imports. The online setup is a small x86 Win32 application. Its release header pins the version, size and SHA-256 digest of every offline installer. Modern x64 retains the original signed update channel.
+
+### Windows update compatibility
+
+The regular portable ZIP includes `VERSION.txt`. Sign each architecture's ZIP using `tools/sign-update.ps1`. The x64 channel has no filename suffix.
+
+For the transition in v0.1.19, run `python tools/desktop/legacy-update.py <package-directory>` and sign each resulting ZIP with `-PreviousLauncher` and its architecture. These five packages use the member names expected by launchers through v0.1.18. Keep their packages and signatures attached to that tag. Include the five small signed-manifest text files from the compatibility set in each subsequent latest release. Older installations then download v0.1.19 through their original URLs before joining the current update channel.
 
 ## Linux
 

@@ -4,8 +4,8 @@ $directory = (Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
 $testRoot = Join-Path $env:TEMP ('setup-test-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($testRoot) | Out-Null
 $portable = Join-Path $testRoot 'portable'
-Expand-Archive -LiteralPath (Join-Path $directory 'Aardvarkland-Demo-Windows.zip') -DestinationPath $portable
-$tag = (Get-Content -LiteralPath (Join-Path $portable 'DEMO-VERSION.txt') -Raw).Trim()
+Expand-Archive -LiteralPath (Join-Path $directory 'Aardvarkland-Anthill-Windows.zip') -DestinationPath $portable
+$tag = (Get-Content -LiteralPath (Join-Path $portable 'VERSION.txt') -Raw).Trim()
 $setup = Join-Path $directory 'Aardvarkland-Anthill-Setup.exe'
 $start = [Diagnostics.ProcessStartInfo]::new($setup)
 $start.UseShellExecute = $false
@@ -24,7 +24,7 @@ $install = Join-Path $testRoot 'Programs/Aardvarkland Anthill'
 $active = @(Get-Content -LiteralPath (Join-Path $install 'ACTIVE-VERSION.txt'))
 if ($active.Length -ne 2 -or $active[0] -cne $tag) { throw 'Setup activated an unexpected version.' }
 $payload = Join-Path $install ".anthill-releases/$tag"
-foreach ($file in 'Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt') {
+foreach ($file in 'Aardvarkland.exe','Aardvarkland-Launcher.exe','VERSION.txt','LICENSE.txt','START-HERE.txt') {
     $expected = (Get-FileHash -LiteralPath (Join-Path $portable $file)).Hash
     $actual = (Get-FileHash -LiteralPath (Join-Path $payload $file)).Hash
     if ($actual -cne $expected) { throw "Setup and portable builds differ ($file)." }

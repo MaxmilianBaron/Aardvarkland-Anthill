@@ -1,7 +1,7 @@
 use super::*;
 use changelog::{notes,version};
 
-use crate::release_paths::{install_root, MARKER, NOTES_FROM};
+use crate::release_paths::{install_root, marker_path, NOTES_FROM};
 const SEEN: &str = "CHANGELOG-SEEN.txt";
 const HISTORY: &str = include_str!("../CHANGELOG.md");
 
@@ -13,7 +13,7 @@ pub fn show_pending(win:&mut desktop::Window,frame:&mut [u32])->bool {
     let Some(through)=version(current) else { return true };
     let read_version=|name| std::fs::read_to_string(install.join(name))
         .ok().and_then(|value| version(&value));
-    let installed = crate::file_store::read(&release.join(MARKER), 64).ok()
+    let installed = crate::file_store::read(&marker_path(release), 64).ok()
         .and_then(|bytes| std::str::from_utf8(&bytes).ok().and_then(version));
     if installed != Some(through) || read_version(SEEN)==Some(through) { return true; }
     let from=read_version(NOTES_FROM).or_else(||read_version("DESKTOP-VERSION.txt"));

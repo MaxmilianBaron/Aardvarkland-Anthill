@@ -1,8 +1,9 @@
-use std::path::Path;
+use std::{fs, io, path::{Path, PathBuf}};
 
 pub const GAME: &str = "Aardvarkland.exe";
 pub const LAUNCHER: &str = "Aardvarkland-Launcher.exe";
-pub const MARKER: &str = "DEMO-VERSION.txt";
+pub const MARKER: &str = "VERSION.txt";
+pub const LEGACY_MARKER: &str = "DEMO-VERSION.txt";
 pub const NOTES_FROM: &str = "UPDATE-FROM.txt";
 pub const RELEASES: &str = ".anthill-releases";
 
@@ -15,6 +16,16 @@ pub fn parse_version(tag: &str) -> Option<[u32; 3]> {
     let mut parts = tag.strip_prefix('v')?.split('.');
     let result = [component(parts.next()?)?, component(parts.next()?)?, component(parts.next()?)?];
     parts.next().is_none().then_some(result)
+}
+
+/// Older launchers extract only the marker they shipped with. Prefer the current
+/// marker whenever it exists, including when its contents fail validation.
+pub fn marker_path(directory: &Path) -> PathBuf {
+    let path = directory.join(MARKER);
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => directory.join(LEGACY_MARKER),
+        _ => path,
+    }
 }
 
 pub fn install_root(exe_dir: &Path) -> &Path {

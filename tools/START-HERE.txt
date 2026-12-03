@@ -1,4 +1,4 @@
-Aardvarkland: Anthill Demo
+Aardvarkland: Anthill
 Windows portable edition
 
 Extract the ZIP to a writable folder and run Aardvarkland-Launcher.exe.

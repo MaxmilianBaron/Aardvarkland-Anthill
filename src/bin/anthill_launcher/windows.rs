@@ -28,8 +28,8 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const RELEASES_URL: &str = "https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases";
-const CHANGELOG_URL: &str = "https://raw.githubusercontent.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/refs/tags";
+const RELEASES_URL: &str = "https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases";
+const CHANGELOG_URL: &str = "https://raw.githubusercontent.com/MaxmilianBaron/Aardvarkland-Anthill/refs/tags";
 const HIDDEN: u32 = 0x0800_0000;
 
 fn system(name: &str) -> io::Result<Command> {
@@ -176,6 +176,19 @@ fn launch(file: &Path, root: &Path, args: &[std::ffi::OsString]) -> io::Result<(
     Ok(())
 }
 
+// A launcher through v0.1.18 created the old marker and shortcut description.
+// Upgrade them once, after that launcher has activated this release.
+fn adopt_installed_marker(root: &Path, installed: &Release) -> io::Result<()> {
+    let marker = installed.dir.join(release_paths::MARKER);
+    if installed.tag != concat!("v", env!("CARGO_PKG_VERSION")) || marker.try_exists()? {
+        return Ok(());
+    }
+    if desktop_shortcuts::is_registered(root) {
+        desktop_shortcuts::shortcuts(root, None, &installed.tag)?;
+    }
+    file_store::write(&marker, format!("{}\n", installed.tag).as_bytes())
+}
+
 fn disk_manifest(args: &[std::ffi::OsString]) -> io::Result<(String, [u8; 32])> {
     let [manifest, signature] = args else { return Err(io::Error::other("Expected a manifest and signature")); };
     let bytes = file_store::read(Path::new(manifest), verification::MANIFEST_BYTES)?;
@@ -234,6 +247,9 @@ fn start() -> io::Result<()> {
         // A running bootstrap can be read but may not be replaceable until it exits.
         // The active release stays usable and normal launches can retry the refresh.
         let _ = release_install::replace_bootstrap(root, &exe);
+    }
+    if let Err(error) = adopt_installed_marker(root, &installed) {
+        release_install::log(root, format!("Could not refresh the installed version marker: {error}"));
     }
     if package {
         let (tag, digest) = disk_manifest(&args[1..3])?;

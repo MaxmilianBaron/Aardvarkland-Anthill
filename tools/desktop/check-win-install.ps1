@@ -7,9 +7,9 @@ $suffix=if ($Arch -eq 'x64') { '' } else { "-$Arch" }
 $old=$env:AARDVARKLAND_SAVE_DIR
 try {
     Copy-Item -LiteralPath (Join-Path $src "Anthill-Setup-$Arch.exe") -Destination (Join-Path $stage 'Aardvarkland-Anthill-Setup.exe')
-    Copy-Item -LiteralPath (Join-Path $src "Aardvarkland-Demo-Windows$suffix.zip") -Destination (Join-Path $stage 'Aardvarkland-Demo-Windows.zip')
+    Copy-Item -LiteralPath (Join-Path $src "Aardvarkland-Anthill-Windows$suffix.zip") -Destination (Join-Path $stage 'Aardvarkland-Anthill-Windows.zip')
     & (Join-Path $PSScriptRoot '../check-package.ps1') -PackageDirectory $stage
-    Expand-Archive (Join-Path $stage 'Aardvarkland-Demo-Windows.zip') -DestinationPath (Join-Path $stage 'game')
+    Expand-Archive (Join-Path $stage 'Aardvarkland-Anthill-Windows.zip') -DestinationPath (Join-Path $stage 'game')
     $game=Join-Path $stage 'game/Aardvarkland.exe'
     if ($Arch -like 'win7-*') {
         foreach ($file in $game,(Join-Path $stage 'game/Aardvarkland-Launcher.exe'),(Join-Path $src "Anthill-Setup-$Arch.exe")) {

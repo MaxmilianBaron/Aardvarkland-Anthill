@@ -730,7 +730,7 @@ pub fn record_new_galleries()->Result<(),String> {
     encode_frames(&foundry::layout(),&frames,"E1M2-E1M4-New-Galleries.mp4",&rate,&rate,FPS)
 }
 
-fn relay_death_demo(map:&Map,fps:usize,starting_health:u8)->Result<Vec<Game>,String> {
+fn relay_death_capture(map:&Map,fps:usize,starting_health:u8)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.5);
@@ -762,10 +762,10 @@ fn relay_death_demo(map:&Map,fps:usize,starting_health:u8)->Result<Vec<Game>,Str
         g.ant_sound=None;
         if death.is_some_and(|start|i-start>=fps*2) { break; }
     }
-    let first_hit=first_hit.ok_or("The damage demo never takes a real hit")?;
-    let death=death.ok_or("The damage demo never reaches death")?;
+    let first_hit=first_hit.ok_or("The damage capture never takes a real hit")?;
+    let death=death.ok_or("The damage capture never reaches death")?;
     if low_frames<fps || frames.last().is_none_or(|frame|frame.death_age<1.0) {
-        return Err("The damage demo misses low health or the completed camera fall".into());
+        return Err("The damage capture misses low health or the completed camera fall".into());
     }
     println!("Damage reel: first hit at {:.2} s, death at {:.2} s, low HP shown for {:.2} s.",
         first_hit as f32/fps as f32,death as f32/fps as f32,low_frames as f32/fps as f32);
@@ -775,7 +775,7 @@ fn relay_death_demo(map:&Map,fps:usize,starting_health:u8)->Result<Vec<Game>,Str
 pub fn record_portrait_damage()->Result<(),String> {
     const FPS:usize=60;
     let map=relay::layout();
-    let frames=relay_death_demo(&map,FPS,100)?;
+    let frames=relay_death_capture(&map,FPS,100)?;
     let mut health:Vec<_>=frames.iter().map(|g|g.hp).collect();
     health.dedup();
     println!("Health progression: {health:?}");
@@ -825,11 +825,11 @@ pub fn record_portrait_sequence()->Result<(),String> {
     encode_frames(&map,&frames,"Anthill-Portrait-Sequence-Source.mp4","3800k","3800k",FPS)
 }
 
-fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
-    relay_spitter_demo(map,fps,false)
+fn relay_profile_capture(map:&Map,fps:usize)->Result<Vec<Game>,String> {
+    relay_spitter_capture(map,fps,false)
 }
 
-fn relay_spitter_demo(map:&Map,fps:usize,front:bool)->Result<Vec<Game>,String> {
+fn relay_spitter_capture(map:&Map,fps:usize,front:bool)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.65);
@@ -849,21 +849,21 @@ fn relay_spitter_demo(map:&Map,fps:usize,front:bool)->Result<Vec<Game>,String> {
         g.sound=None;
         g.ant_sound=None;
     }
-    if !fired { return Err("The side-view spitter demo never launches acid".into()); }
+    if !fired { return Err("The side-view spitter capture never launches acid".into()); }
     Ok(frames)
 }
 
 pub fn record_spitter_motion()->Result<(),String> {
     const FPS:usize=60;
     let map=relay::layout();
-    let mut frames=relay_spitter_demo(&map,FPS,true)?;
-    frames.extend(relay_profile_demo(&map,FPS)?);
+    let mut frames=relay_spitter_capture(&map,FPS,true)?;
+    frames.extend(relay_profile_capture(&map,FPS)?);
     encode_frames(&map,&frames,"Spitter-motion.mp4","2600k","3800k",FPS)
 }
 
 pub fn record_warden_motion()->Result<(),String> {
     let map=relay::layout();
-    let frames=ant_reaction_demo(&map,3,false)?;
+    let frames=ant_reaction_capture(&map,3,false)?;
     encode_frames(&map,&frames,"Warden-E1M4.mp4","2600k","3800k",60)
 }
 
@@ -871,13 +871,13 @@ pub fn record_ant_reactions()->Result<(),String> {
     let map=relay::layout();
     let mut frames=Vec::new();
     for species in 0..4 {
-        frames.extend(ant_reaction_demo(&map,species,species%2==1)?);
+        frames.extend(ant_reaction_capture(&map,species,species%2==1)?);
     }
     let rate=discord_rate(frames.len(),60);
     encode_frames(&map,&frames,"E1M4-Ant-Reactions.mp4",&rate,&rate,60)
 }
 
-fn ant_reaction_demo(map:&Map,species:usize,side:bool)->Result<Vec<Game>,String> {
+fn ant_reaction_capture(map:&Map,species:usize,side:bool)->Result<Vec<Game>,String> {
     const FPS:usize=60;
     let mut g=Chapter::RELAY.begin(None);
     g.pos=point(16.5,19.65);
@@ -963,7 +963,7 @@ pub fn record_relay_remains()->Result<(),String> {
             if g.ants[index].hp==0 { break; }
         }
         if shot==0 || g.ants[index].hp>0 || g.ants[index].shattered!=(tool==Tool::Riveter) {
-            return Err(format!("The remains demo misses the expected kill for ant {index}: shots {shot}, HP {}, shattered {}",g.ants[index].hp,g.ants[index].shattered));
+            return Err(format!("The remains capture misses the expected kill for ant {index}: shots {shot}, HP {}, shattered {}",g.ants[index].hp,g.ants[index].shattered));
         }
         println!("{} kill at {:.2} s.",if index==0 {"Pistol"} else {"Riveter"},(g.time-20.0));
         for _ in 0..FPS*2 { let old=g.pos; turn(&mut g,focus,STEP); tick(&mut g,old); }
@@ -972,7 +972,7 @@ pub fn record_relay_remains()->Result<(),String> {
     let pieces=g.blood.iter().filter(|drop|drop.fragment>0 && drop.pattern!=255)
         .map(|drop|(drop.pos,drop.fragment,drop.landed)).collect::<Vec<_>>();
     if !(1..=3).all(|kind|pieces.iter().any(|&(_,fragment,landed)|landed && fragment==kind)) {
-        return Err("The remains demo lost a kind of fragment before leaving".into());
+        return Err("The remains capture lost a kind of fragment before leaving".into());
     }
     let corner=point(6.5,22.45);
     for waypoint in [point(12.5,20.5),point(6.5,20.5),corner,
@@ -1004,7 +1004,7 @@ pub fn record_relay_remains()->Result<(),String> {
 pub fn capture_store()->Result<(),String> {
     let area=relay::layout();
     let relay=relay_continuation()?;
-    let profile=relay_profile_demo(&area,60)?;
+    let profile=relay_profile_capture(&area,60)?;
     for (number,seconds) in [2.4,2.7,12.9,13.3,13.7,14.2,15.9,16.3,17.1,38.8,53.8,54.7,57.0,77.4,78.4,92.9].into_iter().enumerate() {
         let g=&relay[(seconds*60.0) as usize];
         let mut frame=vec![0;WIDTH*HEIGHT];
@@ -1051,9 +1051,9 @@ pub fn record_relay()->Result<(),String> {
     }
     println!("First shatter at {:.2} s. Side-view attack starts at {:.2} s.",
         first_shatter as f32/CAPTURE_FPS as f32,frames.len() as f32/CAPTURE_FPS as f32);
-    frames.extend(relay_profile_demo(&map,CAPTURE_FPS)?);
+    frames.extend(relay_profile_capture(&map,CAPTURE_FPS)?);
     println!("Damage reel starts at {:.2} s.",frames.len() as f32/CAPTURE_FPS as f32);
-    frames.extend(relay_death_demo(&map,CAPTURE_FPS,45)?);
+    frames.extend(relay_death_capture(&map,CAPTURE_FPS,45)?);
     let bitrate=discord_rate(frames.len(),CAPTURE_FPS);
     encode_frames(&map,&frames,"previews/Aardvarkland-The-Echo-Relay-Species-100percent.mp4",&bitrate,&bitrate,CAPTURE_FPS)
 }
@@ -1092,13 +1092,13 @@ pub fn record_campaign_clear()->Result<(),String> {
 pub fn record_weapons()->Result<(),String> {
     const CAPTURE_FPS:usize=60;
     let map=foundry::layout();
-    let frames=weapon_demo(CAPTURE_FPS);
+    let frames=weapon_capture(CAPTURE_FPS);
     encode_frames(&map,&frames,"AmberRun-Riveter-Arcade-Cycle.mp4","2800k","3800k",CAPTURE_FPS)
 }
 
 pub fn check_fps()->Result<(),String> {
     let map=foundry::layout();
-    let frames=weapon_demo(FPS);
+    let frames=weapon_capture(FPS);
     let first_map=Chapter::BURROW.layout();
     let first_run=playthrough(&first_map)?;
     let mut window=desktop::Window::create(false)?;
@@ -1161,7 +1161,7 @@ pub fn check_fps()->Result<(),String> {
     Ok(())
 }
 
-fn weapon_demo(fps:usize)->Vec<Game> {
+fn weapon_capture(fps:usize)->Vec<Game> {
     let map=foundry::layout();
     let mut frames=Vec::new();
     for tool in [Tool::Resonator,Tool::Riveter] {

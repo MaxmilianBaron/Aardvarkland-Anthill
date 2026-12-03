@@ -1,4 +1,4 @@
-use crate::file_store;
+use crate::{file_store, release_paths::{marker_path, LEGACY_MARKER}};
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -10,9 +10,10 @@ pub use crate::release_paths::{parse_version, GAME, LAUNCHER, MARKER, NOTES_FROM
 macro_rules! channels {
     ($suffix:literal, $zip:literal) => {
         pub const PROTOCOL: &str = concat!("anthill-update-2", $suffix);
-        pub const PACKAGE: &str = concat!("Aardvarkland-Demo-Windows", $zip, ".zip");
-        pub const MANIFEST: &str = concat!("Aardvarkland-Demo-Update-v2", $suffix, ".txt");
-        pub const SIGNATURE: &str = concat!("Aardvarkland-Demo-Update-v2", $suffix, ".sig");
+        pub const PACKAGE: &str = concat!("Aardvarkland-Anthill-Windows", $zip, ".zip");
+        const LEGACY_PACKAGE: &str = concat!("Aardvarkland-Demo-Windows", $zip, ".zip");
+        pub const MANIFEST: &str = concat!("Aardvarkland-Anthill-Update-v2", $suffix, ".txt");
+        pub const SIGNATURE: &str = concat!("Aardvarkland-Anthill-Update-v2", $suffix, ".sig");
     };
 }
 #[cfg(all(target_arch = "x86_64", not(feature = "win7")))]
@@ -82,7 +83,7 @@ fn directory(path: &Path) -> io::Result<()> {
 fn exists(path: &Path) -> bool { fs::symlink_metadata(path).is_ok() }
 
 pub fn marker(dir: &Path) -> Option<String> {
-    let file = dir.join(MARKER);
+    let file = marker_path(dir);
     if !plain(&file, false) { return None; }
     let tag = String::from_utf8(file_store::read(&file, 64).ok()?).ok()?;
     parse_version(tag.trim())?;
@@ -108,7 +109,7 @@ fn executable(path: &Path) -> bool {
 }
 
 fn complete(dir: &Path, tag: &str) -> bool {
-    plain(dir, true) && FILES.iter().all(|name| plain(&dir.join(name), false))
+    plain(dir, true) && FILES.iter().filter(|&&name| name != MARKER).all(|name| plain(&dir.join(name), false))
         && marker(dir).as_deref() == Some(tag)
         && executable(&dir.join(GAME)) && executable(&dir.join(LAUNCHER))
 }
@@ -161,7 +162,7 @@ impl Drop for Stage {
 
 fn remove_managed_dir(dir: &Path, stage: bool) {
     if !plain(dir, true) { return; }
-    for name in FILES.into_iter().chain(stage.then_some([PACKAGE,".update-notes.md"]).into_iter().flatten()) {
+    for name in FILES.into_iter().chain([LEGACY_MARKER]).chain(stage.then_some([PACKAGE, LEGACY_PACKAGE, ".update-notes.md"]).into_iter().flatten()) {
         let path = dir.join(name);
         if plain(&path, false) { let _ = fs::remove_file(path); }
     }
@@ -194,7 +195,7 @@ fn clean_versions(releases: &Path, tag: &str, previous: &str) {
 /// Only the caller holding InstallLock may publish. Nothing points to the new
 /// directory until it contains the complete payload for this exact version.
 pub fn publish(root: &Path, stage: &Stage, tag: &str, refresh_bootstrap: bool) -> io::Result<()> {
-    if parse_version(tag).is_none() || !complete(&stage.dir, tag) {
+    if parse_version(tag).is_none() || !plain(&stage.dir.join(MARKER), false) || !complete(&stage.dir, tag) {
         return Err(io::Error::other("Incomplete release payload"));
     }
     let installed = current(root);
@@ -208,7 +209,8 @@ pub fn publish(root: &Path, stage: &Stage, tag: &str, refresh_bootstrap: bool) -
     if complete(&target, tag) {
         for name in FILES {
             let staged = fs::read(stage.dir.join(name))?;
-            if file_store::read(&target.join(name), staged.len() as u64)? != staged {
+            let path = if name == MARKER { marker_path(&target) } else { target.join(name) };
+            if file_store::read(&path, staged.len() as u64)? != staged {
                 return Err(io::Error::other("Installed files differ from this release"));
             }
         }
@@ -308,6 +310,26 @@ mod tests {
         publish(&root, &stage(&root, "v1.0.1")?, "v1.0.1", false)?;
         assert_eq!(current(&root).unwrap().tag, "v1.0.1");
         fs::remove_dir_all(&root)
+    }
+
+    #[test]
+    fn migrated_version_can_be_reinstalled_and_used_for_rollback() -> io::Result<()> {
+        let _serial = SERIAL.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("anthill-migrate-{}", file_store::nonce()));
+        fs::create_dir(&root)?;
+        let _lock = InstallLock::acquire(10_000)?;
+        let tag = "v0.1.19";
+        publish(&root, &stage(&root, tag)?, tag, true)?;
+        let migrated = root.join(RELEASES).join(tag);
+        fs::rename(migrated.join(MARKER), migrated.join(LEGACY_MARKER))?;
+        assert_eq!(current(&root).unwrap().tag, tag);
+        publish(&root, &stage(&root, tag)?, tag, true)?;
+        publish(&root, &stage(&root, "v0.1.20")?, "v0.1.20", true)?;
+        fs::remove_file(root.join(RELEASES).join("v0.1.20").join(GAME))?;
+        assert_eq!(current(&root).unwrap().tag, tag);
+        fs::write(migrated.join(MARKER), b"invalid")?;
+        assert!(current(&root).is_none());
+        fs::remove_dir_all(root)
     }
 
     #[test]

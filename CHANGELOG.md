@@ -1,3 +1,8 @@
+## v0.1.19
+
+- Aardvarkland: Anthill has a new repository and download address. All four campaign maps remain available on Windows, Linux and macOS.
+- Updated the installer, shortcuts and in-game feedback link. Existing Windows launchers can update in place and keep their campaign and controls.
+
 ## v0.1.18
 
 - Play the same four-map campaign natively on Windows, Linux and macOS.
@@ -72,7 +77,7 @@
 - Added distinct lowercase letters to Aardvark Mono in the menu and HUD.
 
 ## v0.1.5
-- Updated the demo's license and added a standalone Windows version of Aardvark Mono.
+- Updated the game's license and added a standalone Windows version of Aardvark Mono.
 
 ## v0.1.4
 - Replaced Cascadia Code with Aardvark Mono in the menu and HUD.
@@ -87,4 +92,4 @@
 - Added automatic updates and links for feedback and bug reports.
 
 ## v0.1.0
-- First public demo, with four campaign maps.
+- First public release, with four campaign maps.
