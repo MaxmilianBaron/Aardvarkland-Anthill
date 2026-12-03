@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 pub enum Start { Continue(Checkpoint), Campaign, Practice(Chapter) }
 pub enum Pause { Resume, Restart, MainMenu, Quit }
 
-pub fn main(win:&mut win32::Window,frame:&mut [u32],path:Option<&Path>,config:&mut Settings,config_path:Option<&Path>)->Option<Start> {
+pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:&mut Settings,config_path:Option<&Path>)->Option<Start> {
     let save=path.map(Checkpoint::load).transpose().map(Option::flatten);
     let checkpoint=save.as_ref().ok().copied().flatten();
     let options=main_options(checkpoint.is_some());
@@ -32,7 +32,7 @@ pub fn main(win:&mut win32::Window,frame:&mut [u32],path:Option<&Path>,config:&m
             3=>keybinds(win,frame,config,config_path),
             4=>sounds(win,frame,config,config_path),
             5=>{
-                let _=std::process::Command::new("explorer.exe")
+                let _=std::process::Command::new(if cfg!(windows) {"explorer.exe"} else if cfg!(target_os="macos") {"/usr/bin/open"} else {"xdg-open"})
                     .arg("https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/issues/new/choose").spawn();
             }
             _=>return None,
@@ -52,7 +52,7 @@ pub fn preview(path:Option<&Path>)->Result<(),String> {
     write_preview("Aardvarkland-Main-Menu.bmp",frame).map_err(|error|error.to_string())
 }
 
-pub fn pause(win:&mut win32::Window,frame:&mut [u32],chapter:Chapter,config:&mut Settings,config_path:Option<&Path>)->Pause {
+pub fn pause(win:&mut desktop::Window,frame:&mut [u32],chapter:Chapter,config:&mut Settings,config_path:Option<&Path>)->Pause {
     loop {
         match choose(win,frame,"Paused",chapter.title(),
             &[("Resume",true),("Restart Map",true),("Keybinds",true),("Sounds",true),("Main Menu",true),("Quit",true)],0) {
@@ -87,8 +87,8 @@ fn save_settings(config:&Settings,path:Option<&Path>,status:&mut &'static str) {
     *status=if config.save(path).is_ok() { "Saved" } else { "Could not save settings" };
 }
 
-fn keybinds(win:&mut win32::Window,frame:&mut [u32],config:&mut Settings,path:Option<&Path>) {
-    let mut pacer=win32::FramePacer::new();
+fn keybinds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Option<&Path>) {
+    let mut pacer=desktop::FramePacer::new();
     win.aim(false);
     let mut page=0;
     let mut row=0;
@@ -158,10 +158,10 @@ pub fn preview_keybinds()->Result<(),String> {
     write_preview("Aardvarkland-Keybinds.bmp",frame).map_err(|error|error.to_string())
 }
 
-fn sounds(win:&mut win32::Window,frame:&mut [u32],config:&mut Settings,path:Option<&Path>) {
+fn sounds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Option<&Path>) {
     const SLIDER_LEFT:i32=293;
     const SLIDER_WIDTH:i32=470;
-    let mut pacer=win32::FramePacer::new();
+    let mut pacer=desktop::FramePacer::new();
     win.aim(false);
     let mut selected=0;
     let mut drag=None;
@@ -248,8 +248,8 @@ fn option_at(options:&[(&str,bool)],selected:usize,(x,y):(i32,i32))->Option<usiz
     (row<VISIBLE_ROWS && options.get(index).is_some_and(|(_,enabled)| *enabled)).then_some(index)
 }
 
-fn choose(win:&mut win32::Window,frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],mut selected:usize)->Option<usize> {
-    let mut pacer=win32::FramePacer::new();
+fn choose(win:&mut desktop::Window,frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],mut selected:usize)->Option<usize> {
+    let mut pacer=desktop::FramePacer::new();
     win.aim(false);
     let mut previous_cursor=None;
     while win.poll() {
@@ -365,14 +365,14 @@ fn draw_update(frame:&mut [u32],subtitle:&str,rows:&[(String,bool)],offset:usize
     }
 }
 
-pub fn update_screen(win:&mut win32::Window,frame:&mut [u32],subtitle:&str,notes:&str,offer:bool)->bool {
+pub fn update_screen(win:&mut desktop::Window,frame:&mut [u32],subtitle:&str,notes:&str,offer:bool)->bool {
     win.aim(false);
     let rows=update_lines(notes);
     let last=rows.len().saturating_sub(NOTES_ROWS);
     let mut offset=0usize;
     let mut selected=1;
     let mut cursor=None;
-    let mut pacer=win32::FramePacer::new();
+    let mut pacer=desktop::FramePacer::new();
     let button=|point| {
         if bounds(266,452,459,498,point) {Some(0)}
         else if bounds(466,790,459,498,point) {Some(1)}

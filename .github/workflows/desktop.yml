@@ -1,0 +1,157 @@
+name: Desktop packages
+on:
+  push:
+    branches: [main, 'verify/desktop-*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, host: ubuntu-24.04 }
+          - { arch: arm64, host: ubuntu-24.04-arm }
+          - { arch: x86, host: ubuntu-24.04 }
+          - { arch: armhf, host: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - name: Build, play through four maps, and install the native packages
+        run: docker run --rm -v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.pem:ro -v "$PWD:/work" -w /work debian:bullseye bash tools/desktop/linux-check.sh "${{ matrix.arch }}"
+      - name: Install the RPM on Fedora and run the game checks
+        if: matrix.arch == 'x64'
+        run: docker run --rm -v "$PWD/dist:/packages:ro" fedora:44 bash -ec 'dnf -qy install /packages/Anthill-Linux-x64.rpm; aardvarkland-anthill --check-combat; dnf -qy remove aardvarkland-anthill'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, host: macos-15-intel, minimum: '10.13' }
+          - { arch: arm64, host: macos-15, minimum: '11.0' }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 20
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.minimum }}
+      AARDVARKLAND_SAVE_DIR: ${{ github.workspace }}/test-profile
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - name: Test the native game
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          export RUSTFLAGS="--remap-path-prefix=$PWD=."
+          cargo +1.100.1 test --release --locked --offline --bin aardvarkland
+          cargo +1.100.1 build --release --locked --offline --bin aardvarkland
+          for check in check check-run check-clear check-combat check-save check-window; do target/release/aardvarkland --$check; done
+          # Exercise Core Audio when the runner has an output device.
+          if system_profiler SPAudioDataType | grep -q 'Default Output Device: Yes'; then target/release/aardvarkland --check-audio; fi
+          tar czf game.tar.gz -C target/release aardvarkland
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-${{ matrix.arch }}
+          path: game.tar.gz
+  mac-installer:
+    needs: mac
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { pattern: 'mac-*', path: binaries }
+      - run: |
+          for arch in x64 arm64; do (cd binaries/mac-$arch && tar xzf game.tar.gz); done
+          sh tools/desktop/macos-package.sh binaries/mac-x64/aardvarkland binaries/mac-arm64/aardvarkland dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: mac-installer, path: dist/ }
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, cpu: x86_64, host: windows-2022 }
+          - { arch: win7-x86, cpu: i686, host: windows-2022 }
+          - { arch: win7-x64, cpu: x86_64, host: windows-2022 }
+          - { arch: x86, cpu: i686, host: windows-2022 }
+          - { arch: arm64, cpu: aarch64, host: windows-11-arm }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - name: Install the pinned compiler and prepare the package
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'toolchain.zip'
+          $name='llvm-mingw-20260519-ucrt-x86_64'
+          curl.exe -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20260519/$name.zip" -o $archive
+          if ((Get-FileHash $archive).Hash -ne '72dbd6e64614e3b3401998992d1bd9c8ace29e74611d71c80309ea71c3fb26f9') { throw 'Toolchain digest mismatch' }
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          $env:Path = (Join-Path $env:RUNNER_TEMP "$name/bin") + ';' + $env:Path
+          if ('${{ matrix.arch }}' -like 'win7-*') {
+            $env:RUSTUP_TOOLCHAIN = 'nightly-2026-11-26'
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rust-src
+          } else {
+            $env:RUSTUP_TOOLCHAIN = '1.100.1'
+            rustup toolchain install 1.100.1 --profile minimal --target ${{ matrix.cpu }}-pc-windows-gnullvm
+          }
+          if ($LASTEXITCODE) { throw 'Rust installation failed' }
+          $font = Join-Path $env:RUNNER_TEMP 'font.ttf'
+          curl.exe -fsSL https://raw.githubusercontent.com/MaxmilianBaron/Aardvark-Mono/9403c7cb06008c73e7444c9208398f117756f42c/fonts/AardvarkMono-Regular.ttf -o $font
+          if ((Get-FileHash $font).Hash -ne '7ccbe499a4b1568ce5c583e19696ca256f545b332b7d96da0454f0f2b1c64586') { throw 'Font digest mismatch' }
+          ./tools/desktop/windows-package.ps1 -Architecture '${{ matrix.arch }}' -OutputDirectory dist -SetupFont $font
+      - name: Install and exercise the packaged game
+        shell: pwsh
+        run: ./tools/desktop/check-win-install.ps1 -Directory dist -Arch '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: 'windows-${{ matrix.arch }}', path: dist/ }
+  installers:
+    needs: [linux, mac-installer, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { pattern: 'windows-*', path: dist, merge-multiple: true }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { pattern: 'linux-*', path: dist, merge-multiple: true }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-i686
+          sh tools/desktop/make-installers.sh dist
+          node tools/desktop/check-download.cjs
+          test "$(sh dist/Aardvarkland-Anthill-Linux.sh --detect)" = 'Anthill-Linux-x64.deb'
+          bash tools/desktop/check-linux-installer.sh "$PWD/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-installers
+          path: |
+            dist/Aardvarkland-Anthill-Setup.exe
+            dist/Aardvarkland-Anthill-Linux.sh
+  bootstrap-install:
+    needs: installers
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, host: windows-2022 }
+          - { arch: arm64, host: windows-11-arm }
+    runs-on: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: desktop-installers, path: install }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: 'windows-${{ matrix.arch }}', path: install }
+      - shell: pwsh
+        run: ./tools/desktop/check-bootstrap.ps1 -Directory install -Arch '${{ matrix.arch }}'

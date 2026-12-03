@@ -27,7 +27,7 @@ public static extern uint GetLongPathName(string shortPath, System.Text.StringBu
 '@
 function Get-LongPath([string]$path) {
     $path = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($path))
-    $buffer = [Text.StringBuilder]::new(32768)
+    $buffer = New-Object Text.StringBuilder 32768
     $length = [Anthill.ShortcutPaths]::GetLongPathName($path, $buffer, [uint32]$buffer.Capacity)
     if ($length -gt 0 -and $length -lt $buffer.Capacity) { $buffer.ToString() } else { $path }
 }
@@ -149,12 +149,13 @@ try {
         }
     )
     $payload = @('Aardvarkland.exe','Aardvarkland-Launcher.exe','DEMO-VERSION.txt','LICENSE.txt','START-HERE.txt')
-    $zip = 'Aardvarkland-Demo-Windows.zip'
-    $legacy = @('DESKTOP-VERSION.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md',$zip)
+    $archives = @('Aardvarkland-Demo-Windows.zip','Aardvarkland-Demo-Windows-x86.zip',
+        'Aardvarkland-Demo-Windows-arm64.zip','Aardvarkland-Demo-Windows-win7-x64.zip','Aardvarkland-Demo-Windows-win7-x86.zip')
+    $legacy = @('DESKTOP-VERSION.txt','UPDATE-FROM.txt','CHANGELOG-SEEN.txt','FONT-LICENSE.txt','ASSET-LICENSE.md') + $archives
     $releases = Join-Path $homePath '.anthill-releases'
     $item = Get-Item -LiteralPath $releases -Force -ErrorAction SilentlyContinue
     if ($item -and $item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        foreach ($version in Get-ChildItem -LiteralPath $releases -Directory -Force) {
+        foreach ($version in Get-ChildItem -LiteralPath $releases -Force | Where-Object { $_.PSIsContainer }) {
             if (!($version.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
                 $version.Name -match '^v(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})$') {
                 Remove-ManagedFiles $version.FullName $payload

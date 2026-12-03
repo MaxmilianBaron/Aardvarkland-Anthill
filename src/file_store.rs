@@ -1,5 +1,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,6 +21,18 @@ pub fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(unix)]
+pub fn move_file(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
+    if replace {
+        fs::rename(source, target)?;
+    } else {
+        fs::hard_link(source, target)?;
+        fs::remove_file(source)?;
+    }
+    File::open(target.parent().ok_or_else(|| io::Error::other("Missing parent"))?)?.sync_all()
+}
+
+#[cfg(windows)]
 pub fn move_file(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
     #[link(name = "kernel32")]
     extern "system" {

@@ -1,5 +1,5 @@
 Aardvarkland: Anthill Demo
-Windows x64
+Windows portable edition
 
 Extract the ZIP to a writable folder and run Aardvarkland-Launcher.exe.
 The launcher verifies the signature of each update and keeps the previous

@@ -5,7 +5,7 @@ use crate::release_paths::{install_root, MARKER, NOTES_FROM};
 const SEEN: &str = "CHANGELOG-SEEN.txt";
 const HISTORY: &str = include_str!("../CHANGELOG.md");
 
-pub fn show_pending(win:&mut win32::Window,frame:&mut [u32])->bool {
+pub fn show_pending(win:&mut desktop::Window,frame:&mut [u32])->bool {
     let Ok(exe)=std::env::current_exe() else { return true };
     let Some(release) = exe.parent() else { return true };
     let install = install_root(release);

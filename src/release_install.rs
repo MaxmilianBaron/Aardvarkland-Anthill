@@ -6,9 +6,25 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub use crate::release_paths::{parse_version, GAME, LAUNCHER, MARKER, NOTES_FROM, RELEASES};
-pub const PACKAGE: &str = "Aardvarkland-Demo-Windows.zip";
-pub const MANIFEST: &str = "Aardvarkland-Demo-Update-v2.txt";
-pub const SIGNATURE: &str = "Aardvarkland-Demo-Update-v2.sig";
+// Keep the original x64 channel so previously installed launchers can upgrade.
+macro_rules! channels {
+    ($suffix:literal, $zip:literal) => {
+        pub const PROTOCOL: &str = concat!("anthill-update-2", $suffix);
+        pub const PACKAGE: &str = concat!("Aardvarkland-Demo-Windows", $zip, ".zip");
+        pub const MANIFEST: &str = concat!("Aardvarkland-Demo-Update-v2", $suffix, ".txt");
+        pub const SIGNATURE: &str = concat!("Aardvarkland-Demo-Update-v2", $suffix, ".sig");
+    };
+}
+#[cfg(all(target_arch = "x86_64", not(feature = "win7")))]
+channels!("", "");
+#[cfg(all(target_arch = "x86_64", feature = "win7"))]
+channels!("-win7-x64", "-win7-x64");
+#[cfg(all(target_arch = "x86", feature = "win7"))]
+channels!("-win7-x86", "-win7-x86");
+#[cfg(all(target_arch = "x86", not(feature = "win7")))]
+channels!("-x86", "-x86");
+#[cfg(target_arch = "aarch64")]
+channels!("-arm64", "-arm64");
 pub const FILES: [&str; 5] = [GAME, LAUNCHER, MARKER, "LICENSE.txt", "START-HERE.txt"];
 const ACTIVE: &str = "ACTIVE-VERSION.txt";
 const BACKUP: &str = "ACTIVE-VERSION.bak";

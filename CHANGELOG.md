@@ -1,3 +1,10 @@
+## v0.1.18
+
+- Play the same four-map campaign natively on Windows, Linux and macOS.
+- Windows setup detects the Windows version and processor and verifies the matching download. Signed launcher updates stay on that architecture.
+- Linux setup selects a DEB, RPM or per-user installation. The Mac download includes Intel and Apple Silicon in one app.
+- The download page recommends the installer for your device. Existing Windows checkpoints and settings carry over.
+
 ## v0.1.17
 
 - Seven health tiers with consistent portrait proportions.

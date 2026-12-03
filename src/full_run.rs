@@ -1101,7 +1101,7 @@ pub fn check_fps()->Result<(),String> {
     let frames=weapon_demo(FPS);
     let first_map=Chapter::BURROW.layout();
     let first_run=playthrough(&first_map)?;
-    let mut window=win32::Window::create(false)?;
+    let mut window=desktop::Window::create(false)?;
     let mut pixels=vec![0;WIDTH*HEIGHT];
     render(&map,&frames[0],&mut pixels,false,true);
     for (name,level_map,gameplay,range,tab) in [
@@ -1119,7 +1119,7 @@ pub fn check_fps()->Result<(),String> {
             }
         }
         let start=Instant::now();
-        let mut pacer=win32::FramePacer::new();
+        let mut pacer=desktop::FramePacer::new();
         let mut frame_times=Vec::new();
         let mut world_time=0.0;
         let mut foreground_time=0.0;

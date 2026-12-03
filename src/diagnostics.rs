@@ -763,14 +763,14 @@ pub(super) fn run()->Result<(),String> {
         }
         Some("--check-audio") => {
             audio::check_device().map_err(|error| error.to_string())?;
-            println!("The default Windows audio device returned a submitted buffer.");
+            println!("The default audio device accepted a test buffer.");
         }
         Some("--check-window") => {
             let g=Game::new();
             let mut frame=vec![0;WIDTH*HEIGHT];
             render(&map,&g,&mut frame,false,true);
-            win32::check_window(&frame)?;
-            println!("A hidden Windows window presented the 1056 × 594 frame without grabbing input.");
+            desktop::check_window(&frame)?;
+            println!("A hidden game window presented the 1056 × 594 frame without grabbing input.");
         }
         Some("--check-cover") => check_cover()?,
         Some("--check-assets") => check_layout(&map)?,

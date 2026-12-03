@@ -1,14 +1,24 @@
 # Aardvarkland: Anthill Demo
 
-<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/windows-installer.png" alt="Windows x64 installer" width="320"></a>
+[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill-Demo/)
+
+<a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/install-linux.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/install-mac.svg" alt="macOS installer" height="38"></a>
 
 **You're an aardvark with a cigar, a long tongue, and an anthill full of trouble.**
 
 A single-player retro FPS set in the tunnels beneath Aardvarkland. Play four campaign maps, hunt for secrets, and carry your gear between levels.
 
-Run setup and choose an installation folder. Setup removes its downloaded executable after a successful installation. It adds shortcuts to the Desktop and Start menu and opens the launcher. The launcher checks for updates from the desktop shortcut and shows the changes since your previous version. The post-install changelog opens before you continue. To uninstall, find Aardvarkland: Anthill under Installed apps or Control Panel, or use Uninstall in setup. A [portable ZIP](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Demo-Windows.zip) is also available.
+| Platform | Installation |
+| --- | --- |
+| **Windows 7 SP1, 8, 8.1, 10 and 11** | Run Windows setup. It detects your system and downloads the matching x86, x64 or ARM64 build. Choose the installation folder and launch from the desktop shortcut. ARM64 requires Windows 10 or newer. |
+| **Linux** | From your download folder run `sh Aardvarkland-Anthill-Linux.sh`. It checks your CPU and selects a DEB, RPM or per-user archive. DEB and RPM installations use your package manager to resolve dependencies. |
+| **macOS** | Open the DMG and drag **Aardvarkland Anthill** to **Applications**. The same app runs natively on Intel Macs (macOS 10.13+) and Apple Silicon (macOS 11+). |
 
-The launcher verifies signed updates and keeps the previous playable build available. Review the changes and choose **Update** or **Continue Without Update**. If you have v0.1.11 or earlier, run the current installer once or extract a fresh portable ZIP to switch to signed updates. Campaign progress is kept.
+On Windows the launcher verifies signed updates and offers **Update** or **Continue Without Update**. Uninstall from Installed apps, Control Panel or setup. If a legacy PC cannot reach GitHub over TLS, transfer the matching offline setup from the [release downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest).
+
+On a typical 64-bit Intel or AMD Linux PC you can also open the [Ubuntu/Debian package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Anthill-Linux-x64.deb) or the [Fedora/openSUSE package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Anthill-Linux-x64.rpm) directly.
+
+Linux packages support x86 (SSE2), x64, ARMv7 hard-float and ARM64 desktops with glibc 2.31+, X11 or XWayland, and ALSA. Run the latest installer again to update, or use `--uninstall` to remove the game. On Mac, replace the app to update or move it to Trash to uninstall. Campaign saves live outside the installed game on all three systems. The Mac build is ad-hoc signed. Gatekeeper may ask for approval on first launch. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 <a name="gameplay"></a>
 
@@ -30,7 +40,7 @@ This demo contains stylized insect violence and gore.
 
 ## Build from source
 
-See [Windows build instructions](BUILDING.md) to compile the Rust game and launcher from this repository.
+See [desktop build instructions](BUILDING.md) to compile the Rust game and launcher from this repository.
 
 ## License
 

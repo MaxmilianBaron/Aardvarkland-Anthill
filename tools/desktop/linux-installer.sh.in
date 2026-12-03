@@ -1,0 +1,101 @@
+#!/bin/sh
+# Aardvarkland: Anthill — Linux installer
+set -eu
+umask 022
+tag='@TAG@'
+release="https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/download/$tag"
+die() { printf '%s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+as_root() {
+    if [ "$(id -u)" = 0 ]; then "$@"
+    elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && have pkexec; then pkexec "$@"
+    elif have sudo; then sudo "$@"
+    else die 'Use your system package manager or run this installer with --portable.'; fi
+}
+[ "$(uname -s)" = Linux ] || die 'Use the macOS DMG or Windows setup on that system.'
+cpu=$(uname -m)
+# A 32-bit userspace can run under a 64-bit kernel.
+if have dpkg && have apt-get; then cpu=$(dpkg --print-architecture); kind=deb
+elif have rpm && { have dnf || have zypper || have yum; }; then cpu=$(rpm --eval '%{_arch}'); kind=rpm
+else
+    kind=tar.gz
+    if [ "$(getconf LONG_BIT)" = 32 ]; then
+        case "$cpu" in x86_64) cpu=i686;; aarch64) cpu=armv7l;; esac
+    fi
+fi
+case "$cpu" in
+    x86_64|amd64) arch=x64;; aarch64|arm64) arch=arm64;;
+    i?86) arch=x86;; armhf|armv7l|armv7hl) arch=armhf;;
+    *) die "Unsupported Linux processor: $cpu.";;
+esac
+prefix="${HOME:?}/.local"
+lib="$prefix/lib/aardvarkland-anthill"
+entry="${XDG_DATA_HOME:-$prefix/share}/applications/aardvarkland-anthill.desktop"
+bin="$prefix/bin/aardvarkland-anthill"
+case "${1:-}" in
+    --portable) kind=tar.gz;;
+    --detect) printf '%s\n' "Anthill-Linux-$arch.$kind"; exit 0;;
+    --uninstall)
+        if [ -f "$lib/.anthill-install" ]; then
+            if [ "$(readlink "$bin" || :)" = "$lib/aardvarkland" ]; then rm -f "$bin"; fi
+            if [ -f "$entry" ] && grep -Fqx 'X-Anthill-UserInstall=true' "$entry"; then rm -f "$entry"; fi
+            rm -f "$lib/aardvarkland" "$lib/icon.png" "$lib/LICENSE.txt" "$lib/.anthill-install"
+            rmdir "$lib" 2>/dev/null || :
+        elif [ "$kind" = deb ]; then as_root apt-get remove aardvarkland-anthill
+        elif [ "$kind" = rpm ]; then as_root rpm -e aardvarkland-anthill
+        else die 'Could not find a user installation.'; fi
+        exit 0;;
+    '') :;;
+    *) die 'Options: --detect, --portable, --uninstall';;
+esac
+name="Anthill-Linux-$arch.$kind"
+case "$name" in
+@HASHES@
+    *) die 'This package is unavailable for this release.';;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+printf 'Downloading %s for %s…\n' "$tag" "$arch"
+if have curl; then curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 --output "$tmp/$name" "$release/$name"
+elif have wget; then wget --https-only -O "$tmp/$name" "$release/$name"
+else die 'Install curl or wget to download your package.'; fi
+(cd "$tmp" && printf '%s  %s\n' "$digest" "$name" | sha256sum -c -)
+case "$kind" in
+    deb) chmod 755 "$tmp"; as_root apt-get install "$tmp/$name";;
+    rpm)
+        chmod 755 "$tmp"
+        if have dnf; then as_root dnf install "$tmp/$name"
+        elif have zypper; then as_root zypper install --allow-unsigned-rpm "$tmp/$name"
+        else as_root yum localinstall "$tmp/$name"; fi;;
+    tar.gz)
+        [ "$(id -u)" != 0 ] || die 'A portable installation belongs to a regular user. Run without sudo.'
+        [ ! -e "$lib" ] || [ -f "$lib/.anthill-install" ] || die "Unrecognized existing folder: $lib"
+        [ ! -e "$bin" ] || [ "$(readlink "$bin" || :)" = "$lib/aardvarkland" ] || die "Existing command: $bin"
+        [ ! -e "$entry" ] || grep -Fqx 'X-Anthill-UserInstall=true' "$entry" || die "Existing shortcut: $entry"
+        mkdir -p "$lib" "$prefix/bin" "$(dirname "$entry")"
+        # Stage each file beside its destination so the executable replacement is atomic.
+        stage=$(mktemp -d "$lib/.stage-XXXXXXXX")
+        trap 'rm -rf "$tmp" "$stage"' EXIT
+        tar xOzf "$tmp/$name" usr/lib/aardvarkland-anthill/aardvarkland > "$stage/game"
+        tar xOzf "$tmp/$name" usr/share/icons/hicolor/256x256/apps/aardvarkland-anthill.png > "$stage/icon.png"
+        tar xOzf "$tmp/$name" usr/share/doc/aardvarkland-anthill/copyright > "$stage/LICENSE.txt"
+        chmod 755 "$stage/game"
+        if ldd "$stage/game" 2>&1 | grep -q 'not found'; then
+            if have pacman; then as_root pacman -S --needed libx11 alsa-lib; fi
+        fi
+        "$stage/game" --check-run >/dev/null || die 'The game needs glibc 2.31+, X11/XWayland and ALSA.'
+        mv -f "$stage/game" "$lib/aardvarkland"
+        mv -f "$stage/icon.png" "$lib/icon.png"
+        mv -f "$stage/LICENSE.txt" "$lib/LICENSE.txt"
+        printf '%s\n' "$tag" > "$lib/.anthill-install"
+        ln -sfn "$lib/aardvarkland" "$bin"
+        case "$lib" in *'
+'*) die 'A desktop shortcut cannot use a path containing a newline.';; esac
+        # Escape Exec field codes, quoting characters and desktop-string backslashes.
+        exe=$(printf '%s' "$lib/aardvarkland" | sed 's/[\\"$`]/\\&/g;s/\\/\\\\/g;s/%/%%/g')
+        icon=$(printf '%s' "$lib/icon.png" | sed 's/\\/\\\\/g')
+        printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Aardvarkland: Anthill' "Exec=\"$exe\"" "Icon=$icon" 'Terminal=false' 'Categories=Game;ActionGame;' 'X-Anthill-UserInstall=true' > "$entry"
+        ;;
+esac
+printf '%s\n' 'Installed. Open Aardvarkland: Anthill from your applications menu.'

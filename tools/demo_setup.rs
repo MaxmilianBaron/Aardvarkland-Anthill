@@ -60,8 +60,11 @@ fn copy_payload(install: &Path) -> io::Result<String> {
 
 fn run() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let testing = match args.next() {
+    let first = args.next();
+    let from_download = first.as_deref() == Some(std::ffi::OsStr::new("--from-download"));
+    let testing = match first {
         None => None,
+        Some(_) if from_download && args.next().is_none() => None,
         Some(arg) if arg == "--test-directory" => {
             let path = PathBuf::from(args.next().ok_or_else(|| io::Error::other("Missing test folder"))?);
             if !path.is_absolute() || args.next().is_some() {
@@ -100,6 +103,10 @@ fn run() -> io::Result<()> {
     println!("Installed to {}", install.display());
     if testing.is_none() {
         Command::new(install.join(LAUNCHER)).current_dir(&install).spawn()?;
+        if from_download {
+            // Signal a completed install to the downloading setup. A cancelled dialog returns zero.
+            std::process::exit(17);
+        }
         let _ = setup_ui::delete_after_exit(&std::env::current_exe()?);
     }
     Ok(())
@@ -107,7 +114,7 @@ fn run() -> io::Result<()> {
 
 fn main() -> ExitCode {
     if let Err(failure) = run() {
-        if std::env::args_os().len() == 1 {
+        if std::env::args_os().len() == 1 || std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--from-download")) {
             desktop_error::show_error(&failure);
         } else {
             eprintln!("Setup could not complete: {failure}");

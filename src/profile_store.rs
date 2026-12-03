@@ -1,15 +1,39 @@
 use crate::file_store;
 use std::fs::{self, File, OpenOptions};
 use std::io;
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
 const LIMIT: u64 = 8 * 1024;
 type Parse<T> = fn(&str) -> Option<T>;
 
+pub fn default_directory() -> Option<std::path::PathBuf> {
+    use std::{env, path::PathBuf};
+    #[cfg(windows)]
+    return env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Aardvarkland"));
+    #[cfg(target_os = "macos")]
+    return env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/Aardvarkland"));
+    #[cfg(target_os = "linux")]
+    return env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
+        .map(|p| p.join("aardvarkland-anthill"));
+}
+
 pub fn lock(file: &Path) -> io::Result<File> {
     let dir = file.parent().ok_or_else(|| io::Error::other("Missing profile folder"))?;
     fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        let handle = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(dir.join("profile.lock"))?;
+        handle.try_lock().map_err(|failure| match failure {
+            std::fs::TryLockError::WouldBlock => io::Error::new(io::ErrorKind::WouldBlock, "Aardvarkland: Anthill is already using this profile."),
+            std::fs::TryLockError::Error(error) => error,
+        })?;
+        return Ok(handle);
+    }
+    #[cfg(windows)]
     OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0)
         .open(dir.join("profile.lock"))
         .map_err(|error| {

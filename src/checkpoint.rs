@@ -31,7 +31,7 @@ impl Checkpoint {
     }
     pub fn path()->io::Result<PathBuf> {
         let folder=std::env::var_os("AARDVARKLAND_SAVE_DIR").map(PathBuf::from)
-            .or_else(||std::env::var_os("LOCALAPPDATA").map(|dir|PathBuf::from(dir).join("Aardvarkland")))
+            .or_else(crate::profile_store::default_directory)
             .ok_or_else(||io::Error::other("Local application data path unavailable"))?;
         Ok(folder.join("campaign-v1.txt"))
     }

@@ -6,7 +6,12 @@ mod update_notes;
 mod changelog;
 mod file_store;
 mod profile_store;
+#[cfg(windows)]
 mod desktop_error;
+#[cfg(unix)]
+mod desktop_error {
+    pub fn show_error(error: &std::io::Error) { eprintln!("Aardvarkland: Anthill: {error}"); }
+}
 #[allow(dead_code)]
 mod release_paths;
 mod checkpoint;
@@ -22,7 +27,12 @@ use burrow::{
     LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, RAIL_CELLS, SECRET_TOTAL, START,
     START_AMMO, VAULT_CELLS, VAULT_MEDKIT, VEST,
 };
-mod win32;
+#[cfg(windows)]
+#[path = "win32.rs"]
+mod desktop;
+#[cfg(unix)]
+#[path = "unix_desktop.rs"]
+mod desktop;
 mod audio;
 mod full_run;
 mod automap;
@@ -35,7 +45,7 @@ mod music;
 use audio::{AntSound,Sound};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Instant;
-use win32::{HEIGHT, WIDTH};
+use desktop::{HEIGHT, WIDTH};
 
 mod world;
 use combat::{Acid,Blood,Tool,ACID_DAMAGE,MOUTH_FORWARD,MOUTH_HEIGHT,MOUTH_OFFSET,PLAYER_HP,
@@ -68,8 +78,8 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             return Err(failure.to_string());
         }
     };
-    win32::detach_console();
-    let mut win=win32::Window::new()?;
+    desktop::detach_console();
+    let mut win=desktop::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
     if !update_notes::show_pending(&mut win,&mut frame) { return Ok(()); }
     let mut direct=start.map(Start::Practice);
@@ -102,7 +112,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         let mut clock=SimClock::default();
         let mut pending=InputFrame::default();
         let mut last=Instant::now();
-        let mut pacer=win32::FramePacer::new();
+        let mut pacer=desktop::FramePacer::new();
         while win.poll() {
             let now=Instant::now();
             let elapsed=now-last;
@@ -224,8 +234,8 @@ fn main() -> Result<(), String> {
             .ok_or("Missing update version")?;
         let notes=std::env::var("ANTHILL_OFFER_NOTES").ok()
             .filter(|s|s.len()<=changelog::MAX_NOTES_BYTES as usize).unwrap_or_default();
-        win32::detach_console();
-        let mut win=win32::Window::new()?;
+        desktop::detach_console();
+        let mut win=desktop::Window::new()?;
         let mut frame=vec![0;WIDTH*HEIGHT];
         let accepted=menu::update_screen(&mut win,&mut frame,&title,&notes,true);
         std::process::exit(if accepted {changelog::ACCEPT} else {changelog::SKIP});
