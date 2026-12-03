@@ -1,3 +1,10 @@
+## v0.1.16
+
+- Resonator grip aligned above and below the paw.
+- Riveter has a clearer barrel and level ready pose.
+- The pump and left paw now move together.
+- Stronger recoil with a steady stock and right grip.
+
 ## v0.1.15
 
 - New Resonator and Riveter sprites.

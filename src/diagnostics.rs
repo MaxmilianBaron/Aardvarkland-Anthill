@@ -560,7 +560,7 @@ fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     let raised=&bounds[1..4];
     if raised.iter().any(|&(y,x)| (y-raised[0].0).abs()>4
         || (x-WIDTH as i32/2).abs()>6) || signature[1]==signature[2]
-        || signature[2]==signature[3] || bounds[4].0-raised[0].0<25 {
+        || signature[2]==signature[3] || !(2..=4).contains(&(bounds[4].0-raised[0].0)) {
         return Err(format!("Riveter pump must keep the centered housing steady: {bounds:?}"));
     }
     println!("Verified centered lift, distinct pump positions and continuous cuff coverage");

@@ -26,6 +26,42 @@ pub fn riveter(remaining:f32)->(usize,u8) {
     (frame,flash)
 }
 
+const RIVETER_PUMP_READY:usize=17;
+const RIVETER_PUMP_END:usize=37;
+
+pub fn riveter_view(remaining:f32)->(usize,u8,f32) {
+    const READY_DROP:f32=3.0;
+    if remaining<=0.0 {
+        return (0,0,READY_DROP);
+    }
+    let progress=phase(remaining,RIVETER_RELOAD_TIME);
+    let (_,flash)=riveter(remaining);
+    // Both the ready pose and pump stroke share the same fixed assembly.
+    // Raise and lower it as one piece while the supporting paw cycles.
+    const PUMP_DROP:f32=0.0;
+    const RECOIL_END:f32=7.0/41.0;
+    const PUMP_START:f32=0.305;
+    const PUMP_END:f32=0.69;
+    let ease=|start:f32,end:f32| {
+        let t=((progress-start)/(end-start)).clamp(0.0,1.0);
+        t*t*(3.0-2.0*t)
+    };
+    if progress<RECOIL_END {
+        let recoil=5.0*(ease(0.0,0.035)-ease(0.035,RECOIL_END));
+        return (RIVETER_PUMP_READY,flash,READY_DROP+recoil);
+    }
+    if progress<PUMP_START {
+        let drop=READY_DROP-(READY_DROP-PUMP_DROP)*ease(RECOIL_END,PUMP_START);
+        return (RIVETER_PUMP_READY,0,drop);
+    }
+    if progress<PUMP_END {
+        let pose=(progress*(RIVETER_FRAME_COUNT-1) as f32).round() as usize;
+        return (pose.clamp(RIVETER_PUMP_READY,RIVETER_PUMP_END),0,PUMP_DROP);
+    }
+    let drop=ease(PUMP_END,0.84)+2.0*ease(0.84,1.0);
+    (0,0,drop)
+}
+
 pub fn tongue(remaining:f32)->f32 {
     if remaining<=0.0 { return 0.0; }
     [0.24,0.64,1.0][index(phase(remaining,TONGUE_TIME),TONGUE_STEPS)]
@@ -36,7 +72,8 @@ pub fn check()->Result<(),String> {
         .fold(0u32,|mask,i|mask|(1<<index((i as f32+0.5)/100.0,steps)));
     if pistol(0.0)!=(0.0,false) || pistol(PULSE_TIME*0.84).0<19.0
         || visited(TONGUE_STEPS)!=0b111 || pistol(0.0).1 || riveter(0.0).1!=0
-        || riveter(RIVETER_RELOAD_TIME).1!=1 || riveter(RIVETER_RELOAD_TIME*0.88).1!=2 {
+        || riveter(RIVETER_RELOAD_TIME).1!=1 || riveter(RIVETER_RELOAD_TIME*0.88).1!=2
+        || riveter_view(0.0)!=(0,0,3.0) {
         return Err("The weapon frame or flash count changed".into());
     }
     for frame in 0..RIVETER_FRAME_COUNT {
@@ -45,6 +82,13 @@ pub fn check()->Result<(),String> {
             return Err(format!("Riveter animation skipped frame {frame}"));
         }
     }
-    println!("Verified all 56 Riveter samples and the weapon flash timing");
+    for step in 0..=100 {
+        let remaining=RIVETER_RELOAD_TIME*(1.0-step as f32/100.0);
+        let (pose,flash,_)=riveter_view(remaining);
+        if flash!=0 && pose!=RIVETER_PUMP_READY {
+            return Err("Riveter flash changed the silhouette".into());
+        }
+    }
+    println!("Verified Riveter atlas indexing and rigid firing pose");
     Ok(())
 }

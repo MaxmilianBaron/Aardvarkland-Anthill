@@ -9,7 +9,7 @@ pub(super) const VEST_SPRITE:&[u8;192*192*4]=include_bytes!("../assets/miner-bre
 pub(super) const MEDKIT_SPRITE:&[u8;192*192*4]=include_bytes!("../assets/medkit.bgra");
 pub(super) const RESONATOR_STAND:&[u8;192*192*4]=include_bytes!("../assets/resonator-stand.bgra");
 pub(super) const PICKUPS:&[u8;192*192*4*4]=include_bytes!("../assets/mine-pickups-finish.bgra");
-pub(super) const RESONATOR: &[u8;116*116*4] = include_bytes!("../assets/resonator-engraved.bgra");
+pub(super) const RESONATOR: &[u8;116*116*4] = include_bytes!("../assets/resonator-aligned-grip.bgra");
 pub(super) const MINE_FINISH:&[u8;4*256*256*4]=include_bytes!("../assets/mine-finish-materials.bgra");
 pub(super) const MATERIALS:&[u8;4*256*256*4]=include_bytes!("../assets/nursery-materials.bgra");
 pub(super) fn is_nursery(x:f32,y:f32)->bool {
@@ -313,7 +313,7 @@ pub(super) fn right_paw(frame:&mut [u32],left:i32,top:i32,tilt:f32,shot:f32,cont
     let stride=WIDTH*factor;
     let scale=factor as i32;
     let (sin,cos)=tilt.sin_cos();
-    const CUFF_START:f32=95.0;
+    const CUFF_START:f32=119.0;
     let cuff_scale=(HEIGHT_ON_SCREEN as f32-CUFF_START)
         /(HEIGHT_ON_SCREEN as f32-CUFF_START+continuation);
 
@@ -389,12 +389,12 @@ const RIVETER_HEIGHT:usize=240;
 const RIVETER_FRAME_BYTES:usize=RIVETER_WIDTH*RIVETER_HEIGHT*4;
 const RIVETER_FRAME_COUNT:usize=weapon_animation::RIVETER_FRAME_COUNT;
 const RIVETER_CYCLE:&[u8;RIVETER_FRAME_BYTES*RIVETER_FRAME_COUNT]=
-    include_bytes!("../assets/riveter-shared-cycle.bgra");
+    include_bytes!("../assets/riveter-fixed-assembly.bgra");
 const RIVETER_MUZZLE:&[u8;2*RIVETER_FRAME_COUNT]=
-    include_bytes!("../assets/riveter-shared-muzzle.bin");
+    include_bytes!("../assets/riveter-fixed-assembly-muzzle.bin");
 
 pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
-    let (pose,flash)=weapon_animation::riveter(g.rivet_reload);
+    let (pose,flash,kick)=weapon_animation::riveter_view(g.rivet_reload);
     let sprite=&RIVETER_CYCLE[pose*RIVETER_FRAME_BYTES..(pose+1)*RIVETER_FRAME_BYTES];
     let stride=WIDTH*factor;
     let rows=HUD as usize*factor;
@@ -404,7 +404,7 @@ pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
     let left=(stride/2) as i32-(RIVETER_WIDTH/2*factor) as i32
         +px(g.lean*10.0+phase.sin()*g.gait*7.0+swap*55.0);
     let top=rows as i32-(RIVETER_HEIGHT*factor) as i32
-        +px(swap*170.0+(phase*2.0).cos()*g.gait*4.0);
+        +px(kick+swap*170.0+(phase*2.0).cos()*g.gait*4.0);
     for row in top.max(0)..(top+(RIVETER_HEIGHT*factor) as i32).min(rows as i32) {
         let source_y=(row-top) as usize/factor;
         for column in left.max(0)..(left+(RIVETER_WIDTH*factor) as i32).min(stride as i32) {

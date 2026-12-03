@@ -16,7 +16,7 @@ The launcher verifies signed updates and keeps the previous playable build avail
 
 [![Gameplay preview showing the Riveter in combat](media/combat-preview.gif)](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4)
 
-[Watch the new gameplay video with game audio](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4). This demo contains stylized insect violence and gore.
+[Watch v0.1.16 gameplay with the updated Resonator and Riveter](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4). This demo contains stylized insect violence and gore.
 
 | <img src="media/label-worker.png" alt="Resonator against a worker" width="437"> | <img src="media/label-warden.png" alt="Riveter against a Warden" width="404"> |
 | --- | --- |
