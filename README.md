@@ -14,15 +14,15 @@ The launcher verifies signed updates and keeps the previous playable build avail
 
 <h2><img src="media/gameplay-heading.png" alt="Gameplay" width="224"></h2>
 
-[![Gameplay preview showing the Riveter in combat](media/combat-preview.gif)](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4)
+https://github.com/user-attachments/assets/5f5b07af-8b05-477f-b036-514e4a314829
 
-[Watch v0.1.16 gameplay with the updated Resonator and Riveter](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4). This demo contains stylized insect violence and gore.
+This demo contains stylized insect violence and gore.
 
 | <img src="media/label-worker.png" alt="Resonator against a worker" width="437"> | <img src="media/label-warden.png" alt="Riveter against a Warden" width="404"> |
 | --- | --- |
-| [![Resonator aimed at a worker ant](media/resonator-worker.jpg)](media/resonator-worker.jpg) | [![Riveter cycling beside an armored Warden](media/riveter-warden.jpg)](media/riveter-warden.jpg) |
+| ![Resonator aimed at a worker ant](media/v0.1.16-resonator-worker.jpg) | ![Riveter cycling beside an armored Warden](media/v0.1.16-riveter-warden.jpg) |
 | <img src="media/label-guard.png" alt="Riveter against a guard" width="388"> | <img src="media/label-spitter.png" alt="Acid spitter in profile" width="388"> |
-| [![Riveter cycling as a guard closes in](media/riveter-guard.jpg)](media/riveter-guard.jpg) | [![An acid spitter launching a projectile](media/acid-spitter.jpg)](media/acid-spitter.jpg) |
+| ![Riveter cycling as a guard closes in](media/v0.1.16-riveter-guard.jpg) | ![An acid spitter launching a projectile](media/v0.1.16-acid-spitter.jpg) |
 
 ## Feedback
 
