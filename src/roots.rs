@@ -43,6 +43,22 @@ const PICKUPS:&[Pickup]=&[
     Pickup::new(SURVEY_RIVETS,Rivets(7),0.60,0.58),
     Pickup::new(BONUS_ARMOR,Vest(65),0.62,0.58),
     Pickup::new(BONUS_AID,FirstAid(30),0.53,0.58),
+    Pickup::new(point(16.3,14.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(16.7,14.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(14.3,10.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(14.7,10.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(17.3,8.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(17.7,8.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(17.3,6.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(17.7,6.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(22.3,6.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(22.7,6.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(25.3,8.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(25.7,8.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(28.3,9.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(28.7,9.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(25.3,10.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(25.7,10.5),FirstAid(75),0.38,0.36),
 ];
 const SOLID_ROOTS:[(usize,usize);5]=[(26,20),(22,19),(19,16),(15,19),(10,21)];
 
@@ -55,10 +71,17 @@ fn tiles()->world::Tiles {
         (9,17,11,21),(12,20,19,20),(6,18,7,21),
         (26,23,26,23),(21,21,21,21),(12,14,13,14),(29,16,30,18),
         (10,22,11,22),(8,22,8,23),
+        // Upper root chambers connect both sides of the main cavern.
+        (15,13,16,15),(14,9,19,12),(17,7,25,9),(23,10,27,13),(24,14,25,15),
+        (16,4,24,6),
+        (26,6,29,9),
+        (28,10,29,11),
+        (22,3,23,3),
     ] {
         for row in &mut m[y1..=y2] { row[x1..=x2].fill(b'.'); }
     }
-    for (x,y) in [(25,18),(25,19),(20,17),(17,17),(17,18),(14,18),(11,18)] {
+    for (x,y) in [(25,18),(25,19),(20,17),(17,17),(17,18),(14,18),(11,18),
+        (15,11),(18,10),(20,8),(21,8),(24,11),(26,12)] {
         m[y][x]=b'Z';
     }
     for (x,y) in SOLID_ROOTS { m[y][x]=b'Z'; }
@@ -76,6 +99,17 @@ fn tiles()->world::Tiles {
     m
 }
 
+pub const PATROLS:&[((Point,Point),std::ops::Range<usize>)]=&[
+    ((point(16.3,14.5),point(16.7,14.5)),16..24),
+    ((point(14.3,10.5),point(14.7,10.5)),24..32),
+    ((point(17.3,8.5),point(17.7,8.5)),32..40),
+    ((point(17.3,6.5),point(17.7,6.5)),40..48),
+    ((point(22.3,6.5),point(22.7,6.5)),48..56),
+    ((point(25.3,8.5),point(25.7,8.5)),56..64),
+    ((point(28.3,9.5),point(28.7,9.5)),64..72),
+    ((point(25.3,10.5),point(25.7,10.5)),72..78),
+];
+
 const SPAWNS:&[Spawn]=&[
     Spawn::worker(point(24.5,17.65),Always),
     Spawn::spitter(point(20.8,16.55),Always),
@@ -91,6 +125,70 @@ const SPAWNS:&[Spawn]=&[
     Spawn::guard(point(8.5,22.5),Objective),
     Spawn::worker(point(8.5,23.5),Objective),
     Spawn::spitter(point(30.5,17.5),Always),
+    Spawn::worker(point(18.5,8.5),Always),
+    Spawn::guard(point(24.5,9.5),Always),
+    Spawn::worker(point(15.5,13.5),Nearby),
+    Spawn::worker(point(16.5,13.5),Nearby),
+    Spawn::worker(point(14.5,12.5),Nearby),
+    Spawn::worker(point(16.5,12.5),Nearby),
+    Spawn::worker(point(18.5,12.5),Nearby),
+    Spawn::worker(point(19.5,12.5),Nearby),
+    Spawn::guard(point(14.5,11.5),Nearby),
+    Spawn::worker(point(17.5,11.5),Nearby),
+    Spawn::worker(point(16.5,10.5),Nearby),
+    Spawn::worker(point(17.5,10.5),Nearby),
+    Spawn::worker(point(19.5,10.5),Nearby),
+    Spawn::worker(point(14.5,9.5),Nearby),
+    Spawn::worker(point(15.5,9.5),Nearby),
+    Spawn::worker(point(16.5,9.5),Nearby),
+    Spawn::guard(point(18.5,9.5),Nearby),
+    Spawn::spitter(point(19.5,9.5),Nearby),
+    Spawn::worker(point(17.5,7.5),Nearby),
+    Spawn::worker(point(19.5,7.5),Nearby),
+    Spawn::worker(point(21.5,7.5),Nearby),
+    Spawn::worker(point(23.5,7.5),Nearby),
+    Spawn::worker(point(19.5,8.5),Nearby),
+    Spawn::worker(point(22.5,8.5),Nearby),
+    Spawn::guard(point(18.5,6.5),Nearby),
+    Spawn::worker(point(20.5,6.5),Nearby),
+    Spawn::worker(point(16.5,5.5),Nearby),
+    Spawn::worker(point(18.5,5.5),Nearby),
+    Spawn::worker(point(20.5,5.5),Nearby),
+    Spawn::worker(point(22.5,5.5),Nearby),
+    Spawn::worker(point(16.5,4.5),Nearby),
+    Spawn::worker(point(17.5,4.5),Nearby),
+    Spawn::guard(point(19.5,4.5),Nearby),
+    Spawn::spitter(point(21.5,4.5),Nearby),
+    Spawn::worker(point(23.5,4.5),Nearby),
+    Spawn::worker(point(24.5,4.5),Nearby),
+    Spawn::worker(point(24.5,5.5),Nearby),
+    Spawn::worker(point(23.5,6.5),Nearby),
+    Spawn::worker(point(24.5,6.5),Nearby),
+    Spawn::worker(point(24.5,7.5),Nearby),
+    Spawn::guard(point(25.5,7.5),Nearby),
+    Spawn::worker(point(23.5,8.5),Nearby),
+    Spawn::worker(point(26.5,6.5),Nearby),
+    Spawn::worker(point(28.5,6.5),Nearby),
+    Spawn::worker(point(29.5,6.5),Nearby),
+    Spawn::worker(point(26.5,7.5),Nearby),
+    Spawn::worker(point(27.5,7.5),Nearby),
+    Spawn::worker(point(29.5,7.5),Nearby),
+    Spawn::guard(point(27.5,8.5),Nearby),
+    Spawn::spitter(point(28.5,8.5),Nearby),
+    Spawn::worker(point(29.5,8.5),Nearby),
+    Spawn::worker(point(26.5,9.5),Nearby),
+    Spawn::worker(point(27.5,9.5),Nearby),
+    Spawn::worker(point(29.5,9.5),Nearby),
+    Spawn::worker(point(26.5,10.5),Nearby),
+    Spawn::worker(point(28.5,10.5),Nearby),
+    Spawn::guard(point(29.5,10.5),Nearby),
+    Spawn::worker(point(29.5,11.5),Nearby),
+    Spawn::worker(point(23.5,11.5),Nearby),
+    Spawn::worker(point(25.5,11.5),Nearby),
+    Spawn::worker(point(27.5,11.5),Nearby),
+    Spawn::worker(point(23.5,12.5),Nearby),
+    Spawn::guard(point(27.5,12.5),Nearby),
+    Spawn::spitter(point(25.5,13.5),Nearby),
 ];
 
 static GEOMETRY:Geometry=Geometry::flat()

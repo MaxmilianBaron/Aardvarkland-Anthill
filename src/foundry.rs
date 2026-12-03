@@ -45,6 +45,14 @@ const PICKUPS:&[Pickup]=&[
     Pickup::new(STORE_ARMOR,Vest(60),0.62,0.58),
     Pickup::new(STORE_RIVETS,Rivets(8),0.60,0.58),
     Pickup::new(BYPASS_CACHE,Rivets(6),0.60,0.58),
+    Pickup::new(point(22.3,7.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(22.7,7.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(23.3,3.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(23.7,3.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(28.3,6.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(28.7,6.5),FirstAid(75),0.38,0.36),
+    Pickup::new(point(29.3,9.5),Rivets(15),0.38,0.36),
+    Pickup::new(point(29.7,9.5),FirstAid(75),0.38,0.36),
 ];
 const SOLID_PROPS:[(usize,usize,u8);5]=[(5,9,b'M'),(12,12,b'X'),(19,10,b'X'),(25,18,b'M'),(24,22,b'Z')];
 pub fn layout()->Map { Chapter::FOUNDRY.layout() }
@@ -55,11 +63,16 @@ fn tiles()->world::Tiles {
         (5,4,13,6),(11,7,13,9),(5,7,6,14),(7,10,19,16),
         (20,15,25,19),(23,21,24,23),(21,13,22,13),(24,13,24,13),
         (14,7,19,7),(16,8,19,10),(17,5,18,5),(3,12,3,13),(27,18,27,19),
+        // Casting galleries loop back into the existing foundry before the service gate.
+        (20,6,22,7),(22,4,29,6),(27,7,29,9),(22,9,29,11),(19,9,21,9),
+        (22,2,29,3),
+        (30,4,30,11),
     ] {
         for row in &mut m[y1..=y2] { row[x1..=x2].fill(b'.'); }
     }
     for row in &mut m[11..=13] { row[13..=14].fill(b'#'); }
-    for (x,y) in [(16,8),(18,8),(19,8),(7,10),(7,11),(7,12),(8,11),(11,12),(11,13),(16,14)] {
+    for (x,y) in [(16,8),(18,8),(19,8),(7,10),(7,11),(7,12),(8,11),(11,12),(11,13),(16,14),
+        (24,5),(28,8),(24,10),(26,10)] {
         m[y][x]=b'#';
     }
     m[5][14]=b'J';
@@ -81,6 +94,13 @@ fn tiles()->world::Tiles {
     m
 }
 
+pub const PATROLS:&[((Point,Point),std::ops::Range<usize>)]=&[
+    ((point(22.3,7.5),point(22.7,7.5)),13..21),
+    ((point(23.3,3.5),point(23.7,3.5)),21..29),
+    ((point(28.3,6.5),point(28.7,6.5)),29..37),
+    ((point(29.3,9.5),point(29.7,9.5)),37..45),
+];
+
 const SPAWNS:&[Spawn]=&[
     Spawn::spitter(EAST_SPITTERS[0],Always),
     Spawn::guard(WEST_GUARD,Always),
@@ -93,12 +113,47 @@ const SPAWNS:&[Spawn]=&[
     Spawn::guard(point(18.5,16.5),Always),
     Spawn::spitter(point(21.5,13.5),ExitOpen),
     Spawn::guard(point(27.5,18.5),ExitOpen),
+    Spawn::worker(point(25.5,5.5),Always),
+    Spawn::spitter(point(28.5,10.5),Always),
+    Spawn::worker(point(22.5,4.5),Nearby),
+    Spawn::worker(point(24.5,4.5),Nearby),
+    Spawn::worker(point(26.5,4.5),Nearby),
+    Spawn::worker(point(28.5,4.5),Nearby),
+    Spawn::worker(point(22.5,5.5),Nearby),
+    Spawn::worker(point(26.5,5.5),Nearby),
+    Spawn::guard(point(28.5,5.5),Nearby),
+    Spawn::worker(point(29.5,5.5),Nearby),
+    Spawn::worker(point(23.5,2.5),Nearby),
+    Spawn::worker(point(25.5,2.5),Nearby),
+    Spawn::worker(point(27.5,2.5),Nearby),
+    Spawn::worker(point(29.5,2.5),Nearby),
+    Spawn::worker(point(24.5,3.5),Nearby),
+    Spawn::worker(point(26.5,3.5),Nearby),
+    Spawn::guard(point(28.5,3.5),Nearby),
+    Spawn::spitter(point(29.5,3.5),Nearby),
+    Spawn::worker(point(26.5,6.5),Nearby),
+    Spawn::worker(point(27.5,7.5),Nearby),
+    Spawn::worker(point(28.5,7.5),Nearby),
+    Spawn::worker(point(29.5,7.5),Nearby),
+    Spawn::worker(point(30.5,5.5),Nearby),
+    Spawn::worker(point(30.5,6.5),Nearby),
+    Spawn::guard(point(30.5,8.5),Nearby),
+    Spawn::worker(point(29.5,8.5),Nearby),
+    Spawn::worker(point(24.5,9.5),Nearby),
+    Spawn::worker(point(26.5,9.5),Nearby),
+    Spawn::worker(point(28.5,9.5),Nearby),
+    Spawn::worker(point(30.5,10.5),Nearby),
+    Spawn::worker(point(24.5,11.5),Nearby),
+    Spawn::worker(point(26.5,11.5),Nearby),
+    Spawn::guard(point(28.5,11.5),Nearby),
+    Spawn::spitter(point(30.5,11.5),Nearby),
 ];
 
 // The high entrance, firing step and raised service floor overlook the foundry.
 static GEOMETRY:Geometry=Geometry::flat()
     .floor_region((6,4,6,6),0.22).floor_region((7,4,7,6),0.44).floor_region((8,4,13,6),0.66)
     .floor_region((11,7,19,7),0.44)
+    .floor_region((20,6,20,7),0.22)
     .floor_region((11,8,13,8),0.22).floor_region((16,8,19,8),0.22)
     .floor_region((16,4,19,6),0.66)
     .floor_region((9,12,11,14),0.22).floor_region((9,13,10,14),0.44)

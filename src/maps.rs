@@ -93,7 +93,7 @@ impl Exit {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Activation { Always, Objective, ExitOpen, ArmoryOpen, CacheOpen }
+pub(super) enum Activation { Always, Nearby, Objective, ExitOpen, ArmoryOpen, CacheOpen }
 
 pub(super) struct ActivationState {
     objective: bool,
@@ -108,6 +108,7 @@ impl ActivationState {
     pub fn met(&self, requirement: Activation) -> bool {
         match requirement {
             Activation::Always => true,
+            Activation::Nearby => false,
             Activation::Objective => self.objective,
             Activation::ExitOpen => self.exit,
             Activation::ArmoryOpen => self.armory,
@@ -129,12 +130,17 @@ impl Spawn {
     pub const fn spitter(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Spitter,when} }
     pub const fn warden(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Warden,when} }
     pub fn create(&self) -> Ant {
-        match self.kind {
+        let mut ant=match self.kind {
             AntKind::Worker => Ant::new(self.pos,false),
             AntKind::Guard => Ant::new(self.pos,true),
             AntKind::Spitter => Ant::spitter(self.pos),
             AntKind::Warden => Ant::warden(self.pos),
+        };
+        if matches!(self.when,Activation::Nearby) {
+            ant.patrol=true;
+            if !ant.warden && !ant.spitter { ant.hp=if ant.guard {42} else {28}; }
         }
+        ant
     }
 }
 

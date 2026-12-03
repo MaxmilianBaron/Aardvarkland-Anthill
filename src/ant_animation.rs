@@ -12,7 +12,7 @@ fn pose(ant:&Ant,time:f32)->Pose {
     if ant.charge>0.0 || (ant.spitter && ant.recovery>1.17) { return Pose::Release; }
     if ant.flinch>0.0 { return Pose::Hurt(usize::from(ant.flinch<0.074)); }
     if ant.recovery>0.66 { return Pose::Recover; }
-    if ant.moving { return Pose::Walk((ant.step/FRAC_PI_2) as usize%4); }
+    if ant.moving { return Pose::Walk((ant.step/(FRAC_PI_2*0.5)) as usize%8); }
     Pose::Idle(((time*2.7+ant.pos.x*0.63+ant.pos.y*0.41) as usize)%2)
 }
 
@@ -29,31 +29,78 @@ pub struct SpritePose {
 impl SpritePose {
     pub fn new(ant:&Ant,facing:usize,time:f32)->Self {
         let pose=pose(ant,time);
-        let attack=match pose { Pose::Windup=>1,Pose::Release=>2,Pose::Recover=>3,_=>0 };
         let species=ant.species();
         let landed=matches!(pose,Pose::Fall(3..=5));
-        let side_attack=attack!=0 && facing!=0 && facing!=3 && species<3 && !matches!(pose,Pose::Recover);
-        let (pixels,tile)=if landed {
+        let release=pose==Pose::Release;
+        let reaction=if facing!=3 {
+            if ant.hp==0 && !ant.shattered && ant.fall<0.255 {
+                if facing==0 && ant.warden {
+                    Some((ant_models::WARDEN_REACTIONS,if ant.fall<0.115 {2} else {3}))
+                } else if facing==0 {
+                    Some((ant_models::HIT_REACTIONS[species],1))
+                } else {
+                    Some((ant_models::HIT_REACTIONS[species],if ant.fall<0.115 {2} else {3}))
+                }
+            } else if ant.hp>0 && ant.hit_visual>0.074 {
+                if facing==0 {
+                    let atlas=if ant.warden {ant_models::WARDEN_REACTIONS} else {ant_models::HIT_REACTIONS[species]};
+                    Some((atlas,usize::from(ant.rivet_flinch)))
+                } else if ant.rivet_flinch {
+                    Some((ant_models::HIT_REACTIONS[species],2))
+                } else {
+                    None
+                }
+            } else {None}
+        } else {None};
+        let side_attack=release && facing!=0 && facing!=3 && species<3;
+        let mid_recovery=if ant.warden {1.10} else if ant.spitter {0.90} else {0.745};
+        let transition=if facing!=3 {
+            match pose {
+                Pose::Windup if ant.windup<=0.38=>Some(0),
+                Pose::Recover if ant.recovery>mid_recovery=>Some(2),
+                _=>None,
+            }
+        } else {None};
+        let (pixels,tile)=if let Some((atlas,tile))=reaction {
+            (atlas.as_slice(),tile)
+        } else if ant.hp>0 && ant.hit_visual>0.074 && facing!=0 {
+            (ant_models::ATLAS.as_slice(),species*5+facing)
+        } else if let Some(tile)=transition {
+            let atlas=if ant.spitter {&ant_models::SPITTER_TRANSITIONS} else {
+                ant_models::MELEE_TRANSITIONS[if ant.warden {2} else {species}]
+            };
+            (atlas.as_slice(),tile+usize::from(facing!=0))
+        } else if landed {
             (ant_models::CORPSES.as_slice(),species)
         } else if side_attack {
             (ant_models::SIDE_ATTACK.as_slice(),species)
         } else {
-            let frame=if attack!=0 && facing==0 && !matches!(pose,Pose::Recover) {4} else {facing};
+            let frame=if release && facing==0 {4} else {facing};
             (ant_models::ATLAS.as_slice(),species*5+frame)
         };
-        let cutoff=110;
-        let height=match pose {
+        let cutoff=ant_models::SOLID_ALPHA;
+        let height=if reaction.is_some() && ant.hp>0 {1.0} else if ant.hp==0 && !ant.shattered {
+            let duration=[0.35,0.39,0.37,0.43][species];
+            1.0-0.60*(ant.fall/duration).clamp(0.0,1.0)
+        } else {match pose {
             Pose::Fall(n)=>[0.84,0.70,0.57,0.49,0.44,0.40][n],
             Pose::Idle(1)=>1.024,
-            Pose::Walk(n)=>[0.985,1.015,0.985,1.015][n],
+            Pose::Walk(n)=>[0.985,1.0,1.015,1.0,0.985,1.0,1.015,1.0][n],
             Pose::Windup=>0.90,
+            Pose::Release if ant.spitter && ant.recovery<=1.23=>1.025,
+            Pose::Release if !ant.spitter && ant.charge<0.10=>1.025,
             Pose::Release=>1.055,
             Pose::Recover=>0.955,
             Pose::Hurt(n)=>[0.93,0.98][n],
             _=>1.0,
+        }};
+        let leg_lift=match pose {
+            Pose::Walk(n)=>[12,9,5,-4,-12,-9,-5,4][n],
+            _=>0,
         };
-        let leg_lift=if let Pose::Walk(n)=pose {[12,5,-12,-5][n]} else {0};
-        let recoil=match pose {
+        let recoil=if ant.hp>0 && ant.hit_visual>0.074 && facing!=0 {
+            if ant.rivet_flinch {12} else {5}
+        } else {match pose {
             Pose::Windup=>if ant.warden {-10} else {-5},
             Pose::Release if facing<=1=>if ant.spitter {1} else {-11},
             Pose::Recover=>6,
@@ -61,7 +108,7 @@ impl SpritePose {
             Pose::Fall(0)=>9,
             Pose::Release if facing>=2=>-7,
             _=>0,
-        };
+        }};
         Self {pixels,tile,height,cutoff,leg_lift,recoil,facing}
     }
 
@@ -95,8 +142,8 @@ mod tests {
         let mut ant=Ant::new(point(0.0,0.0),false);
         assert_eq!([pose(&ant,0.0),pose(&ant,0.4)],[Pose::Idle(0),Pose::Idle(1)]);
         ant.moving=true;
-        for i in 0..4 {
-            ant.step=(i as f32+0.5)*FRAC_PI_2;
+        for i in 0..8 {
+            ant.step=(i as f32+0.5)*FRAC_PI_2*0.5;
             assert_eq!(pose(&ant,0.0),Pose::Walk(i));
         }
         ant.flinch=crate::combat::FLINCH_TIME;

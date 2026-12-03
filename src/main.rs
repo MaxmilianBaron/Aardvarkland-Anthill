@@ -3,6 +3,7 @@ mod combat;
 mod enemy_ai;
 mod settings;
 mod update_notes;
+mod changelog;
 mod file_store;
 mod profile_store;
 mod desktop_error;
@@ -68,9 +69,9 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         }
     };
     win32::detach_console();
-    update_notes::show_pending();
     let mut win=win32::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
+    if !update_notes::show_pending(&mut win,&mut frame) { return Ok(()); }
     let mut direct=start.map(Start::Practice);
     let maps=Chapter::all().map(Chapter::layout).collect::<Vec<_>>();
     audio::select_music(music::Track::Burrow);
@@ -218,5 +219,16 @@ fn save_checkpoint(path:&std::io::Result<std::path::PathBuf>,entry:&Game)->bool 
     false
 }
 fn main() -> Result<(), String> {
+    if std::env::args_os().nth(1).is_some_and(|arg|arg=="--offer-update") {
+        let title=std::env::var("ANTHILL_OFFER_VERSION").ok().filter(|s|s.len()<=64)
+            .ok_or("Missing update version")?;
+        let notes=std::env::var("ANTHILL_OFFER_NOTES").ok()
+            .filter(|s|s.len()<=changelog::MAX_NOTES_BYTES as usize).unwrap_or_default();
+        win32::detach_console();
+        let mut win=win32::Window::new()?;
+        let mut frame=vec![0;WIDTH*HEIGHT];
+        let accepted=menu::update_screen(&mut win,&mut frame,&title,&notes,true);
+        std::process::exit(if accepted {changelog::ACCEPT} else {changelog::SKIP});
+    }
     diagnostics::run()
 }

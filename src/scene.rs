@@ -420,7 +420,7 @@ impl Scene {
                     if (0..128).contains(&sx) && (0..128).contains(&sy) {
                         let i=((tile*128+sy as usize)*128+sx as usize)*4;
                         let sprite=ant_models::DEBRIS;
-                        if sprite[i+3]>=110 {
+                        if sprite[i+3]>=ant_models::SOLID_ALPHA {
                             let color=rgb(sprite[i+2] as u32,sprite[i+1] as u32,sprite[i] as u32);
                             column[row]=if drop.landed && dark {
                                 let ambient=shade(color,drop.pos,z,false);

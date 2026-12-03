@@ -1,3 +1,15 @@
+## v0.1.15
+
+- New Resonator and Riveter sprites.
+- Bare paws, smoother recoil and pump.
+- Pixel-art ants, armor, and pickups.
+- More ant hit and fall animations.
+- Expanded Foundry, Roots, and Relay.
+- New patrols and supplies.
+- New health portraits and Windows icons.
+- Review notes and choose when to update.
+- Your campaign progress carries over.
+
 ## v0.1.14
 - Separated campaign state, combat, enemy behavior, rendering and the HUD into dedicated modules.
 

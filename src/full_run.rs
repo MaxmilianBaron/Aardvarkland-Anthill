@@ -226,7 +226,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
     const CAPTURE_FPS:usize=60;
     const STEP:f32=1.0/CAPTURE_FPS as f32;
     let mut g=chapter.begin(previous);
-    let actions=if chapter==Chapter::FOUNDRY {
+    let mut actions=if chapter==Chapter::FOUNDRY {
         vec![
             Walk(foundry::CELLS),Walk(point(12.5,7.5)),Walk(foundry::SUPPLIES[0].pos),
             Walk(foundry::FIRING_STEP),Fight(0,false),Fight(2,false),Fight(7,false),
@@ -235,21 +235,25 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
             Walk(point(5.5,13.5)),Secret(1,foundry::STORE_PANEL),Walk(foundry::STORE_RIVETS),Walk(foundry::STORE_ARMOR),
             Walk(point(8.5,16.5)),Walk(foundry::SUPPLIES[3].pos),Fight(3,true),
             Walk(point(12.5,13.5)),Secret(2,foundry::BYPASS_PANEL),Walk(foundry::BYPASS_CACHE),Walk(point(15.5,13.5)),
-            Walk(foundry::SUPPLIES[2].pos),Walk(foundry::AMMO),Fight(8,true),Walk(foundry::AID),Walk(point(24.85,17.5)),
+            Walk(foundry::SUPPLIES[2].pos),Walk(foundry::AMMO),Fight(8,true),Walk(foundry::AID),
+            Fight(11,true),Fight(12,false),Walk(point(24.85,17.5)),
             Lever,InspectLever,Fight(10,true),Fight(5,true),Fight(4,true),Fight(9,false),Walk(point(23.5,22.55)),
         ]
     } else if chapter==Chapter::RELAY {
         vec![
             Walk(relay::SUPPLIES[0].pos),Fight(0,false),
             Walk(point(8.5,20.5)),Secret(0,relay::LISTENING_PANEL),Walk(relay::LISTENING_AID),Walk(relay::LISTENING_CELLS),
-            Walk(relay::SUPPLIES[1].pos),Fight(1,true),Fight(3,true),Fight(2,false),
+            Walk(relay::SUPPLIES[1].pos),
+            Walk(relay::PATROLS[0].0.0),Walk(relay::PATROLS[0].0.1),
+            Fight(1,true),Fight(3,true),Fight(2,false),
             Walk(relay::SUPPLIES[2].pos),Walk(relay::SUPPLIES[3].pos),
+            Fight(13,true),Fight(14,true),
             Walk(point(14.5,15.5)),Secret(1,relay::INSULATOR_PANEL),Walk(relay::CACHE_ARMOR),
             Fight(4,true),Walk(relay::SUPPLIES[4].pos),Walk(point(23.5,19.5)),Walk(relay::SUPPLIES[5].pos),
             Fight(5,false),Fight(7,true),Fight(8,true),Walk(point(26.5,12.5)),Secret(2,relay::DEAD_DROP_PANEL),Fight(6,true),
             Walk(relay::DROP_RIVETS),Walk(relay::DROP_ARMOR),
             Walk(relay::SUPPLIES[6].pos),Walk(relay::LEDGER),
-            Fight(10,false),Fight(9,true),Fight(11,true),Walk(relay::SUPPLIES[8].pos),
+            Fight(10,false),Walk(relay::SUPPLIES[8].pos),Fight(9,true),Fight(11,true),
             Walk(point(20.5,13.5)),Walk(point(20.5,15.5)),Walk(point(5.35,17.5)),
             Lever,InspectLever,Fight(12,true),Walk(relay::SUPPLIES[9].pos),Walk(point(6.5,13.23)),
         ]
@@ -260,6 +264,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
             Walk(point(27.5,17.5)),Secret(3,roots::BONUS_PANEL),Fight(13,true),Walk(roots::BONUS_ARMOR),Walk(roots::BONUS_AID),
             Walk(roots::SUPPLIES[1].pos),
             Walk(roots::RIVETS),Fight(7,true),Fight(8,true),Walk(roots::SUPPLIES[2].pos),
+            Fight(14,false),Fight(15,true),
             Walk(point(21.5,19.5)),Secret(1,roots::SAP_PANEL),Walk(roots::SAP_CELLS),
             Fight(3,false),Walk(roots::SUPPLIES[3].pos),
             Walk(point(12.5,16.5)),Secret(2,roots::SURVEY_PANEL),Walk(roots::SURVEY_RIVETS),
@@ -268,6 +273,18 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
             Fight(10,true),Walk(roots::SUPPLIES[4].pos),Walk(point(6.5,20.5)),
         ]
     };
+    let (patrols,previous)=match chapter {
+        Chapter::FOUNDRY=>(foundry::PATROLS,11),
+        Chapter::ROOTS=>(roots::PATROLS,14),
+        Chapter::RELAY=>(relay::PATROLS,13),
+        _=>unreachable!("arena needs patrol routes"),
+    };
+    let after=actions.iter().position(|action|matches!(action,Fight(i,_) if *i==previous))
+        .expect("patrol approach");
+    let patrol_end=after+patrols.iter().map(|(_,foes)|2+foes.len()).sum::<usize>();
+    actions.splice(after..after,patrols.iter().flat_map(|&((ammo,aid),ref foes)| {
+        [Walk(ammo),Walk(aid)].into_iter().chain(foes.clone().map(|index|Fight(index,true)))
+    }));
     let (lever_x,lever_y)=chapter.lever().expect("arena needs a lever");
     let mut frames=vec![g.clone();CAPTURE_FPS/2];
     let mut path=VecDeque::new();
@@ -280,7 +297,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
     let mut lever_red=None;
     let mut lever_green=None;
     let mut pulses=Vec::new();
-    for _ in 0..CAPTURE_FPS*120 {
+    for _ in 0..CAPTURE_FPS*420 {
         if g.finished || g.hp==0 || action==actions.len() { break; }
         let level=g.level(map);
         let old=g.pos;
@@ -304,7 +321,21 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
                 }
             }
         }
-        let done=if dodged { false } else {match actions[action] {
+        let first_patrol=patrols[0].1.start;
+        let first_threat=if (after..patrol_end).contains(&action) {0} else {first_patrol};
+        let nearby_patrol=(first_threat..g.ants.len())
+            .filter(|&i|g.enemy_active(i) && g.ants[i].hp>0 && g.ants[i].alerted)
+            .map(|i|(g.ants[i].pos,distance(g.pos,g.ants[i].pos)))
+            .filter(|&(target,range)|range<3.0 && visible(&level,g.pos,target,g.core))
+            .min_by(|a,b|a.1.total_cmp(&b.1));
+        let done=if dodged { false } else if let Some((target,range))=nearby_patrol {
+            path.clear();
+            let tool=if g.riveter && g.rivets>0 && range<=2.65 {Tool::Riveter}
+                else if g.ammo>0 {Tool::Resonator} else {Tool::Tongue};
+            if tool!=g.tool && g.swap==0.0 { g.equip(tool); }
+            if turn(&mut g,target,STEP)<0.042 && g.swap==0.0 { g.attack(&level); }
+            false
+        } else {match actions[action] {
             Walk(target)=>{
                 follow(&mut g,&level,&mut path,target,2.95,STEP);
                 distance(g.pos,target)<0.14
@@ -327,7 +358,7 @@ fn arena_run(map:&Map,chapter:Chapter,previous:Option<&Game>)->Result<Vec<Game>,
                             if distance(g.pos,original)>0.025 { break; }
                         }
                     }
-                    if range<=reach && visible(&level,g.pos,target,g.core) {
+                    if g.enemy_active(index) && range<=reach && visible(&level,g.pos,target,g.core) {
                         path.clear();
                         if turn(&mut g,target,STEP)<0.042 && g.swap==0.0 {
                             let before=g.ants[index].hp;
@@ -603,6 +634,102 @@ pub fn check_relay()->Result<(),String> {
     check_actor_spacing(&frames)
 }
 
+pub fn record_relay_routes()->Result<(),String> {
+    const FPS:usize=60;
+    const STEP:f32=1.0/FPS as f32;
+    let map=relay::layout();
+    let mut frames=Vec::new();
+    for (tool,waypoints) in [
+        (Tool::Resonator,&[relay::FRONT_LANE][..]),
+        (Tool::Riveter,&[point(13.5,20.5),point(16.5,20.5),relay::FLANK_LANE][..]),
+    ] {
+        let mut g=Chapter::RELAY.begin(None);
+        g.pos=point(10.5,19.5);
+        g.angle=0.0;
+        g.time=10.0;
+        g.tool=tool;
+        g.ammo=60;
+        g.rivets=16;
+        for (i,ant) in g.ants.iter_mut().enumerate() {
+            if !matches!(i,1|2) { ant.hp=0; ant.shattered=true; }
+        }
+        let start=frames.len();
+        let mut tick=|g:&mut Game,old:Point| {
+            g.update_gait(old,STEP);
+            g.tick_world(&map,STEP);
+            frames.push(g.clone());
+            g.sound=None;
+            g.ant_sound=None;
+        };
+        for &target in waypoints {
+            let mut path=VecDeque::new();
+            for _ in 0..FPS*5 {
+                if distance(g.pos,target)<0.10 { break; }
+                let old=g.pos;
+                follow(&mut g,&map,&mut path,target,4.2,STEP);
+                tick(&mut g,old);
+            }
+            if distance(g.pos,target)>=0.10 { return Err(format!("Relay route blocked at {target:?}")); }
+        }
+        for index in [1,2] {
+            let mut path=VecDeque::new();
+            for frame in 0..FPS*18 {
+                if g.ants[index].hp==0 || g.hp==0 { break; }
+                let old=g.pos;
+                let target=g.ants[index].pos;
+                let sight=visible(&map,g.pos,target,g.core);
+                let distance=distance(g.pos,target);
+                if !sight || (tool==Tool::Riveter && distance>2.6) {
+                    if frame%15==0 { path.clear(); }
+                    follow(&mut g,&map,&mut path,target,3.8,STEP);
+                } else if turn(&mut g,target,STEP)<0.05 {
+                    g.attack(&map);
+                }
+                tick(&mut g,old);
+            }
+            if g.ants[index].hp!=0 || g.hp==0 { return Err(format!("Relay route failed at ant {index}")); }
+        }
+        for _ in 0..FPS { let old=g.pos; tick(&mut g,old); }
+        println!("Relay route cleared in {:.2} s, {} HP.",(frames.len()-start) as f32/FPS as f32,g.hp);
+    }
+    let rate=discord_rate(frames.len(),FPS);
+    encode_frames(&map,&frames,"E1M4-Two-Routes.mp4",&rate,&rate,FPS)
+}
+
+pub fn record_new_galleries()->Result<(),String> {
+    const FPS:usize=60;
+    const STEP:f32=1.0/FPS as f32;
+    let mut frames=Vec::new();
+    for (chapter,stops) in [
+        (Chapter::FOUNDRY,&[point(19.5,7.5),point(22.5,5.5),point(27.5,5.5),point(29.5,10.5),point(19.5,9.5)][..]),
+        (Chapter::ROOTS,&[point(16.5,16.5),point(16.5,10.5),point(17.5,8.5),point(23.5,9.5),point(25.5,12.5),point(24.5,16.5)][..]),
+        (Chapter::RELAY,&[point(8.5,17.5),point(8.5,11.5),point(11.5,9.5),point(16.5,7.5),point(16.5,12.5),point(11.5,15.5)][..]),
+    ] {
+        let map=chapter.layout();
+        let mut g=chapter.begin(None);
+        g.pos=stops[0];
+        g.view_floor=map.floor(g.pos);
+        g.time=10.0;
+        g.angle=(stops[1].y-g.pos.y).atan2(stops[1].x-g.pos.x);
+        for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
+        frames.extend(std::iter::repeat_n(g.clone(),FPS/2));
+        for &target in &stops[1..] {
+            let mut path=VecDeque::new();
+            for _ in 0..FPS*8 {
+                if distance(g.pos,target)<0.10 { break; }
+                let old=g.pos;
+                follow(&mut g,&map,&mut path,target,4.0,STEP);
+                g.update_gait(old,STEP);
+                g.tick_world(&map,STEP);
+                frames.push(g.clone());
+            }
+            if distance(g.pos,target)>=0.10 { return Err(format!("Gallery route blocked at {target:?}")); }
+        }
+    }
+    let rate=discord_rate(frames.len(),FPS);
+    encode_frames(&foundry::layout(),&frames,"E1M2-E1M4-New-Galleries.mp4",&rate,&rate,FPS)
+}
+
 fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
@@ -646,6 +773,10 @@ fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
 }
 
 fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
+    relay_spitter_demo(map,fps,false)
+}
+
+fn relay_spitter_demo(map:&Map,fps:usize,front:bool)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.65);
@@ -653,8 +784,8 @@ fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     g.angle=-FRAC_PI_2;
     for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
     g.ants[2]=Ant::spitter(point(16.5,17.8));
-    g.ants[2].heading=0.0;
-    g.ants[2].spit_target=Some(point(20.3,17.8));
+    g.ants[2].heading=if front {FRAC_PI_2} else {0.0};
+    g.ants[2].spit_target=Some(if front {g.pos} else {point(20.3,17.8)});
     g.ants[2].windup=0.79;
     let mut frames=Vec::new();
     let mut fired=false;
@@ -666,6 +797,73 @@ fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
         g.ant_sound=None;
     }
     if !fired { return Err("The side-view spitter demo never launches acid".into()); }
+    Ok(frames)
+}
+
+pub fn record_spitter_motion()->Result<(),String> {
+    const FPS:usize=60;
+    let map=relay::layout();
+    let mut frames=relay_spitter_demo(&map,FPS,true)?;
+    frames.extend(relay_profile_demo(&map,FPS)?);
+    encode_frames(&map,&frames,"Spitter-motion.mp4","2600k","3800k",FPS)
+}
+
+pub fn record_warden_motion()->Result<(),String> {
+    let map=relay::layout();
+    let frames=ant_reaction_demo(&map,3,false)?;
+    encode_frames(&map,&frames,"Warden-E1M4.mp4","2600k","3800k",60)
+}
+
+pub fn record_ant_reactions()->Result<(),String> {
+    let map=relay::layout();
+    let mut frames=Vec::new();
+    for species in 0..4 {
+        frames.extend(ant_reaction_demo(&map,species,species%2==1)?);
+    }
+    let rate=discord_rate(frames.len(),60);
+    encode_frames(&map,&frames,"E1M4-Ant-Reactions.mp4",&rate,&rate,60)
+}
+
+fn ant_reaction_demo(map:&Map,species:usize,side:bool)->Result<Vec<Game>,String> {
+    const FPS:usize=60;
+    let mut g=Chapter::RELAY.begin(None);
+    g.pos=point(16.5,19.65);
+    g.view_floor=map.floor(g.pos);
+    g.angle=-FRAC_PI_2;
+    g.owned=true;
+    g.riveter=true;
+    g.rivets=8;
+    g.ammo=30;
+    for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
+    let position=point(16.5,17.8);
+    g.ants[2]=match species {
+        0=>Ant::new(position,false),
+        1=>Ant::new(position,true),
+        2=>Ant::spitter(position),
+        _=>Ant::warden(position),
+    };
+    // Keep the preview subject in frame for both hits and an intact fall.
+    g.ants[2].hp=90;
+    g.ants[2].heading=if side {0.0} else {FRAC_PI_2};
+    g.ants[2].recovery=20.0;
+    let mut frames=Vec::new();
+    for (tool, shots) in [(Tool::Resonator,1),(Tool::Riveter,1),(Tool::Resonator,8)] {
+        g.equip(tool);
+        for i in 0..FPS*(shots+1) {
+            if i>=FPS && i%FPS==0 && g.ants[2].hp>0 {
+                let before=g.ants[2].hp;
+                g.attack(map);
+                if g.ants[2].hp>=before { return Err(format!("Ant {species} shot missed: {before} HP")); }
+            }
+            frames.push(g.clone());
+            g.sound=None;
+            g.ant_sound=None;
+            g.tick_world(map,1.0/FPS as f32);
+        }
+    }
+    if g.ants[2].hp>0 || g.ants[2].shattered { return Err(format!("Ant {species} reel missed intact death")); }
+    let end=frames.iter().position(|g|g.ants[2].hp==0).unwrap()+FPS*2;
+    frames.truncate(end);
     Ok(frames)
 }
 
@@ -822,15 +1020,32 @@ pub fn record_descent()->Result<(),String> {
     encode_frames(&foundry::layout(),&frames,"Aardvarkland-Whispering-Roots-60FPS.mp4",&bitrate,&bitrate,CAPTURE_FPS)
 }
 
+pub fn record_campaign_clear()->Result<(),String> {
+    const FPS:usize=60;
+    let mut previous=None;
+    for (index,chapter) in Chapter::all().enumerate() {
+        let map=chapter.layout();
+        let frames=if chapter==Chapter::BURROW { run(&map,true,FPS)? }
+            else { arena_run(&map,chapter,previous.as_ref())? };
+        if let Some(old)=&previous { check_carry(old,&frames[0])?; }
+        check_actor_spacing(&frames)?;
+        previous=frames.last().cloned();
+        let rate=discord_rate(frames.len(),FPS);
+        encode_frames(&map,&frames,&format!("Anthill-E1M{}-100.mp4",index+1),&rate,&rate,FPS)?;
+    }
+    Ok(())
+}
+
 pub fn record_weapons()->Result<(),String> {
+    const CAPTURE_FPS:usize=60;
     let map=foundry::layout();
-    let frames=weapon_demo();
-    encode_frames(&map,&frames,"AmberRun-Riveter-Arcade-Cycle.mp4","2800k","3800k",FPS)
+    let frames=weapon_demo(CAPTURE_FPS);
+    encode_frames(&map,&frames,"AmberRun-Riveter-Arcade-Cycle.mp4","2800k","3800k",CAPTURE_FPS)
 }
 
 pub fn check_fps()->Result<(),String> {
     let map=foundry::layout();
-    let frames=weapon_demo();
+    let frames=weapon_demo(FPS);
     let first_map=Chapter::BURROW.layout();
     let first_run=playthrough(&first_map)?;
     let mut window=win32::Window::create(false)?;
@@ -893,7 +1108,7 @@ pub fn check_fps()->Result<(),String> {
     Ok(())
 }
 
-fn weapon_demo()->Vec<Game> {
+fn weapon_demo(fps:usize)->Vec<Game> {
     let map=foundry::layout();
     let mut frames=Vec::new();
     for tool in [Tool::Resonator,Tool::Riveter] {
@@ -913,12 +1128,12 @@ fn weapon_demo()->Vec<Game> {
         g.view_floor=map.floor(g.pos);
         g.ants[2]=Ant::new(target,true);
         g.ants[2].recovery=1.35;
-        for frame in 0..FPS*4 {
-            if frame==20 || frame==if melee {64} else {40} { g.attack(&map); }
+        for frame in 0..fps*4 {
+            if frame==20*fps/FPS || frame==(if melee {64} else {40})*fps/FPS { g.attack(&map); }
             frames.push(g.clone());
             g.sound=None;
             g.ant_sound=None;
-            g.tick_world(&map,DT);
+            g.tick_world(&map,1.0/fps as f32);
         }
     }
     frames

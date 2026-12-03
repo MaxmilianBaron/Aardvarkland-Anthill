@@ -6,9 +6,9 @@
 
 A single-player retro FPS set in the tunnels beneath Aardvarkland. Play four campaign maps, hunt for secrets, and carry your gear between levels.
 
-Run setup and choose an installation folder. Setup removes its downloaded executable after a successful installation. It adds shortcuts to the Desktop and Start menu and opens the launcher. The launcher checks for updates from the desktop shortcut and shows the changes since your previous version. Press any key or close the window to play. To uninstall, find Aardvarkland: Anthill under Installed apps or Control Panel, or use Uninstall in setup. A [portable ZIP](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Demo-Windows.zip) is also available.
+Run setup and choose an installation folder. Setup removes its downloaded executable after a successful installation. It adds shortcuts to the Desktop and Start menu and opens the launcher. The launcher checks for updates from the desktop shortcut and shows the changes since your previous version. The post-install changelog opens before you continue. To uninstall, find Aardvarkland: Anthill under Installed apps or Control Panel, or use Uninstall in setup. A [portable ZIP](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Demo-Windows.zip) is also available.
 
-The launcher verifies signed updates and keeps the previous playable build available. Choose **Play offline** while an update check is running. If you have v0.1.11 or earlier, run the current installer once or extract a fresh portable ZIP to switch to signed updates. Campaign progress is kept.
+The launcher verifies signed updates and keeps the previous playable build available. Review the changes and choose **Update** or **Continue Without Update**. If you have v0.1.11 or earlier, run the current installer once or extract a fresh portable ZIP to switch to signed updates. Campaign progress is kept.
 
 <a name="gameplay"></a>
 
@@ -16,7 +16,7 @@ The launcher verifies signed updates and keeps the previous playable build avail
 
 [![Gameplay preview showing the Riveter in combat](media/combat-preview.gif)](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4)
 
-[Watch 20 seconds of gameplay with game audio](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4). This demo contains stylized insect violence and gore.
+[Watch the new gameplay video with game audio](https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases/latest/download/Aardvarkland-Gameplay.mp4). This demo contains stylized insect violence and gore.
 
 | <img src="media/label-worker.png" alt="Resonator against a worker" width="437"> | <img src="media/label-warden.png" alt="Riveter against a Warden" width="404"> |
 | --- | --- |

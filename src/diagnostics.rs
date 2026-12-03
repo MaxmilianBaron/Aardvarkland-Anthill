@@ -538,9 +538,9 @@ fn check_combat(map:&Map)->bool {
 }
 fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     let mut g=Game::new();
-    let mut top=[HUD;4];
-    let mut tips=[0i32;4];
-    for (i,sample) in [0.0,0.22,0.35,0.48].into_iter().enumerate() {
+    let mut bounds=[(HUD,0);5];
+    let mut signature=[0u32;5];
+    for (i,sample) in [0.0,0.31,0.43,0.63,1.0].into_iter().enumerate() {
         buffer.fill(0);
         g.rivet_reload=RIVETER_RELOAD_TIME*(1.0-sample);
         render_riveter(buffer,&g,1,0.0);
@@ -549,22 +549,21 @@ fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
         if last<44 { return Err(format!("Riveter loses its cuffs in pose {}",i+1)); }
         for y in 32..HUD {
             let row=&buffer[y as usize*WIDTH..(y as usize+1)*WIDTH];
-            if row.iter().any(|pixel| *pixel!=0) {
-                top[i]=y;
-                let visible=&buffer[(y+6) as usize*WIDTH..(y+7) as usize*WIDTH];
-                let first=visible.iter().position(|pixel|*pixel!=0).unwrap_or(0);
-                let last=visible.iter().rposition(|pixel|*pixel!=0).unwrap_or(0);
-                tips[i]=((first+last)/2) as i32;
+            if let (Some(first),Some(last))=(row.iter().position(|pixel| *pixel!=0),
+                                          row.iter().rposition(|pixel| *pixel!=0)) {
+                bounds[i]=(y,((first+last)/2) as i32);
                 break;
             }
         }
+        signature[i]=buffer.iter().fold(0u32,|hash,value|hash.rotate_left(5)^value);
     }
-    if top[0]-top[1]<35 || top[1]-top[2]<25 || (top[3]-top[2]).abs()>25
-        || tips[0]-tips[1]<65 || tips[1]-tips[2]<65 || (tips[3]-tips[2]).abs()>45
-        || RIVETER_PUMP_FORWARD==RIVETER_PUMP_BACK {
-        return Err(format!("Riveter must rise into the near-left view before pumping: {top:?}, {tips:?}"));
+    let raised=&bounds[1..4];
+    if raised.iter().any(|&(y,x)| (y-raised[0].0).abs()>4
+        || (x-WIDTH as i32/2).abs()>6) || signature[1]==signature[2]
+        || signature[2]==signature[3] || bounds[4].0-raised[0].0<25 {
+        return Err(format!("Riveter pump must keep the centered housing steady: {bounds:?}"));
     }
-    println!("Verified the near-left lift and pump positions with continuous cuff coverage: {top:?}, {tips:?}");
+    println!("Verified centered lift, distinct pump positions and continuous cuff coverage");
     Ok(())
 }
 
@@ -733,6 +732,21 @@ pub(super) fn run()->Result<(),String> {
         }
         Some("--check-secrets") => { check_doors(&map)?; check_lift(&map)?; full_run::check_main_route(&map)?; }
         Some("--check-feedback") => check_feedback()?,
+        Some("--preview-update-screen") => menu::preview_update()?,
+        Some("--preview-portraits") => {
+            let map=relay::layout();
+            let mut g=Chapter::RELAY.begin(None);
+            for (index,(hp,hurt)) in [(100,0.0),(75,0.0),(55,0.0),(35,0.0),(15,0.0),
+                                      (0,0.0),(86,0.19),(28,0.19)].into_iter().enumerate() {
+                g.hp=hp;
+                g.hurt=hurt;
+                g.hurt_side=if index==6 {-1.0} else {1.0};
+                g.death_age=0.6;
+                let mut frame=vec![0;WIDTH*HEIGHT];
+                render(&map,&g,&mut frame,false,true);
+                write_preview(&format!("portrait-{index}.bmp"),frame).map_err(|error|error.to_string())?;
+            }
+        }
         Some("--check-audio") => {
             audio::check_device().map_err(|error| error.to_string())?;
             println!("The default Windows audio device returned a submitted buffer.");
@@ -779,6 +793,9 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-workshop") => preview(&map,true,false,"AmberRun-Workshop.bmp",START,-1.08).map_err(|e|e.to_string())?,
         Some("--preview-vault") => preview(&map,true,true,"AmberRun-Vault.bmp",point(24.4,8.0),-0.65).map_err(|e|e.to_string())?,
         Some("--record-weapons") => full_run::record_weapons()?,
+        Some("--record-spitter-motion") => full_run::record_spitter_motion()?,
+        Some("--record-warden-motion") => full_run::record_warden_motion()?,
+        Some("--record-ant-reactions") => full_run::record_ant_reactions()?,
         Some("--check-fps") => full_run::check_fps()?,
         Some("--record-arena") => record(&map).map_err(|e|e.to_string())?,
         Some("--check-clear") => { full_run::playthrough(&map)?; }
@@ -794,11 +811,14 @@ pub(super) fn run()->Result<(),String> {
         Some("--check-bodies") => full_run::check_bodies()?,
         Some("--check-roots") => full_run::check_roots()?,
         Some("--check-relay") => full_run::check_relay()?,
+        Some("--record-relay-routes") => full_run::record_relay_routes()?,
+        Some("--record-new-galleries") => full_run::record_new_galleries()?,
         Some("--record-relay-remains") => full_run::record_relay_remains()?,
         Some("--capture-store") => full_run::capture_store()?,
         Some("--record-relay") => full_run::record_relay()?,
         Some("--record-roots") => full_run::record_roots()?,
         Some("--record-descent") => full_run::record_descent()?,
+        Some("--record-campaign-clear") => full_run::record_campaign_clear()?,
         Some("--preview-weapon-poses") => {
             let (level,pistol,riveter,_)=foundry::check()?;
             for (name,mut g,duration,samples) in [

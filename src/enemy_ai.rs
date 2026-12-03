@@ -1,6 +1,6 @@
 use super::audio::{AntSound, Sound};
 use super::combat::{absorb_damage, death_slime, Acid, PLAYER_HURT_TIME};
-use super::maps::ActivationState;
+use super::maps::{Activation, ActivationState};
 use super::world::{
     body_blocks, distance, point, route, solid, visible, walk_blocked, Map, Point, H,
     PLAYER_RADIUS, W,
@@ -28,6 +28,7 @@ pub(super) struct Ant {
     pub(super) windup: f32,
     pub(super) recovery: f32,
     pub(super) guard: bool,
+    pub(super) patrol: bool,
     pub(super) warden: bool,
     pub(super) shattered: bool,
     pub(super) death_slime: bool,
@@ -35,6 +36,8 @@ pub(super) struct Ant {
     pub(super) step: f32,
     pub(super) moving: bool,
     pub(super) flinch: f32,
+    pub(super) rivet_flinch: bool,
+    pub(super) hit_visual: f32,
     pub(super) charge: f32,
     pub(super) fall: f32,
     pub(super) alerted: bool,
@@ -76,6 +79,7 @@ impl Ant {
             windup: 0.0,
             recovery: 0.0,
             guard,
+            patrol: false,
             warden: false,
             shattered: false,
             death_slime: false,
@@ -83,6 +87,8 @@ impl Ant {
             step: 0.0,
             moving: false,
             flinch: 0.0,
+            rivet_flinch: false,
+            hit_visual: 0.0,
             charge: 0.0,
             fall: 0.0,
             alerted: false,
@@ -253,7 +259,9 @@ impl Game {
     pub(super) fn activate_ants(&mut self) {
         let requirements = ActivationState::from_game(self);
         for (index, spawn) in self.chapter.definition().spawns.iter().enumerate() {
-            if self.active_ants[index] || !requirements.met(spawn.when) {
+            let nearby=matches!(spawn.when,Activation::Nearby)
+                && distance(self.ants[index].pos,self.pos)<=2.35;
+            if self.active_ants[index] || !(nearby || requirements.met(spawn.when)) {
                 continue;
             }
             let ant = &self.ants[index];
@@ -312,6 +320,7 @@ impl Game {
             };
             ant.moving = false;
             ant.flinch = (ant.flinch - dt).max(0.0);
+            ant.hit_visual = (ant.hit_visual - dt).max(0.0);
             ant.recovery = (ant.recovery - dt).max(0.0);
             ant.interrupt_cooldown = (ant.interrupt_cooldown - dt).max(0.0);
             let d = distance(self.pos, ant.pos);
@@ -352,6 +361,7 @@ impl Game {
                     } else {
                         WORKER_BITE
                     };
+                    let damage=if ant.patrol { (damage/3).max(1) } else { damage };
                     absorb_damage(&mut self.hp, &mut self.armor, damage);
                     self.hurt = PLAYER_HURT_TIME;
                     self.hurt_side =

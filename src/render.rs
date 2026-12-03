@@ -1,3 +1,8 @@
+// Generated opaque sprites can contain a wide, dark alpha fringe.
+pub(super) fn sprite_alpha(alpha:u8)->u8 {
+    (u16::from(alpha.saturating_sub(231)).min(17)*255/17) as u8
+}
+
 use super::*;
 
 pub(super) const VEST_SPRITE:&[u8;192*192*4]=include_bytes!("../assets/miner-breastplate.bgra");
@@ -340,7 +345,7 @@ pub(super) fn right_paw(frame:&mut [u32],left:i32,top:i32,tilt:f32,shot:f32,cont
             let mut channels=[0.0f32;3];
             for (p,weight) in samples {
                 let Some(i)=p else {continue};
-                let alpha=((RESONATOR[i+3] as f32-167.0)/76.0).clamp(0.0,1.0)*weight;
+                let alpha=f32::from(sprite_alpha(RESONATOR[i+3]))/255.0*weight;
                 opacity+=alpha;
                 for c in 0..3 { channels[c]+=RESONATOR[i+c] as f32*alpha; }
             }
@@ -379,65 +384,48 @@ pub(super) fn clay_door(edge:Hit,v:f32)->u32 {
     else {mine_material(3,u,h,1.10)}
 }
 pub(super) const RIVETER_PICKUP:&[u8;192*192*4]=include_bytes!("../assets/riveter-matching-pickup.bgra");
-pub(super) const RIVETER_VIEW:&[u8;920*800*4]=include_bytes!("../assets/riveter-aim-hd.bgra");
-
-pub(super) const RIVETER_CYCLE_W:usize=680;
-pub(super) const RIVETER_CYCLE_H:usize=732;
-pub(super) const RIVETER_LIFT:&[u8;RIVETER_CYCLE_W*RIVETER_CYCLE_H*4]=include_bytes!("../assets/riveter-lift-hd.bgra");
-pub(super) const RIVETER_PUMP_FORWARD:&[u8;RIVETER_CYCLE_W*RIVETER_CYCLE_H*4]=include_bytes!("../assets/riveter-forward-hd.bgra");
-pub(super) const RIVETER_PUMP_BACK:&[u8;RIVETER_CYCLE_W*RIVETER_CYCLE_H*4]=include_bytes!("../assets/riveter-back-hd.bgra");
+const RIVETER_WIDTH:usize=320;
+const RIVETER_HEIGHT:usize=240;
+const RIVETER_FRAME_BYTES:usize=RIVETER_WIDTH*RIVETER_HEIGHT*4;
+const RIVETER_FRAME_COUNT:usize=weapon_animation::RIVETER_FRAME_COUNT;
+const RIVETER_CYCLE:&[u8;RIVETER_FRAME_BYTES*RIVETER_FRAME_COUNT]=
+    include_bytes!("../assets/riveter-shared-cycle.bgra");
+const RIVETER_MUZZLE:&[u8;2*RIVETER_FRAME_COUNT]=
+    include_bytes!("../assets/riveter-shared-muzzle.bin");
 
 pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
-    use weapon_animation::RiveterFrame::*;
     let (pose,flash)=weapon_animation::riveter(g.rivet_reload);
-    let (sprite,source_w,source_h,tip_u,tip_v,shape):(&[u8],_,_,_,_,_)=match pose {
-        Aim=>(RIVETER_VIEW,920,800,0.489,0.089,213.0/270.0),
-        Lift=>(RIVETER_LIFT,RIVETER_CYCLE_W,RIVETER_CYCLE_H,0.379,0.242,506.0/470.0),
-        SlideForward=>(RIVETER_PUMP_FORWARD,RIVETER_CYCLE_W,RIVETER_CYCLE_H,0.408,0.094,586.0/544.0),
-        SlideBack=>(RIVETER_PUMP_BACK,RIVETER_CYCLE_W,RIVETER_CYCLE_H,0.408,0.094,586.0/544.0),
-    };
-    let [tip_x,tip_y,size]=weapon_animation::riveter_motion(g.rivet_reload);
+    let sprite=&RIVETER_CYCLE[pose*RIVETER_FRAME_BYTES..(pose+1)*RIVETER_FRAME_BYTES];
     let stride=WIDTH*factor;
     let rows=HUD as usize*factor;
-    let cx=(stride/2) as i32;
-    let unit=stride as f32/1056.0;
-    let px=|value:f32| (value*unit).round() as i32;
-    let width=(size*unit).round() as i32;
-    let height=(size*shape*unit).round() as i32;
-    let x_offset=(tip_x*unit-tip_u*width as f32).round() as i32;
-    let y_offset=(tip_y*unit-tip_v*height as f32).round() as i32;
+    let scale=factor as i32;
+    let px=|value:f32| (value*scale as f32).round() as i32;
     let swap=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
-    let left=cx+x_offset+px(g.lean*10.0+phase.sin()*g.gait*7.0+swap*55.0);
-    let top=rows as i32+y_offset+px(swap*170.0+(phase*2.0).cos()*g.gait*4.0);
-    for y in 0..height {
-        let row=top+y;
-        if !(0..rows as i32).contains(&row) { continue; }
-        let source_y=y as usize*source_h/height as usize;
-        for x in 0..width {
-            let column=left+x;
-            if !(0..stride as i32).contains(&column) { continue; }
-            let source_x=x as usize*source_w/width as usize;
-            let start=(source_y*source_w+source_x)*4;
-            let alpha=u32::from(sprite[start+3]);
-            if alpha<100 { continue; }
-            let index=row as usize*stride+column as usize;
-            let old=frame[index];
-            let blend=|channel:usize,shift:u32| (u32::from(sprite[start+channel])*alpha
-                +((old>>shift)&255)*(255-alpha)+127)/255;
-            frame[index]=rgb(blend(2,16),blend(1,8),blend(0,0));
+    let left=(stride/2) as i32-(RIVETER_WIDTH/2*factor) as i32
+        +px(g.lean*10.0+phase.sin()*g.gait*7.0+swap*55.0);
+    let top=rows as i32-(RIVETER_HEIGHT*factor) as i32
+        +px(swap*170.0+(phase*2.0).cos()*g.gait*4.0);
+    for row in top.max(0)..(top+(RIVETER_HEIGHT*factor) as i32).min(rows as i32) {
+        let source_y=(row-top) as usize/factor;
+        for column in left.max(0)..(left+(RIVETER_WIDTH*factor) as i32).min(stride as i32) {
+            let source_x=(column-left) as usize/factor;
+            let source=(source_y*RIVETER_WIDTH+source_x)*4;
+            if sprite[source+3]==0 { continue; }
+            frame[row as usize*stride+column as usize]=rgb(
+                u32::from(sprite[source+2]),u32::from(sprite[source+1]),u32::from(sprite[source]),
+            );
         }
     }
     if flash!=0 {
-        let muzzle=left+px(132.0);
-        let length=px(if flash==1 {29.0} else {17.0});
-        let spread=px(if flash==1 {12.0} else {7.0});
+        let muzzle_x=left+i32::from(RIVETER_MUZZLE[2*pose])*scale;
+        let muzzle_y=top+i32::from(RIVETER_MUZZLE[2*pose+1])*scale;
+        let length=px(if flash==1 {24.0} else {13.0});
+        let spread=px(if flash==1 {10.0} else {6.0});
         for y in 0..length {
             let half=((length-y)*spread/length).max(1);
-            let center=muzzle-y/9;
-            rect_on(frame,stride,rows,center-half,top+px(19.0)-y,half*2+1,1,if y<12 {0xfff3be} else {0xec9e39});
+            let tint=if y<6*scale {0xfff3be} else {0xec9e39};
+            rect_on(frame,stride,rows,muzzle_x-half,muzzle_y-y,half*2+1,1,tint);
         }
-        if flash==1 { rect_on(frame,stride,rows,muzzle-px(24.0),top-px(5.0),px(3.0),px(3.0),0xffcb70); }
-        else { rect_on(frame,stride,rows,muzzle-px(30.0),top-px(15.0),px(2.0),px(2.0),0xea9d48); }
     }
 }
 
@@ -478,7 +466,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         let rise=(phase*2.0).cos()*g.gait*5.4;
         let left=cx-36+(sway+lowered*89.0) as i32;
         let top=HUD-131+(rise+lowered*171.0-kick) as i32;
-        let tilt=lowered*0.20+g.lean*0.035+(kick*0.004);
+        let tilt=lowered*0.20+g.lean*0.035;
         let (mx,my)=right_paw(frame,left*scale,top*scale,tilt,shot,(kick-rise).max(0.0)+11.0,factor);
         if flash {
             for y in 0..11i32 {

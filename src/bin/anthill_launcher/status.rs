@@ -7,6 +7,7 @@ const CHECKING: u8 = 0;
 const DOWNLOADING: u8 = 1;
 const INSTALLING: u8 = 2;
 const DONE: u8 = 3;
+const WAITING_FOR_CHOICE: u8 = 4;
 static PHASE: AtomicU8 = AtomicU8::new(CHECKING);
 static OFFLINE: AtomicBool = AtomicBool::new(false);
 
@@ -19,6 +20,7 @@ impl Status {
 
     pub fn downloading(&self) { PHASE.store(DOWNLOADING, Ordering::Relaxed); }
     pub fn installing(&self) { PHASE.store(INSTALLING, Ordering::Relaxed); }
+    pub fn waiting_for_choice(&self) { PHASE.store(WAITING_FOR_CHOICE, Ordering::Relaxed); }
     pub fn cancelled(&self) -> bool { OFFLINE.load(Ordering::Relaxed) }
 }
 
@@ -112,7 +114,6 @@ fn window() {
         };
         let label = control("STATIC", "", 0, 20, 32, NULL);
         let button = control("BUTTON", "Play offline", 0x0001_0000, 57, 28, 1 as Handle);
-        ShowWindow(handle, 4);
         let mut last = DONE;
         let mut msg: Message = std::mem::zeroed();
         while active() {
@@ -122,6 +123,7 @@ fn window() {
             }
             let phase = PHASE.load(Ordering::Relaxed);
             if phase != last {
+                ShowWindow(handle, if phase==WAITING_FOR_CHOICE {0} else {4});
                 let caption = match phase {
                     CHECKING => "Checking for updates...",
                     DOWNLOADING => "Downloading and verifying the update...",

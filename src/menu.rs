@@ -310,6 +310,122 @@ fn draw(frame:&mut [u32],title:&str,subtitle:&str,options:&[(&str,bool)],selecte
     ui_center(frame,1,cx,484,"Mouse Or Arrows    Click Or Enter    Esc Back",2,0xa78a79);
 }
 
+const NOTES_ROWS:usize=11;
+const NOTES_TRACK: (i32,i32,i32,i32)=(791,204,803,421);
+
+fn notes_scrollbar(total:usize,offset:usize)->Option<(i32,i32)> {
+    if total<=NOTES_ROWS {return None;}
+    let (_,top,_,bottom)=NOTES_TRACK;
+    let track=bottom-top;
+    let height=(track*NOTES_ROWS as i32/total as i32).max(22);
+    let y=top+(track-height)*offset.min(total-NOTES_ROWS) as i32/(total-NOTES_ROWS) as i32;
+    Some((y,height))
+}
+
+
+fn update_lines(notes:&str)->Vec<(String,bool)> {
+    let mut lines=Vec::new();
+    for source in notes.lines() {
+        let source:String=source.trim().chars().filter(|c|c.is_ascii() && !c.is_control()).collect();
+        let heading=changelog::version(&source).is_some();
+        let mut line=String::new();
+        for word in source.split_whitespace() {
+            for chunk in word.as_bytes().chunks(43) {
+                if !line.is_empty() && line.len()+chunk.len()>=44 {
+                    lines.push((std::mem::take(&mut line),heading));
+                }
+                if !line.is_empty() {line.push(' ');}
+                line.push_str(std::str::from_utf8(chunk).expect("ASCII text"));
+            }
+        }
+        lines.push((line,heading));
+    }
+    if lines.is_empty() { lines.push(("Release notes are unavailable.".into(),false)); }
+    lines
+}
+
+fn draw_update(frame:&mut [u32],subtitle:&str,rows:&[(String,bool)],offset:usize,offer:bool,selected:usize) {
+    draw_panel(frame,if offer {"Update Available"} else {"What's New"},subtitle);
+    for (i,(line,heading)) in rows.iter().skip(offset).take(NOTES_ROWS).enumerate() {
+        ui_label(frame,1,266,205+i as i32*20,line,2,if *heading {0xffcf8f} else {0xe4c3a7});
+    }
+    if let Some((y,height))=notes_scrollbar(rows.len(),offset) {
+        let (left,top,right,bottom)=NOTES_TRACK;
+        ui_rect(frame,1,left,top,right-left,bottom-top,0x382820);
+        ui_rect(frame,1,left+2,y,right-left-4,height,0xbb8b59);
+    }
+    if offer {
+        for (i,(x,w,label)) in [(266,186,"Update"),(466,324,"Continue Without Update")].into_iter().enumerate() {
+            ui_rect(frame,1,x,459,w,39,if selected==i {0x784c35} else {0x493026});
+            ui_center(frame,1,x+w/2,470,label,2,0xffdfad);
+        }
+    } else {
+        ui_rect(frame,1,406,459,244,39,0x784c35);
+        ui_center(frame,1,528,470,"Continue",2,0xffdfad);
+    }
+}
+
+pub fn update_screen(win:&mut win32::Window,frame:&mut [u32],subtitle:&str,notes:&str,offer:bool)->bool {
+    win.aim(false);
+    let rows=update_lines(notes);
+    let last=rows.len().saturating_sub(NOTES_ROWS);
+    let mut offset=0usize;
+    let mut selected=1;
+    let mut cursor=None;
+    let mut pacer=win32::FramePacer::new();
+    let button=|point| {
+        if bounds(266,452,459,498,point) {Some(0)}
+        else if bounds(466,790,459,498,point) {Some(1)}
+        else {None}
+    };
+    while win.poll() {
+        let page=if win.pressed(33) {-10} else if win.pressed(34) {10} else {0};
+        let step=if win.pressed(38) {-1} else if win.pressed(40) {1} else {0};
+        offset=offset.saturating_add_signed(page+step-3*win.wheel_steps() as isize).min(last);
+        let (left,top,right,bottom)=NOTES_TRACK;
+        if let Some((_,height))=notes_scrollbar(rows.len(),offset) {
+            if let Some((_,y))=win.primary_click_in_frame()
+                .filter(|&point| bounds(left-3,top,right+3,bottom,point)) {
+                let travel=bottom-top-height;
+                let position=(y-top-height/2).clamp(0,travel);
+                offset=(position as usize*last+travel as usize/2)/travel as usize;
+                continue;
+            }
+        }
+
+        if offer {
+            let next=win.cursor_in_frame();
+            if next!=cursor {
+                if let Some(item)=next.and_then(button) {selected=item;}
+                cursor=next;
+            }
+            if win.pressed(37) || win.pressed(39) || win.pressed(9) { selected=1-selected; }
+            if win.pressed(27) {return false;}
+            if win.pressed(13) {return selected==0;}
+            if let Some(item)=win.primary_click_in_frame().and_then(button) {return item==0;}
+        } else if win.primary_click_in_frame().is_some_and(|point|bounds(406,650,459,498,point))
+            || (8..256).any(|key|!matches!(key,33|34|38|40) && win.pressed(key)) {
+            return true;
+        }
+        draw_update(frame,subtitle,&rows,offset,offer,selected);
+        win.present(frame,WIDTH,HEIGHT);
+        pacer.wait();
+    }
+    false
+}
+
+pub fn preview_update()->Result<(),String> {
+    let mut frame=vec![0;WIDTH*HEIGHT];
+    let sample=changelog::notes(include_str!("../CHANGELOG.md"),[0,1,14],[0,1,15]);
+    let rows=update_lines(&sample);
+    draw_update(&mut frame,"v0.1.14 -> v0.1.15",&rows,0,true,1);
+    write_preview("Anthill-Update-Preview.bmp",frame.clone()).map_err(|error|error.to_string())?;
+    let extended=changelog::notes(include_str!("../CHANGELOG.md"),[0,1,12],[0,1,15]);
+    let extended_rows=update_lines(&extended);
+    draw_update(&mut frame,"v0.1.12 -> v0.1.15",&extended_rows,extended_rows.len().saturating_sub(NOTES_ROWS),true,1);
+    write_preview("Anthill-Update-Scrollbar.bmp",frame).map_err(|error|error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -145,7 +145,7 @@ impl Drop for Stage {
 
 fn remove_managed_dir(dir: &Path, stage: bool) {
     if !plain(dir, true) { return; }
-    for name in FILES.into_iter().chain(stage.then_some(PACKAGE)) {
+    for name in FILES.into_iter().chain(stage.then_some([PACKAGE,".update-notes.md"]).into_iter().flatten()) {
         let path = dir.join(name);
         if plain(&path, false) { let _ = fs::remove_file(path); }
     }

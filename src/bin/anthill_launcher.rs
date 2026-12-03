@@ -2,6 +2,8 @@
 
 #[path = "../desktop_error.rs"]
 mod desktop_error;
+#[path = "../changelog.rs"]
+mod changelog;
 #[path = "../desktop_shortcuts.rs"]
 mod desktop_shortcuts;
 #[path = "../file_store.rs"]
@@ -22,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const RELEASES_URL: &str = "https://github.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/releases";
+const CHANGELOG_URL: &str = "https://raw.githubusercontent.com/MaxmilianBaron/Aardvarkland-Anthill-Demo/refs/tags";
 const HIDDEN: u32 = 0x0800_0000;
 
 fn system(name: &str) -> io::Result<Command> {
@@ -94,7 +97,29 @@ fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
     Ok(())
 }
 
-fn update(root: &Path, installed: &Release, status: &status::Status) -> io::Result<()> {
+fn offer_update(root:&Path,installed:&Release,tag:&str,status:&status::Status)->io::Result<bool> {
+    let remote=(||->io::Result<String> {
+        let stage=Stage::new(root)?;
+        let file=stage.dir.join(".update-notes.md");
+        download(&format!("{CHANGELOG_URL}/{tag}/CHANGELOG.md"),Some(&file),"6",changelog::MAX_NOTES_BYTES,status)?;
+        let bytes=file_store::read(&file,changelog::MAX_NOTES_BYTES)?;
+        String::from_utf8(bytes).map_err(io::Error::other)
+    })().unwrap_or_default();
+    if status.cancelled() {return Ok(false);}
+    let from=changelog::version(&installed.tag).ok_or_else(||io::Error::other("Invalid installed version"))?;
+    let through=changelog::version(tag).ok_or_else(||io::Error::other("Invalid available version"))?;
+    let notes=changelog::notes(&remote,from,through);
+    // Keep the child environment small and let the game display notes as plain text.
+    let notes:String=notes.chars().take(12_000).collect();
+    status.waiting_for_choice();
+    let subtitle=format!("{} -> {tag}",installed.tag);
+    let result=Command::new(installed.dir.join(GAME)).arg("--offer-update").current_dir(root)
+        .creation_flags(HIDDEN).env("ANTHILL_OFFER_VERSION",&subtitle)
+        .env("ANTHILL_OFFER_NOTES",notes).status()?;
+    Ok(changelog::choice(result.code()).unwrap_or_else(|_|desktop_error::confirm_update(&subtitle)))
+}
+
+fn update(root: &Path, installed: &Release, status: &status::Status, consent:bool) -> io::Result<()> {
     let latest = format!("{RELEASES_URL}/latest/download");
     let bytes = download(&format!("{latest}/{MANIFEST}"), None, "10", verification::MANIFEST_BYTES, status)?;
     // Fetch by the version URL after parsing only the canonical version field.
@@ -107,6 +132,10 @@ fn update(root: &Path, installed: &Release, status: &status::Status) -> io::Resu
     let (tag, checksum) = verification::manifest(&bytes, &signature)?;
     if release_install::parse_version(tag) <= release_install::parse_version(&installed.tag) {
         release_install::log(root, format!("Installed version {} is up to date.", installed.tag));
+        return Ok(());
+    }
+    if consent && !offer_update(root,installed,tag,status)? {
+        release_install::log(root, format!("Skipped {tag}. Playing installed version {}.",installed.tag));
         return Ok(());
     }
     status.downloading();
@@ -190,7 +219,7 @@ fn start() -> io::Result<()> {
     }
     if !offline {
         let status = status::Status::new(!only);
-        if let Err(failure) = update(root, &installed, &status) {
+        if let Err(failure) = update(root, &installed, &status, !only) {
             release_install::log(root, format!("Update unavailable. Installed version {}. {failure}", installed.tag));
             if only { return Err(failure); }
         }

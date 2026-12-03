@@ -368,6 +368,8 @@ impl Game {
         let toward = point(self.pos.x - ant.pos.x, self.pos.y - ant.pos.y);
         let frontal = toward.x * ant.heading.cos() + toward.y * ant.heading.sin()
             > distance(self.pos, ant.pos) * 0.55;
+        ant.rivet_flinch = self.tool == Tool::Riveter;
+        ant.hit_visual = FLINCH_TIME;
         if ant.shell_braced() && frontal {
             ant.hp = ant.hp.saturating_sub((damage / 3).max(1));
             ant.alerted = true;

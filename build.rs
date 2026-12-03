@@ -3,6 +3,7 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=assets/anthill.rc");
     println!("cargo:rerun-if-changed=assets/aardvarkland.ico");
+    println!("cargo:rerun-if-changed=assets/aardvarkland-defeated.ico");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

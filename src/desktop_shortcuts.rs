@@ -81,7 +81,7 @@ $uninstall = '"' + $launcher + '" --uninstall'
 foreach ($entry in @{
     DisplayName = 'Aardvarkland: Anthill'
     DisplayVersion = $version
-    DisplayIcon = $launcher + ',0'
+    DisplayIcon = $launcher + ',-102'
     Publisher = 'Aardvarkland'
     InstallLocation = $homePath
     UninstallString = $uninstall
@@ -169,7 +169,7 @@ try {
             Remove-Item -LiteralPath $entry.FullName -Force
         }
         if ($entry.PSIsContainer -and $entry.Name -match '^\.(setup-[0-9]+|aardvark-update-[0-9]+-[0-9]+|anthill-stage-[0-9]+-[0-9]+-[0-9]+)$') {
-            Remove-ManagedFiles $entry.FullName ($payload + $legacy)
+            Remove-ManagedFiles $entry.FullName ($payload + $legacy + @('.update-notes.md'))
             Remove-EmptyDir $entry.FullName
         }
     }
