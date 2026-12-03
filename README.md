@@ -2,13 +2,13 @@
 
 **You're an aardvark with a cigar, a long tongue, and an anthill full of trouble.**
 
-[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill/) · <a href="https://maxmilianbaron.github.io/Aardvarkland-Anthill/guide.html"><img src="media/readme/link-guide.svg" alt="Read the styled guide" height="34"></a>
+[**Download for your device**](https://maxmilianbaron.github.io/Aardvarkland-Anthill/)
 
 <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
 
 A single-player retro first-person shooter set beneath Aardvarkland. Fight through four campaign maps with your tongue, the Resonator and the pump-action Riveter. Hunt for hidden chambers and carry your gear into the next map.
 
-<a href="#desktop-installers"><img src="media/readme/link-desktop-installers.svg" alt="Desktop installers" height="34"></a> <a href="#controls"><img src="media/readme/link-controls.svg" alt="Controls" height="34"></a> <a href="#updates"><img src="media/readme/link-updates.svg" alt="Updates" height="34"></a> <a href="#gameplay"><img src="media/readme/link-gameplay.svg" alt="Gameplay" height="34"></a> <a href="#feedback"><img src="media/readme/link-feedback.svg" alt="Feedback" height="34"></a> <a href="#build-from-source"><img src="media/readme/link-build-from-source.svg" alt="Build from source" height="34"></a> <a href="#license"><img src="media/readme/link-license.svg" alt="License" height="34"></a>
+[Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Gameplay](#gameplay) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
 
 <a name="desktop-installers"></a>
 
