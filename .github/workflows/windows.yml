@@ -3,7 +3,9 @@ name: Windows build and checks
 on:
   push:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**/*.html', 'docs/**/*.css', 'docs/**/*.png', 'media/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**/*.html', 'docs/**/*.css', 'docs/**/*.png', 'media/**']
   workflow_dispatch:
 
 permissions:

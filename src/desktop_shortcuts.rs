@@ -21,11 +21,13 @@ const DESKTOP_CONTEXT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $homePath = $env:ANTHILL_SETUP_HOME
 $launcher = Join-Path $homePath 'Aardvarkland-Launcher.exe'
+function Get-LongPath([string]$path) {
+    if (!('Anthill.ShortcutPaths' -as [type])) {
 Add-Type -Namespace Anthill -Name ShortcutPaths -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
 public static extern uint GetLongPathName(string shortPath, System.Text.StringBuilder longPath, uint capacity);
 '@
-function Get-LongPath([string]$path) {
+    }
     $path = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($path))
     $buffer = New-Object Text.StringBuilder 32768
     $length = [Anthill.ShortcutPaths]::GetLongPathName($path, $buffer, [uint32]$buffer.Capacity)

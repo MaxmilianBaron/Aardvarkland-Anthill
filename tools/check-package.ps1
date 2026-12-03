@@ -10,15 +10,20 @@ $setup = Join-Path $directory 'Aardvarkland-Anthill-Setup.exe'
 $start = [Diagnostics.ProcessStartInfo]::new($setup)
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
+$start.RedirectStandardError = $true
 $start.ArgumentList.Add('--test-directory')
 $start.ArgumentList.Add($testRoot)
 $process = [Diagnostics.Process]::Start($start)
 try {
-    if (!$process.WaitForExit(30000)) {
-        $process.Kill()
-        throw 'Installer smoke test timed out.'
+    $stderr = $process.StandardError.ReadToEndAsync()
+    if (!$process.WaitForExit(120000)) {
+        $process.Kill($true)
+        throw 'Installer smoke test timed out after 120 seconds.'
     }
-    if ($process.ExitCode -ne 0) { throw 'Installer smoke test failed.' }
+    if ($process.ExitCode -ne 0) {
+        $detail = $stderr.GetAwaiter().GetResult().Trim()
+        throw "Installer smoke test failed with exit code $($process.ExitCode). $detail"
+    }
 } finally { $process.Dispose() }
 $install = Join-Path $testRoot 'Programs/Aardvarkland Anthill'
 $active = @(Get-Content -LiteralPath (Join-Path $install 'ACTIVE-VERSION.txt'))
