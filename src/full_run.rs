@@ -730,13 +730,13 @@ pub fn record_new_galleries()->Result<(),String> {
     encode_frames(&foundry::layout(),&frames,"E1M2-E1M4-New-Galleries.mp4",&rate,&rate,FPS)
 }
 
-fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
+fn relay_death_demo(map:&Map,fps:usize,starting_health:u8)->Result<Vec<Game>,String> {
     let mut g=Chapter::RELAY.begin(None);
     g.time=20.0;
     g.pos=point(16.5,19.5);
     g.view_floor=map.floor(g.pos);
     g.angle=0.0;
-    g.hp=45;
+    g.hp=starting_health;
     g.armor=0;
     for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
     g.ants[1]=Ant::warden(point(18.35,19.5));
@@ -770,6 +770,59 @@ fn relay_death_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
     println!("Damage reel: first hit at {:.2} s, death at {:.2} s, low HP shown for {:.2} s.",
         first_hit as f32/fps as f32,death as f32/fps as f32,low_frames as f32/fps as f32);
     Ok(frames)
+}
+
+pub fn record_portrait_damage()->Result<(),String> {
+    const FPS:usize=60;
+    let map=relay::layout();
+    let frames=relay_death_demo(&map,FPS,100)?;
+    let mut health:Vec<_>=frames.iter().map(|g|g.hp).collect();
+    health.dedup();
+    println!("Health progression: {health:?}");
+    encode_frames(&map,&frames,"Anthill-Portrait-Damage-100-to-0.mp4","3800k","3800k",FPS)
+}
+
+pub fn record_portrait_idle()->Result<(),String> {
+    const FPS:usize=60;
+    let map=relay::layout();
+    let mut g=Chapter::RELAY.begin(None);
+    g.time=3.2;
+    for ant in &mut g.ants { ant.hp=0; ant.shattered=true; }
+    let frames:Vec<_>=(0..6*FPS).map(|_| {
+        let frame=g.clone();
+        g.tick_world(&map,1.0/FPS as f32);
+        frame
+    }).collect();
+    encode_frames(&map,&frames,"Anthill-Portrait-Idle-Source.mp4","3800k","3800k",FPS)
+}
+
+pub fn record_portrait_sequence()->Result<(),String> {
+    const FPS:usize=60;
+    const SEGMENT_FRAMES:usize=192;
+    let map=relay::layout();
+    let mut scene=Chapter::RELAY.begin(None);
+    for ant in &mut scene.ants { ant.hp=0; ant.shattered=true; }
+    let mut frames=Vec::new();
+    for hp in [100,85,70,55,40,25,9] {
+        let mut g=scene.clone();
+        g.hp=hp;
+        g.time=5.85;
+        for i in 0..SEGMENT_FRAMES {
+            if i==127 {
+                g.hurt=combat::PLAYER_HURT_TIME;
+                g.portrait_hurt=combat::PORTRAIT_HURT_TIME;
+                g.hurt_side=1.0;
+            }
+            frames.push(g.clone());
+            g.tick_world(&map,1.0/FPS as f32);
+        }
+    }
+    scene.hp=0;
+    for i in 0..FPS*2 {
+        scene.death_age=(i as f32/FPS as f32).min(1.0);
+        frames.push(scene.clone());
+    }
+    encode_frames(&map,&frames,"Anthill-Portrait-Sequence-Source.mp4","3800k","3800k",FPS)
 }
 
 fn relay_profile_demo(map:&Map,fps:usize)->Result<Vec<Game>,String> {
@@ -1000,7 +1053,7 @@ pub fn record_relay()->Result<(),String> {
         first_shatter as f32/CAPTURE_FPS as f32,frames.len() as f32/CAPTURE_FPS as f32);
     frames.extend(relay_profile_demo(&map,CAPTURE_FPS)?);
     println!("Damage reel starts at {:.2} s.",frames.len() as f32/CAPTURE_FPS as f32);
-    frames.extend(relay_death_demo(&map,CAPTURE_FPS)?);
+    frames.extend(relay_death_demo(&map,CAPTURE_FPS,45)?);
     let bitrate=discord_rate(frames.len(),CAPTURE_FPS);
     encode_frames(&map,&frames,"previews/Aardvarkland-The-Echo-Relay-Species-100percent.mp4",&bitrate,&bitrate,CAPTURE_FPS)
 }

@@ -5,21 +5,38 @@ pub(super) const STATUS_Y:i32=506;
 const PORTRAIT_W:usize=192;
 const PORTRAIT_H:usize=144;
 const PORTRAIT_BYTES:usize=PORTRAIT_W*PORTRAIT_H*4;
-const PORTRAITS:&[u8;PORTRAIT_BYTES*8]=include_bytes!("../assets/hud-aardvark-expressions.bgra");
+const LIVING_PORTRAITS:usize=7;
+const DEFEATED_PORTRAIT:usize=LIVING_PORTRAITS;
+const PORTRAITS:&[u8;PORTRAIT_BYTES*(1+LIVING_PORTRAITS*5)]=include_bytes!("../assets/hud-aardvark-unified.bgra");
+const BLEEDING:&[u8;PORTRAIT_BYTES*4]=include_bytes!("../assets/hud-aardvark-bleeding.bgra");
 
-const PORTRAIT_EMBERS:[(f32,f32);8]=[(19.71,117.45),(20.15,117.32),(16.11,117.32),(20.35,117.12),(20.15,117.06),(0.00,0.00),(15.29,118.69),(16.06,117.93)];
+const PORTRAIT_EMBER:(f32,f32)=(21.5,113.5);
 
-fn portrait_index(hp:u8,hurt:f32)->usize {
+fn portrait_index(hp:u8)->usize {
     match hp {
-        0=>5,
-        61.. if hurt>=0.10=>6,
-        1..=60 if hurt>=0.10=>7,
-        81.. =>0,
-        61..=80=>1,
-        41..=60=>2,
-        21..=40=>3,
-        1..=20=>4,
+        0=>DEFEATED_PORTRAIT,
+        86.. =>0,
+        71..=85=>1,
+        56..=70=>2,
+        41..=55=>3,
+        26..=40=>4,
+        10..=25=>5,
+        1..=9=>6,
     }
+}
+
+fn portrait_expression(tier:usize,reacting:bool,time:f32)->(usize,bool) {
+    if tier==DEFEATED_PORTRAIT { return (tier,false); }
+    let first=LIVING_PORTRAITS+1+tier*4;
+    if reacting { return (first+3,false); }
+    let blink=(time+1.15).rem_euclid(3.7);
+    if blink<0.18 {
+        return (first+usize::from((0.045..0.135).contains(&blink)),false);
+    }
+    if (7.4..7.8).contains(&time.rem_euclid(8.9)) {
+        return (first+2,true);
+    }
+    (tier,false)
 }
 pub(super) fn rect_on(frame:&mut [u32],stride:usize,rows:usize,x:i32,y:i32,w:i32,h:i32,color:u32) {
     let start=x.max(0).min(stride as i32) as usize;
@@ -107,51 +124,62 @@ impl StatusSurface<'_> {
     fn portrait(&mut self,g:&Game) {
         let dead=g.hp==0;
         let hurt=(g.hurt/0.22).clamp(0.0,1.0);
-        let pose=portrait_index(g.hp,g.hurt);
+        let reacting=g.portrait_hurt>0.0;
+        let tier=portrait_index(g.hp);
+        let (pose,drawing)=portrait_expression(tier,reacting,g.time);
         let sprite=&PORTRAITS[pose*PORTRAIT_BYTES..(pose+1)*PORTRAIT_BYTES];
+        let bleeding=(dead || tier==LIVING_PORTRAITS-1).then(|| {
+            let phase=if dead { 3 } else { (g.time*4.0) as usize%3 };
+            &BLEEDING[phase*PORTRAIT_BYTES..(phase+1)*PORTRAIT_BYTES]
+        });
         self.rect(468,STATUS_Y,120,88,0x261815);
-        self.rect(469,STATUS_Y+1,118,86,if dead || hurt>0.0 {0xa34b46} else {0x9a6346});
+        self.rect(469,STATUS_Y+1,118,86,if dead || reacting {0xa34b46} else {0x9a6346});
         self.rect(470,STATUS_Y+2,116,84,if dead {0x21151d} else {0x342322});
         let stride=self.width();
         let left=self.x(470);
         let top=self.y(STATUS_Y+2);
         let width=self.x(586)-left;
         let height=self.y(STATUS_Y+86)-top;
-        let center_x=PORTRAIT_W as f32*0.5;
-        let center_y=PORTRAIT_H as f32*0.5;
-        let angle=if dead {-0.14} else {0.07*hurt*g.hurt_side};
-        let (sin,cos)=angle.sin_cos();
-        let shift_x=5.0*g.hurt_side*hurt;
-        let shift_y=if dead {12.0} else {3.0*hurt};
+        let shift_x=if dead {0.0} else {3.0*g.hurt_side*hurt};
+        let shift_y=if dead {
+            let fall=(g.death_age/0.30).clamp(0.0,1.0);
+            12.0*fall*fall
+        } else {
+            2.0*hurt
+        };
+        let scale_x=PORTRAIT_W as f32/width as f32;
+        let scale_y=PORTRAIT_H as f32/height as f32;
         for dy in 0..height {
             for dx in 0..width {
-                let x=dx as f32*PORTRAIT_W as f32/width as f32-center_x-shift_x;
-                let y=dy as f32*PORTRAIT_H as f32/height as f32-center_y-shift_y;
-                let sx=center_x+cos*x+sin*y;
-                let sy=center_y-sin*x+cos*y;
+                let sx=dx as f32*scale_x-shift_x;
+                let sy=dy as f32*scale_y-shift_y;
                 if !(0.0..PORTRAIT_W as f32).contains(&sx) || !(0.0..PORTRAIT_H as f32).contains(&sy) { continue; }
                 let source=(sy as usize*PORTRAIT_W+sx as usize)*4;
-                let alpha=u32::from(render::sprite_alpha(sprite[source+3]));
-                if alpha==0 { continue; }
                 let pixel=&mut self.frame[(top+dy)*stride+left+dx];
-                let blend=|channel:usize,shift:u32| {
-                    let base=(*pixel>>shift)&255;
-                    (u32::from(sprite[source+channel])*alpha+base*(255-alpha)+127)/255
+                let composite=|pixel:&mut u32,layer:&[u8],alpha:u32| {
+                    if alpha==0 { return; }
+                    let blend=|channel:usize,shift:u32| {
+                        let base=(*pixel>>shift)&255;
+                        (u32::from(layer[source+channel])*alpha+base*(255-alpha)+127)/255
+                    };
+                    *pixel=rgb(blend(2,16),blend(1,8),blend(0,0));
                 };
-                *pixel=rgb(blend(2,16),blend(1,8),blend(0,0));
+                composite(pixel,sprite,u32::from(render::sprite_alpha(sprite[source+3])));
+                if let Some(layer)=bleeding {
+                    composite(pixel,layer,u32::from(layer[source+3]));
+                }
             }
         }
         if !dead {
-            let (ember_x,ember_y)=PORTRAIT_EMBERS[pose];
-            let (x,y)=(ember_x-center_x,ember_y-center_y);
-            let tip_x=(center_x+cos*x-sin*y+shift_x)*width as f32/PORTRAIT_W as f32;
-            let tip_y=(center_y+sin*x+cos*y+shift_y)*height as f32/PORTRAIT_H as f32;
-            self.cigar_smoke(left,top,width,height,tip_x,tip_y,g.time);
+            let (ember_x,ember_y)=PORTRAIT_EMBER;
+            let tip_x=(ember_x+shift_x)/scale_x;
+            let tip_y=(ember_y+shift_y)/scale_y;
+            self.cigar_smoke(left,top,width,height,tip_x,tip_y,g.time,drawing);
         }
     }
 
     fn cigar_smoke(&mut self,left:usize,top:usize,width:usize,height:usize,
-                   tip_x:f32,tip_y:f32,time:f32) {
+                   tip_x:f32,tip_y:f32,time:f32,drawing:bool) {
         let scale=self.factor as f32;
         let stride=self.width();
         for offset in [0.0,0.5] {
@@ -159,7 +187,7 @@ impl StatusSurface<'_> {
             let x=tip_x+scale*(-age*5.0-(age*4.6).sin()*1.3);
             let y=tip_y-scale*(1.0+age*15.0);
             let radius=scale*(0.8+age*1.65);
-            let opacity=0.34*(1.0-age)*(age*7.0).min(1.0);
+            let opacity=(if drawing {0.52} else {0.34})*(1.0-age)*(age*7.0).min(1.0);
             for row in ((y-radius).floor() as i32).max(0)..((y+radius).ceil() as i32).min(height as i32) {
                 for col in ((x-radius).floor() as i32).max(0)..((x+radius).ceil() as i32).min(width as i32) {
                     let distance=((col as f32+0.5-x)/radius).powi(2)
@@ -178,17 +206,17 @@ impl StatusSurface<'_> {
 
     fn falling_cigar(&mut self,age:f32) {
         if age>=0.43 { return; }
-        let (ember_x,ember_y)=PORTRAIT_EMBERS[4];
+        let (ember_x,ember_y)=PORTRAIT_EMBER;
         let x=470.0+ember_x*116.0/PORTRAIT_W as f32-age*13.0;
         let y=STATUS_Y as f32+2.0+ember_y*84.0/PORTRAIT_H as f32+89.0*age*age+age*12.0;
         let angle= -0.75+age*5.7;
         let (sin,cos)=angle.sin_cos();
         for n in 0..7 {
-            let t=n as f32-2.0;
+            let t=n as f32;
             let row=(y+sin*t) as i32;
             if row>=STATUS_Y+86 { continue; }
             self.rect((x+cos*t) as i32,row,2,2,match n {
-                0=>0xd17348,1=>0x867169,2=>0x59423c,_=>0x806454,
+                0=>0xffa245,1=>0xb95d26,2=>0x867169,_=>0x754a35,
             });
         }
     }

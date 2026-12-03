@@ -22,6 +22,7 @@ pub(super) const RIVETER_RELOAD_TIME: f32 = 0.92;
 const RIVETER_PELLET_DAMAGE: u8 = 10;
 const RIVETER_SPREAD: [f32; 7] = [-0.22, -0.146, -0.073, 0.0, 0.073, 0.146, 0.22];
 pub(super) const PLAYER_HURT_TIME: f32 = 0.22;
+pub(super) const PORTRAIT_HURT_TIME: f32 = 0.50;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Tool {
@@ -422,6 +423,7 @@ impl Game {
             self.sound.get_or_insert(Sound::RivetRack);
         }
         self.hurt = (self.hurt - dt).max(0.0);
+        self.portrait_hurt = (self.portrait_hurt - dt).max(0.0);
         self.pickup_flash = self
             .pickup_flash
             .and_then(|(color, left)| (left > dt).then_some((color, left - dt)));
@@ -476,6 +478,7 @@ impl Game {
                 if distance(self.pos, next) < 0.24 && (height - standing - 0.42).abs() < 0.34 {
                     absorb_damage(&mut self.hp, &mut self.armor, ACID_DAMAGE);
                     self.hurt = PLAYER_HURT_TIME;
+                    self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side = (acid.velocity.x * self.angle.sin()
                         - acid.velocity.y * self.angle.cos())
                     .clamp(-1.0, 1.0);

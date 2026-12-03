@@ -14,15 +14,15 @@ The launcher verifies signed updates and keeps the previous playable build avail
 
 <h2><img src="media/gameplay-heading.png" alt="Gameplay" width="224"></h2>
 
-https://github.com/user-attachments/assets/5f5b07af-8b05-477f-b036-514e4a314829
+https://github.com/user-attachments/assets/51ef11a4-1ea4-4944-9e24-aa74e226b37c
 
 This demo contains stylized insect violence and gore.
 
 | <img src="media/label-worker.png" alt="Resonator against a worker" width="437"> | <img src="media/label-warden.png" alt="Riveter against a Warden" width="404"> |
 | --- | --- |
-| ![Resonator aimed at a worker ant](media/v0.1.16-resonator-worker.jpg) | ![Riveter cycling beside an armored Warden](media/v0.1.16-riveter-warden.jpg) |
+| ![Resonator aimed at a worker ant](media/v0.1.17-resonator-worker.jpg) | ![Riveter cycling beside an armored Warden](media/v0.1.17-riveter-warden.jpg) |
 | <img src="media/label-guard.png" alt="Riveter against a guard" width="388"> | <img src="media/label-spitter.png" alt="Acid spitter in profile" width="388"> |
-| ![Riveter cycling as a guard closes in](media/v0.1.16-riveter-guard.jpg) | ![An acid spitter launching a projectile](media/v0.1.16-acid-spitter.jpg) |
+| ![Riveter cycling as a guard closes in](media/v0.1.17-riveter-guard.jpg) | ![An acid spitter launching a projectile](media/v0.1.17-acid-spitter.jpg) |
 
 ## Feedback
 

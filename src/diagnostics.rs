@@ -149,9 +149,11 @@ fn check_feedback()->Result<(),String> {
     }
     let mut frame=vec![0;WIDTH*HEIGHT];
     let mut portraits=Vec::new();
-    for (hp,hurt) in [(100,0.0),(100,0.22),(65,0.0),(40,0.0),(15,0.0),(0,0.0)] {
+    for (hp,hurt) in [(100,0.0),(100,0.22),(85,0.0),(70,0.0),(55,0.0),
+                      (40,0.0),(25,0.0),(9,0.0),(9,0.22),(0,0.0)] {
         g.hp=hp;
         g.hurt=hurt;
+        g.portrait_hurt=hurt;
         render_status(&mut frame,&g,true,1);
         let portrait=frame.chunks_exact(WIDTH).skip(STATUS_Y as usize+2)
             .flat_map(|row|row[470..586].iter().copied()).collect::<Vec<_>>();
@@ -166,7 +168,18 @@ fn check_feedback()->Result<(),String> {
     if at_death==frame[..HUD as usize*WIDTH] {
         return Err("The death camera never descends".into());
     }
-    println!("Four silhouettes, shattering for all species, six portrait states and the death camera verified.");
+    let mut timing=Game::new();
+    timing.hurt=combat::PLAYER_HURT_TIME;
+    timing.portrait_hurt=combat::PORTRAIT_HURT_TIME;
+    timing.tick_combat_timers(0.30);
+    if timing.hurt!=0.0 || timing.portrait_hurt<=0.0 {
+        return Err("The portrait reaction should outlast the screen flash".into());
+    }
+    timing.tick_combat_timers(0.21);
+    if timing.portrait_hurt!=0.0 {
+        return Err("The portrait reaction did not expire".into());
+    }
+    println!("Four silhouettes, shattering for all species, portrait tiers and the death camera verified.");
     Ok(())
 }
 
@@ -736,11 +749,12 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-portraits") => {
             let map=relay::layout();
             let mut g=Chapter::RELAY.begin(None);
-            for (index,(hp,hurt)) in [(100,0.0),(75,0.0),(55,0.0),(35,0.0),(15,0.0),
-                                      (0,0.0),(86,0.19),(28,0.19)].into_iter().enumerate() {
+            for (index,(hp,hurt)) in [(100,0.0),(85,0.0),(70,0.0),(55,0.0),(40,0.0),
+                                      (25,0.0),(9,0.0),(0,0.0),(86,0.19),(9,0.19)].into_iter().enumerate() {
                 g.hp=hp;
                 g.hurt=hurt;
-                g.hurt_side=if index==6 {-1.0} else {1.0};
+                g.portrait_hurt=hurt;
+                g.hurt_side=if hp==86 {-1.0} else {1.0};
                 g.death_age=0.6;
                 let mut frame=vec![0;WIDTH*HEIGHT];
                 render(&map,&g,&mut frame,false,true);
@@ -795,6 +809,9 @@ pub(super) fn run()->Result<(),String> {
         Some("--record-weapons") => full_run::record_weapons()?,
         Some("--record-spitter-motion") => full_run::record_spitter_motion()?,
         Some("--record-warden-motion") => full_run::record_warden_motion()?,
+        Some("--record-portrait-damage") => full_run::record_portrait_damage()?,
+        Some("--record-portrait-idle") => full_run::record_portrait_idle()?,
+        Some("--record-portrait-sequence") => full_run::record_portrait_sequence()?,
         Some("--record-ant-reactions") => full_run::record_ant_reactions()?,
         Some("--check-fps") => full_run::check_fps()?,
         Some("--record-arena") => record(&map).map_err(|e|e.to_string())?,

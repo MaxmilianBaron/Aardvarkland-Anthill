@@ -1,3 +1,10 @@
+## v0.1.17
+
+- Seven health tiers with consistent portrait proportions.
+- Idle blinking, cigar draws and a longer wide-eyed hit reaction.
+- Critical bruises and bleeding below 10% health.
+- The defeated portrait drops and the cigar falls separately.
+
 ## v0.1.16
 
 - Resonator grip aligned above and below the paw.

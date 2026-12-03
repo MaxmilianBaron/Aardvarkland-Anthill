@@ -10,6 +10,7 @@ pub(super) struct Game {
     pub(super) view_floor:f32, pub(super) velocity:Point, pub(super) gait:f32, pub(super) stride:f32, pub(super) lean:f32, pub(super) sound:Option<Sound>, pub(super) ant_sound:Option<Sound>, pub(super) tool:Tool, pub(super) next_tool:Option<Tool>, pub(super) swap:f32, pub(super) owned:bool, pub(super) ammo:u8, pub(super) riveter:bool, pub(super) rivets:u8,  pub(super) rivet_reload:f32, pub(super) cache:bool, pub(super) time:f32, pub(super) door:f32,
     pub(super) collected:Vec<bool>, pub(super) secret_progress:Vec<(f32,bool)>, pub(super) secret_notice:Option<(&'static str,f32)>, pub(super) armory_door:f32, pub(super) cache_door:f32, pub(super) core_gate:f32, pub(super) lift_gate:f32, pub(super) lift_timer:f32,
     pub(super) lift_ride:f32, pub(super) lift_found:bool, pub(super) armory_found:bool,
+    pub(super) portrait_hurt:f32,
 }
 impl Game {
     pub(super) fn new()->Self { Chapter::BURROW.begin(None) }
@@ -22,7 +23,7 @@ impl Game {
              view_floor:map.geometry.floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,
              tool:Tool::Tongue,next_tool:None,swap:0.0,owned:false,ammo:0,riveter:false,rivets:0,rivet_reload:0.0,cache:false,time:0.0,door:0.0,
              collected:vec![false;map.pickups.len()],secret_progress:vec![(0.0,false);map.secrets.len()],secret_notice:None,armory_door:0.0,cache_door:0.0,core_gate:0.0,lift_gate:0.0,lift_timer:0.0,
-             lift_ride:0.0,lift_found:false,armory_found:false}
+             lift_ride:0.0,lift_found:false,armory_found:false,portrait_hurt:0.0}
     }
     pub(super) fn secrets(&self)->usize {
         [self.armory_found,self.cache,self.lift_found].into_iter().filter(|found|*found).count()

@@ -1,5 +1,5 @@
 use super::audio::{AntSound, Sound};
-use super::combat::{absorb_damage, death_slime, Acid, PLAYER_HURT_TIME};
+use super::combat::{absorb_damage, death_slime, Acid, PLAYER_HURT_TIME, PORTRAIT_HURT_TIME};
 use super::maps::{Activation, ActivationState};
 use super::world::{
     body_blocks, distance, point, route, solid, visible, walk_blocked, Map, Point, H,
@@ -364,6 +364,7 @@ impl Game {
                     let damage=if ant.patrol { (damage/3).max(1) } else { damage };
                     absorb_damage(&mut self.hp, &mut self.armor, damage);
                     self.hurt = PLAYER_HURT_TIME;
+                    self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side =
                         (vy * self.angle.cos() - vx * self.angle.sin()).clamp(-1.0, 1.0);
                     self.ant_sound
