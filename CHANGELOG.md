@@ -1,3 +1,11 @@
+## v0.1.22
+
+- Patrols are present from the start, so sprinting through a room no longer makes a group of ants appear around you. Nearby patrols engage one at a time when they see you and react immediately if hit.
+- Reinforcements triggered by objectives and doors arrive one at a time, at least 0.75 seconds apart. This includes all 13 reinforcements after you pick up the Signal Vault core.
+- Soil breaks first and ants climb out in four stages. Emergence animations do not overlap, and burrows remain visible after the ants leave.
+- Restored the two visible claws and repaired the Resonator's grip sprite. Its blue flash now starts at the muzzle throughout recoil.
+- The Resonator fires every 0.40 seconds and the Riveter every 1.05 seconds. The Riveter keeps its pump animation and sound.
+
 ## v0.1.21
 
 - The Gear panel uses a two-by-two grid when all four weapons are available, keeping each slot inside the HUD.

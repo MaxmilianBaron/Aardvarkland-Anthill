@@ -128,15 +128,16 @@ impl Scene {
         self.open_burrows.fill(None);
         let definition=g.chapter.definition();
         let mut mark=|pos:Point,remaining:f32,opened:bool| {
-            if opened || remaining<=0.0 {
+            if opened || remaining<=enemy_ai::BURROW_CLIMB_TIME {
                 let (x,y)=(pos.x.floor() as usize,pos.y.floor() as usize);
                 self.open_burrows[y*W+x]=Some(pos);
             }
-            if remaining<=0.0 { return; }
+            const SOIL_ANIMATION_TIME:f32=0.92;
+            let elapsed=enemy_ai::EMERGENCE_TIME-remaining;
+            if elapsed>=SOIL_ANIMATION_TIME { return; }
             let (x,z)=project(pos);
             if z<=0.1 { return; }
-            let progress=1.0-remaining/enemy_ai::EMERGENCE_TIME;
-            let phase=((progress*4.0) as usize).min(3);
+            let phase=((elapsed*4.0/SOIL_ANIMATION_TIME) as usize).min(3);
             self.burrows.push((pos,x,z,phase));
         };
         for (index,spawn) in definition.spawns.iter().enumerate() {
@@ -155,7 +156,7 @@ impl Scene {
         }
         self.actors.clear();
         for (i,ant) in g.ants.iter().enumerate() {
-            if ant.shattered || !g.enemy_active(i) { continue; }
+            if ant.shattered || !g.enemy_active(i) || ant.emergence>enemy_ai::BURROW_CLIMB_TIME { continue; }
             let (x,z)=project(ant.pos);
             if z>0.1 {
                 let view=(g.pos.y-ant.pos.y).atan2(g.pos.x-ant.pos.x);
@@ -527,7 +528,7 @@ impl Scene {
             let ant_h=ant_w*0.85*pose.height;
             let bottom=cy+focal*(self.floor+0.56-self.map.floor(ant.pos))/z;
             let baseline=87.0/88.0;
-            let top=bottom-ant_h*baseline;
+            let top=bottom-ant_h*(baseline-pose.below_ground);
             let sx=(((x as f32-ant_x+ant_w*0.5)/ant_w*ant_w_px as f32) as usize).min(ant_w_px-1);
             let sx=if mirror {ant_w_px-1-sx} else {sx};
             for y in top.max(0.0) as usize..bottom.min(hud as f32) as usize {

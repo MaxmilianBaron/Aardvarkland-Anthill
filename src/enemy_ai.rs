@@ -15,9 +15,14 @@ pub(super) const GUARD_BITE: u8 = 20;
 const SPIT_INTERVAL: f32 = 1.45;
 const SPIT_RECOVERY: f32 = 2.10;
 const BITE_RECOVERY: f32 = 1.35;
-pub(super) const EMERGENCE_TIME: f32 = 0.62;
+pub(super) const BURROW_WARNING_TIME: f32 = 0.42;
+pub(super) const BURROW_CLIMB_TIME: f32 = 1.24;
+pub(super) const EMERGENCE_TIME: f32 = BURROW_WARNING_TIME + BURROW_CLIMB_TIME;
+pub(super) const BURROW_INTERVAL: f32 = EMERGENCE_TIME + 0.75;
 const BURROW_TRIGGER: f32 = 4.65;
 const BURROW_CLEARANCE: f32 = 3.55;
+const PATROL_WAKE_RANGE: f32 = 4.5;
+pub(super) const ENCOUNTER_INTERVAL: f32 = 0.75;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EnemyTactics {
     Pursuit,
@@ -32,6 +37,7 @@ pub(super) struct Ant {
     pub(super) recovery: f32,
     pub(super) guard: bool,
     pub(super) patrol: bool,
+    pub(super) dormant: bool,
     pub(super) warden: bool,
     pub(super) lockkeeper: bool,
     pub(super) shattered: bool,
@@ -88,6 +94,7 @@ impl Ant {
             recovery: 0.0,
             guard,
             patrol: false,
+            dormant: false,
             warden: false,
             lockkeeper: false,
             shattered: false,
@@ -271,7 +278,82 @@ fn combat_position(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::{InputFrame, STEP};
     use crate::Chapter;
+
+    #[test]
+    fn sprint_past_patrols_wakes_them_in_order_without_creating_bodies() {
+        let chapter=Chapter::VAULT;
+        let map=chapter.layout();
+        let mut game=chapter.begin(None);
+        let patrols=chapter.definition().spawns.iter().enumerate()
+            .filter_map(|(index,spawn)|matches!(spawn.when,Activation::Nearby).then_some(index))
+            .collect::<Vec<_>>();
+        assert!(patrols.iter().all(|&index|game.enemy_active(index) && game.ants[index].dormant));
+        let entry=point(25.15,42.80);
+        game.pos=entry;
+        game.angle=0.0;
+        let mut last_wake=None;
+        let mut woken=0;
+        for frame in 0..120 {
+            game.step_player(&map,InputFrame{forward:1.0,sprint:true,..InputFrame::default()});
+            let awake=patrols.iter().filter(|&&index|!game.ants[index].dormant).count();
+            if awake>woken {
+                assert_eq!(awake,woken+1);
+                assert!(last_wake.is_none_or(|last|frame-last>=45));
+                last_wake=Some(frame);
+                woken=awake;
+            }
+        }
+        assert!(game.pos.x-entry.x>9.0, "sprint ended at {:?}",game.pos);
+        assert!(woken>=2, "sprint only passed {woken} patrols");
+    }
+
+    #[test]
+    fn a_dormant_patrol_blocks_movement_and_wakes_immediately_when_hit() {
+        let chapter=Chapter::VAULT;
+        let map=chapter.layout();
+        let mut game=chapter.begin(None);
+        let index=chapter.definition().spawns.iter()
+            .position(|spawn|matches!(spawn.when,Activation::Nearby)).unwrap();
+        for (i,ant) in game.ants.iter_mut().enumerate() {
+            if i!=index {ant.hp=0;}
+        }
+        let spot=game.ants[index].pos;
+        game.pos=point(spot.x-1.10,spot.y);
+        game.angle=0.0;
+        game.walk_player(&map,1.10,0.0);
+        assert!(game.pos.x<spot.x-0.4 && game.ants[index].dormant);
+        game.encounter_delay=ENCOUNTER_INTERVAL;
+        game.owned=true;
+        game.ammo=1;
+        game.tool=crate::combat::Tool::Resonator;
+        let hp=game.ants[index].hp;
+        game.attack(&map);
+        assert!(game.ants[index].hp<hp && !game.ants[index].dormant);
+        assert_eq!(game.ants[index].last_seen,Some(game.pos));
+    }
+
+    #[test]
+    fn vault_core_releases_its_reinforcements_one_at_a_time() {
+        let chapter=Chapter::VAULT;
+        let mut game=chapter.begin(None);
+        let objective_foes=chapter.definition().spawns.iter().enumerate()
+            .filter_map(|(index,spawn)|matches!(spawn.when,Activation::Objective).then_some(index))
+            .collect::<Vec<_>>();
+        assert!(objective_foes.len()>10);
+        let count=|game:&Game|objective_foes.iter().filter(|&&index|game.enemy_active(index)).count();
+        assert_eq!(count(&game),0);
+        game.pos=crate::signal_vault::CORE;
+        game.objective();
+        game.objective();
+        assert_eq!(count(&game),1);
+        let map=game.level(&chapter.layout());
+        for _ in 0..44 {game.tick_enemies(&map,STEP);}
+        assert_eq!(count(&game),1);
+        game.tick_enemies(&map,STEP);
+        assert_eq!(count(&game),2);
+    }
 
     #[test]
     fn buried_ants_reserve_space_and_wait_before_attacking() {
@@ -323,7 +405,9 @@ mod tests {
         assert!(!game.enemy_active(first));
         assert!(game.enemy_active(first+1));
         assert!(!game.enemy_active(first+2));
-        assert_eq!(game.wave_delay,1.15);
+        assert_eq!(game.wave_delay,BURROW_INTERVAL);
+        game.tick_waves(&map);
+        assert!(!game.enemy_active(first));
 
         game.wave_delay=0.0;
         game.tick_waves(&map);
@@ -335,23 +419,32 @@ mod tests {
 }
 
 impl Game {
+    fn start_burrow(&mut self, index: usize) {
+        self.active_ants[index] = true;
+        self.ants[index].emergence = EMERGENCE_TIME;
+        self.wave_delay = BURROW_INTERVAL;
+        self.ant_sound.get_or_insert(Sound::Burrow);
+    }
+
     pub(super) fn enemy_active(&self, index: usize) -> bool {
+        // A dormant patrol already has a body. Only its decision-making is paused.
         self.active_ants.get(index).copied().unwrap_or(false)
     }
     pub(super) fn activate_ants(&mut self, allow_buried: bool) {
+        if self.hp==0 { return; }
         let requirements = ActivationState::from_game(self);
         for (index, spawn) in self.chapter.definition().spawns.iter().enumerate() {
             let ant = &self.ants[index];
+            if self.active_ants[index] || ant.hp==0 { continue; }
             let buried = matches!(spawn.when, Activation::Buried);
-            if self.active_ants[index] || (buried && ant.hp == 0) { continue; }
             let range = distance(ant.pos, self.pos);
-            let nearby = match spawn.when {
-                Activation::Nearby => range <= 2.35,
-                Activation::Buried => allow_buried && self.wave_delay==0.0 && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&range),
-                _ => false,
+            let ready = if buried {
+                allow_buried && self.wave_delay==0.0 && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&range)
+            } else {
+                self.encounter_delay==0.0 && requirements.met(spawn.when)
             };
-            if !(nearby || requirements.met(spawn.when)) { continue; }
-            let has_room = distance(ant.pos, self.pos) >= ant.radius() + PLAYER_RADIUS
+            if !ready { continue; }
+            let has_room = range >= ant.radius() + PLAYER_RADIUS
                 && self
                     .ants
                     .iter()
@@ -362,13 +455,27 @@ impl Game {
                             || distance(ant.pos, other.pos) >= ant.radius() + other.radius()
                     });
             if has_room {
-                self.active_ants[index] = true;
                 if buried {
-                    self.ants[index].emergence = EMERGENCE_TIME;
-                    self.wave_delay = 1.15;
-                    self.ant_sound.get_or_insert(Sound::Burrow);
+                    self.start_burrow(index);
+                } else {
+                    self.active_ants[index] = true;
+                    self.encounter_delay = ENCOUNTER_INTERVAL;
                 }
             }
+        }
+    }
+
+    fn wake_nearest_patrol(&mut self, map: &Map) {
+        if self.encounter_delay>0.0 || self.hp==0 { return; }
+        let nearest=self.ants.iter().enumerate()
+            .filter(|(index,ant)|self.active_ants[*index] && ant.dormant && ant.hp>0)
+            .map(|(index,ant)|(index,distance(self.pos,ant.pos)))
+            .filter(|&(index,range)|range<PATROL_WAKE_RANGE
+                && visible(map,self.ants[index].pos,self.pos,self.core))
+            .min_by(|a,b|a.1.total_cmp(&b.1));
+        if let Some((index,_))=nearest {
+            self.ants[index].dormant=false;
+            self.encounter_delay=ENCOUNTER_INTERVAL;
         }
     }
 
@@ -394,10 +501,7 @@ impl Game {
                         })
                 });
                 if let Some(index)=ready {
-                    self.active_ants[index]=true;
-                    self.ants[index].emergence=EMERGENCE_TIME;
-                    self.ant_sound.get_or_insert(Sound::Burrow);
-                    self.wave_delay=1.15;
+                    self.start_burrow(index);
                     return;
                 }
             }
@@ -408,8 +512,10 @@ impl Game {
     pub(super) fn tick_enemies(&mut self, map: &Map, dt: f32) {
         self.spit_cd = (self.spit_cd - dt).max(0.0);
         self.wave_delay=(self.wave_delay-dt).max(0.0);
+        self.encounter_delay=if self.encounter_delay<=dt+0.000_001 {0.0} else {self.encounter_delay-dt};
         self.activate_ants(true);
         self.tick_waves(map);
+        self.wake_nearest_patrol(map);
         let tactical = self.chapter.definition().enemy_tactics == EnemyTactics::Tactical;
         let active_ants = &self.active_ants;
         for i in 0..self.ants.len() {
@@ -429,7 +535,7 @@ impl Game {
                 }
                 continue;
             }
-            if !active_ants[i] {
+            if !active_ants[i] || ant.dormant {
                 continue;
             }
             if ant.emergence > 0.0 {

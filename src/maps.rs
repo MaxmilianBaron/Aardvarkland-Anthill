@@ -198,6 +198,7 @@ impl Spawn {
         };
         if matches!(self.when,Activation::Nearby | Activation::Buried) {
             ant.patrol=true;
+            ant.dormant=matches!(self.when,Activation::Nearby);
             if !ant.warden && !ant.spitter { ant.hp=if ant.guard {42} else {28}; }
         }
         ant

@@ -422,6 +422,8 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
 
     g.pos=lever_stand;
     g.angle=0.0;
+    g.ants[4]=SPAWNS[4].create();
+    g.ants[5]=SPAWNS[5].create();
     require(!g.enemy_active(5) && g.use_control(&map),"The service lever or ambush is unavailable")?;
     require(solid(&g.level(&map),EXIT.0 as i32,EXIT.1 as i32,false),"Service gate skips its animation")?;
     let red=|color:u32| (color>>16)&255;
@@ -432,8 +434,10 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
         "Lever turns green before the service gate opens")?;
     for _ in 0..45 { g.tick_world(&map,0.02); }
     let open=g.level(&map);
-    require(g.enemy_active(5) && !route(&open,lever_stand,shaft,false).is_empty(),
-        "The service gate fails to expose the exit and ambush")?;
+    require(g.enemy_active(4) && !g.enemy_active(5) && !route(&open,lever_stand,shaft,false).is_empty(),
+        "The service gate fails to expose the exit or staggers its ambush incorrectly")?;
+    g.tick_world(&open,enemy_ai::ENCOUNTER_INTERVAL);
+    require(g.enemy_active(5),"The second service gate reinforcement never joins")?;
     g.pos=shaft;
     g.objective();
     require(g.finished,"The foundry cannot be completed")?;

@@ -318,6 +318,7 @@ pub(super) fn right_paw(frame:&mut [u32],left:i32,top:i32,tilt:f32,shot:f32,cont
     const WIDTH_ON_SCREEN:i32=139;
     const HEIGHT_ON_SCREEN:i32=139;
     const PIVOT:(f32,f32)=(69.0,116.0);
+    const MUZZLE_TEXEL:(f32,f32)=(35.5,4.0);
     let stride=WIDTH*factor;
     let scale=factor as i32;
     let (sin,cos)=tilt.sin_cos();
@@ -375,8 +376,10 @@ pub(super) fn right_paw(frame:&mut [u32],left:i32,top:i32,tilt:f32,shot:f32,cont
             *out=rgb(mix(2),mix(1),mix(0));
         }
     }
-    let (sx,sy)=(36.0-PIVOT.0,3.0-PIVOT.1);
-    (left+((PIVOT.0+sx*cos-sy*sin)*factor as f32) as i32,top+((PIVOT.1+sx*sin+sy*cos)*factor as f32) as i32)
+    let sx=(MUZZLE_TEXEL.0+0.5)*WIDTH_ON_SCREEN as f32/116.0-0.5-PIVOT.0;
+    let sy=(MUZZLE_TEXEL.1+0.5)*HEIGHT_ON_SCREEN as f32/116.0-0.5-PIVOT.1;
+    (left+((PIVOT.0+sx*cos-sy*sin)*factor as f32).round() as i32,
+        top+((PIVOT.1+sx*sin+sy*cos)*factor as f32).round() as i32)
 }
 pub(super) fn clay_door(edge:Hit,v:f32)->u32 {
     let u=edge.along.rem_euclid(1.0);
@@ -483,9 +486,14 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         let tilt=lowered*0.20+g.lean*0.035;
         let (mx,my)=right_paw(frame,left*scale,top*scale,tilt,shot,(kick-rise).max(0.0)+11.0,factor);
         if flash {
+            let (sin,cos)=tilt.sin_cos();
             for y in 0..11i32 {
                 let half=(5-y/2).max(1);
-                rect_on(frame,stride,rows,mx-half*scale,my-y*scale,(half*2+1)*scale,scale,if y<6 {0xdcf8ff} else {0x75c7e9});
+                let offset=(y*scale) as f32;
+                let center=mx+(offset*sin).round() as i32;
+                let row=my-(offset*cos).round() as i32;
+                rect_on(frame,stride,rows,center-half*scale,row,(half*2+1)*scale,scale,
+                    if y<6 {0xdcf8ff} else {0x75c7e9});
             }
         }
     }

@@ -499,11 +499,13 @@ fn check_combat(map:&Map)->bool {
     pressure.tool=Tool::Resonator;
     pressure.tick_world(map,0.01);
     pressure.attack(map);
-    for _ in 0..37 { pressure.tick_world(map,0.02); }
+    let before_ready=combat::PULSE_COOLDOWN-0.01;
+    for _ in 0..(before_ready/0.01).round() as usize { pressure.tick_world(map,0.01); }
     pressure.attack(map);
     if pressure.ammo!=2 || pressure.ants[0].hp!=WORKER_HP-PULSE_DAMAGE { return false; }
-    pressure.tick_world(map,0.01);
+    pressure.tick_world(map,0.02);
     pressure.attack(map);
+    for _ in 0..18 { pressure.tick_world(map,0.02); }
     if pressure.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE || pressure.hp!=PLAYER_HP-WORKER_BITE {
         return false;
     }
@@ -595,6 +597,15 @@ fn check_pistol_cuff()->Result<(),String> {
         let last=buffer[(HUD as usize-1)*WIDTH..HUD as usize*WIDTH]
             .iter().filter(|pixel| **pixel!=0).count();
         if last<14 { return Err(format!("Resonator cuff loses coverage at recoil {kick}: {last} pixels")); }
+    }
+    for (tilt,factor) in [(0.0,1),(-0.035,1),(0.035,2),(0.19,2)] {
+        let stride=WIDTH*factor;
+        let mut frame=vec![0;WIDTH*HEIGHT*factor*factor];
+        let (x,y)=right_paw(&mut frame,492*factor as i32,361*factor as i32,tilt,1.0,11.0,factor);
+        let pixel=frame[y as usize*stride+x as usize];
+        if (pixel>>16)&255<120 || ((pixel>>16)&255)<((pixel>>8)&255) {
+            return Err(format!("Resonator flash misses the brass muzzle at tilt {tilt}, scale {factor}"));
+        }
     }
     check_riveter_grip_poses(&mut buffer)?;
     println!("Resonator sleeve touches the HUD during idle and peak recoil");

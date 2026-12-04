@@ -6,7 +6,7 @@ pub(super) const PLAYER_HP: u8 = 100;
 pub(super) const TONGUE_DAMAGE: u8 = 10;
 pub(super) const TONGUE_REACH: f32 = 1.75;
 pub(super) const PULSE_DAMAGE: u8 = 14;
-const PULSE_COOLDOWN: f32 = 0.75;
+pub(super) const PULSE_COOLDOWN: f32 = 0.40;
 pub(super) const ACID_DAMAGE: u8 = 15;
 const ACID_SPEED: f32 = 3.45;
 pub(super) const MOUTH_FORWARD: f32 = 0.49;
@@ -20,7 +20,7 @@ pub(super) const TONGUE_TIME: f32 = 0.36;
 pub(super) const RIVETER_RACK_PROGRESS: f32 = 0.335;
 pub(super) const FLINCH_TIME: f32 = 0.15;
 pub(super) const RIVETER_RELOAD_TIME: f32 = 1.0;
-pub(super) const RIVETER_COOLDOWN_TIME: f32 = 2.0;
+pub(super) const RIVETER_COOLDOWN_TIME: f32 = 1.05;
 const RIVETER_PELLET_DAMAGE: u8 = 12;
 const RIVETER_SPREAD: [f32; 7] = [-0.22, -0.146, -0.073, 0.0, 0.073, 0.146, 0.22];
 pub(super) const PLAYER_HURT_TIME: f32 = 0.22;
@@ -294,7 +294,7 @@ impl Game {
             return;
         }
         if self.tool == Tool::Riveter {
-            if self.rivet_reload > 0.0 || self.rivets == 0 || !self.riveter {
+            if self.rivet_reload > 0.000_001 || self.rivets == 0 || !self.riveter {
                 return;
             }
             self.rivet_reload = RIVETER_COOLDOWN_TIME;
@@ -397,6 +397,7 @@ impl Game {
             }
             return;
         }
+        ant.dormant = false;
         let toward = point(self.pos.x - ant.pos.x, self.pos.y - ant.pos.y);
         let frontal = toward.x * ant.heading.cos() + toward.y * ant.heading.sin()
             > distance(self.pos, ant.pos) * 0.55;
@@ -586,7 +587,7 @@ mod weapon_timing_tests {
         assert!(game.cycled_tool(3).is_none());
         game.repeater=true;
         game.tool=Tool::Repeater;
-        game.pulse_cd=0.75;
+        game.pulse_cd=PULSE_COOLDOWN;
         let ammo=game.ammo;
         game.attack(&map);
         game.attack(&map);
@@ -598,28 +599,26 @@ mod weapon_timing_tests {
     }
 
     #[test]
-    fn riveter_racks_on_the_pull_and_blocks_fire_for_two_seconds() {
+    fn riveter_racks_on_the_pull_and_finishes_its_cooldown_after_the_pump() {
         let map=Chapter::SPILLWAY.layout();
         let mut game=Chapter::SPILLWAY.begin(None);
         game.tool=Tool::Riveter;
         let before=game.rivets;
         game.attack(&map);
         assert_eq!(game.rivets,before-1);
-        assert_eq!(game.rivet_reload,2.0);
+        assert_eq!(game.rivet_reload,RIVETER_COOLDOWN_TIME);
         game.sound=None;
-        game.tick_combat_timers(0.30);
+        let rack_after=RIVETER_RELOAD_TIME*RIVETER_RACK_PROGRESS;
+        game.tick_combat_timers(rack_after-0.02);
         assert!(game.sound.is_none());
         game.tick_combat_timers(0.04);
         assert!(game.sound==Some(Sound::RivetRack));
         game.sound=None;
-        game.tick_combat_timers(0.65);
-        game.attack(&map);
-        assert_eq!(game.rivets,before-1);
-        game.tick_combat_timers(1.0);
-        assert!(game.sound.is_none());
+        game.tick_combat_timers(RIVETER_COOLDOWN_TIME-rack_after-0.03);
         game.attack(&map);
         assert_eq!(game.rivets,before-1);
         game.tick_combat_timers(0.02);
+        assert!(game.sound.is_none());
         game.attack(&map);
         assert_eq!(game.rivets,before-2);
     }
@@ -637,12 +636,29 @@ mod weapon_timing_tests {
         assert!(game.rivet_reload>0.0);
         game.attack(&map);
         assert_eq!(game.ammo,before-1);
-        assert!(game.pulse_cd>0.0);
+        assert_eq!(game.pulse_cd,PULSE_COOLDOWN);
         game.equip(Tool::Riveter);
         game.tick_combat_timers(SWAP_TIME+0.01);
         let rivets=game.rivets;
         game.attack(&map);
         assert_eq!(game.rivets,rivets);
-        assert!(game.pulse_cd>0.0);
+        assert_eq!(game.pulse_cd,0.0);
+    }
+
+    #[test]
+    fn held_fire_uses_the_expected_number_of_simulation_steps() {
+        let chapter=Chapter::SPILLWAY;
+        let map=chapter.layout();
+        for (tool,steps) in [(Tool::Resonator,24),(Tool::Riveter,63)] {
+            let mut game=chapter.begin(None);
+            game.tool=tool;
+            game.attack(&map);
+            let after_shot=(game.ammo,game.rivets);
+            for step in 1..=steps {
+                game.tick_combat_timers(crate::simulation::STEP);
+                game.attack(&map);
+                assert_eq!((game.ammo,game.rivets)==after_shot,step<steps);
+            }
+        }
     }
 }

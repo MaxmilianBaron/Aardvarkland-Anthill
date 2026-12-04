@@ -216,6 +216,7 @@ fn discord_rate(frame_count:usize,fps:usize)->String {
 #[derive(Clone,Copy,Debug)]
 enum MissionAction {
     Walk(Point),
+    WaitForPickup(usize),
     Fight(usize,bool),
     Secret(usize,(usize,usize)),
     Crossing(usize),
@@ -363,8 +364,10 @@ fn arena_run_via(map:&Map,chapter:Chapter,previous:Option<&Game>,secret_route:bo
             Walk(point(22.5,3.55)),
         ]
     } else {
+        let entrance_aid=definition.pickups.iter().position(|pickup|pickup.pos==roots::HEAL)
+            .expect("roots entrance aid");
         vec![
-            Walk(roots::HEAL),Fight(6,true),Fight(0,true),Fight(5,true),Fight(1,false),Fight(2,false),Walk(roots::HEAL),Walk(roots::SUPPLIES[0].pos),Walk(roots::CELLS),
+            Walk(roots::HEAL),WaitForPickup(entrance_aid),Fight(6,true),Fight(0,true),Fight(5,true),Fight(1,false),Fight(2,false),Walk(roots::SUPPLIES[0].pos),Walk(roots::CELLS),
             Walk(point(26.5,21.5)),Secret(0,roots::HOLLOW_PANEL),Walk(roots::HOLLOW_ARMOR),
             Walk(point(27.5,17.5)),Secret(3,roots::BONUS_PANEL),Fight(13,true),Walk(roots::BONUS_ARMOR),Walk(roots::BONUS_AID),
             Walk(roots::SUPPLIES[1].pos),
@@ -435,6 +438,7 @@ fn arena_run_via(map:&Map,chapter:Chapter,previous:Option<&Game>,secret_route:bo
         }
         let first_patrol=patrols.first().map_or(g.ants.len(), |patrol|patrol.1.start);
         let first_threat=if matches!(chapter,Chapter::VAULT|Chapter::SPILLWAY|Chapter::SURVEY) || (after..patrol_end).contains(&action) {0} else {first_patrol};
+        let first_threat=if matches!(actions[action],WaitForPickup(_)) {g.ants.len()} else {first_threat};
         let nearby_patrol=(first_threat..g.ants.len())
             .filter(|&i|g.enemy_active(i) && g.ants[i].hp>0 && g.ants[i].alerted)
             .map(|i|(g.ants[i].pos,distance(g.pos,g.ants[i].pos)))
@@ -458,6 +462,7 @@ fn arena_run_via(map:&Map,chapter:Chapter,previous:Option<&Game>,secret_route:bo
                 follow(&mut g,&level,&mut path,target,2.95,STEP);
                 distance(g.pos,target)<0.14
             }
+            WaitForPickup(index)=>g.collected[index],
             Fight(index,close)=>{
                 if g.ants[index].hp==0 { true } else {
                     let target=g.ants[index].pos;
@@ -598,7 +603,8 @@ fn arena_run_via(map:&Map,chapter:Chapter,previous:Option<&Game>,secret_route:bo
         println!("Tactical movement at {:.2} s (spitter) and {:.2} s (melee).",spitter+0.5,melee+0.5);
     }
     if let Some(min_pulse_gap)=pulses.windows(2).map(|pair|pair[1]-pair[0]).min() {
-        if min_pulse_gap<CAPTURE_FPS*3/4 { return Err("The pistol fires before 0.75 seconds".into()); }
+        let min_frames=(combat::PULSE_COOLDOWN*CAPTURE_FPS as f32).floor() as usize;
+        if min_pulse_gap<min_frames { return Err("The pistol bypassed its cooldown".into()); }
         println!("Minimum pistol spacing {:.2} s.",min_pulse_gap as f32/CAPTURE_FPS as f32);
     }
     if let (Some(red),Some(green))=(lever_red,lever_green) {
@@ -616,12 +622,16 @@ fn check_wave_spacing(frames:&[Game],chapter:Chapter,fps:usize)->Result<(),Strin
     for (frame,pair) in frames.windows(2).enumerate() {
         let before=&pair[0];
         let now=&pair[1];
+        if now.ants.iter().filter(|ant|ant.emergence>0.0).take(2).count()>1 {
+            return Err(format!("{} had overlapping emergence animations",chapter.title()));
+        }
         let mut living=0;
         for (index,ant) in now.ants.iter().enumerate().skip(first) {
             if !now.enemy_active(index) { continue; }
             if ant.hp>0 {living+=1;}
             if before.enemy_active(index) {continue;}
-            if previous_launch.is_some_and(|last|(frame-last) as f32/(fps as f32)<1.13)
+            if previous_launch.is_some_and(|last|(frame-last) as f32/(fps as f32)
+                <enemy_ai::BURROW_INTERVAL-1.0/fps as f32)
                 || distance(now.pos,ant.pos)<3.54 || ant.emergence<=0.0 {
                 return Err(format!("{} launched reinforcements without a delay or enough clearance",chapter.title()));
             }
@@ -1772,8 +1782,7 @@ fn weapon_capture(fps:usize)->Vec<Game> {
         g.ants[2].recovery=1.35;
         for frame in 0..fps*4 {
             let first_shot=20*fps/FPS;
-            let firing=if melee {frame>=first_shot} else {frame==first_shot || frame==40*fps/FPS};
-            if firing {
+            if frame>=first_shot {
                 g.attack(&map);
             }
             frames.push(g.clone());

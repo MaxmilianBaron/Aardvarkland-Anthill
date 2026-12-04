@@ -20,6 +20,7 @@ pub struct SpritePose {
     pub pixels:&'static [u8],
     pub tile:usize,
     pub height:f32,
+    pub below_ground:f32,
     pub cutoff:u8,
     leg_lift:i32,
     recoil:i32,
@@ -29,11 +30,12 @@ pub struct SpritePose {
 impl SpritePose {
     pub fn new(ant:&Ant,facing:usize,time:f32)->Self {
         if ant.emergence>0.0 {
-            let progress=1.0-ant.emergence/enemy_ai::EMERGENCE_TIME;
+            let progress=(1.0-ant.emergence/enemy_ai::BURROW_CLIMB_TIME).clamp(0.0,1.0);
             let tile=((progress*4.0) as usize).min(3);
             let pixels=if ant.guard {include_bytes!("../assets/burrow-guard.bgra")}
                 else {include_bytes!("../assets/burrow-worker.bgra")};
-            return Self {pixels,tile,height:1.0,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing:0};
+            let below_ground=0.55*(1.0-progress).powi(2);
+            return Self {pixels,tile,height:1.0,below_ground,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing:0};
         }
         let pose=pose(ant,time);
         if ant.lockkeeper {
@@ -57,7 +59,7 @@ impl SpritePose {
                 }
                 _ => (BASE.as_slice(),usize::from(facing!=0)),
             };
-            return Self {pixels,tile,height:1.04,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing};
+            return Self {pixels,tile,height:1.04,below_ground:0.0,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing};
         }
         let species=ant.species();
         let landed=matches!(pose,Pose::Fall(3..=5));
@@ -139,7 +141,7 @@ impl SpritePose {
             Pose::Release if facing>=2=>-7,
             _=>0,
         }};
-        Self {pixels,tile,height,cutoff,leg_lift,recoil,facing}
+        Self {pixels,tile,height,below_ground:0.0,cutoff,leg_lift,recoil,facing}
     }
 
     pub fn sample(&self,x:usize,y:usize)->usize {

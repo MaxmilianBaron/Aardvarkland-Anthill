@@ -6,7 +6,7 @@ pub(super) const LIFT_ASCENT:f32=0.95;
 #[derive(Clone)]
 pub(super) struct Game {
     pub(super) pos:Point, pub(super) angle:f32, pub(super) core:bool, pub(super) objective_at:Option<f32>, pub(super) relay_sent_at:Option<f32>, pub(super) spillway_gate:[f32;2], pub(super) secret_exit:bool, pub(super) survey_markers:u8, pub(super) survey_gate:f32, pub(super) finished:bool, pub(super) chapter:Chapter, pub(super) episode_time:f32, pub(super) results_age:f32, pub(super) death_age:f32, pub(super) hurt_side:f32, pub(super) pickup_flash:Option<(u32,f32)>, pub(super) spit_cd:f32, pub(super) survey:automap::Survey,
-    pub(super) wave_delay:f32, pub(super) ants:Vec<Ant>, pub(super) active_ants:Vec<bool>, pub(super) hp:u8, pub(super) armor:u8, pub(super) blood:Vec<Blood>, pub(super) acid:Vec<Acid>, pub(super) tongue:f32, pub(super) pulse:f32, pub(super) pulse_cd:f32, pub(super) hurt:f32,
+    pub(super) wave_delay:f32, pub(super) encounter_delay:f32, pub(super) ants:Vec<Ant>, pub(super) active_ants:Vec<bool>, pub(super) hp:u8, pub(super) armor:u8, pub(super) blood:Vec<Blood>, pub(super) acid:Vec<Acid>, pub(super) tongue:f32, pub(super) pulse:f32, pub(super) pulse_cd:f32, pub(super) hurt:f32,
     pub(super) view_floor:f32, pub(super) velocity:Point, pub(super) gait:f32, pub(super) stride:f32, pub(super) lean:f32, pub(super) sound:Option<Sound>, pub(super) ant_sound:Option<Sound>, pub(super) tool:Tool, pub(super) next_tool:Option<Tool>, pub(super) swap:f32, pub(super) owned:bool, pub(super) ammo:u8, pub(super) riveter:bool, pub(super) repeater:bool, pub(super) repeat_cd:f32, pub(super) rivets:u8,  pub(super) rivet_reload:f32, pub(super) cache:bool, pub(super) time:f32, pub(super) door:f32,
     pub(super) collected:Vec<bool>, pub(super) secret_progress:Vec<(f32,bool)>, pub(super) secret_notice:Option<(&'static str,f32)>, pub(super) armory_door:f32, pub(super) cache_door:f32, pub(super) core_gate:f32, pub(super) lift_gate:f32, pub(super) lift_timer:f32,
     pub(super) lift_ride:f32, pub(super) lift_found:bool, pub(super) armory_found:bool,
@@ -17,9 +17,9 @@ impl Game {
     pub(super) fn at_entry(chapter:Chapter)->Self {
         let map=chapter.definition();
         Self{pos:map.entry,angle:map.angle,core:false,objective_at:None,relay_sent_at:None,spillway_gate:[0.0;2],secret_exit:false,survey_markers:0,survey_gate:0.0,finished:false,chapter,episode_time:0.0,results_age:0.0,death_age:0.0,hurt_side:0.0,pickup_flash:None,spit_cd:0.0,survey:[0;H],
-             wave_delay:0.0, ants:map.spawns.iter().map(|spawn|spawn.create())
+             wave_delay:0.0, encounter_delay:0.0, ants:map.spawns.iter().map(|spawn|spawn.create())
                  .chain(map.waves.iter().flat_map(|wave|(0..wave.count).map(|index|wave.spawn(index)))).collect(),
-             active_ants:map.spawns.iter().map(|spawn|matches!(spawn.when,Activation::Always))
+             active_ants:map.spawns.iter().map(|spawn|matches!(spawn.when,Activation::Always | Activation::Nearby))
                  .chain(std::iter::repeat_n(false,chapter.foes()-map.spawns.len())).collect(),
              hp:PLAYER_HP,armor:0,blood:Vec::new(),acid:Vec::new(),tongue:0.0,pulse:0.0,pulse_cd:0.0,hurt:0.0,
              view_floor:map.geometry.floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,
