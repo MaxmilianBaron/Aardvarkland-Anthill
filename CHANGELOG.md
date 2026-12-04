@@ -1,3 +1,8 @@
+## v0.1.21
+
+- The Gear panel uses a two-by-two grid when all four weapons are available, keeping each slot inside the HUD.
+- Ammo, health and armor numbers are slightly smaller for a cleaner layout.
+
 ## v0.1.20
 
 - The first episode now has six campaign maps and a secret mission. Explore The Signal Vault, choose a route through The Last Spillway, and find Elara's Lost Survey through Whispering Roots.
