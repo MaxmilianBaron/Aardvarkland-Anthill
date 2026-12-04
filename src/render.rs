@@ -67,6 +67,14 @@ pub(super) fn dark_grade(color:u32,pos:Point,depth:f32,roof:bool)->u32 {
         cap(g*(shade+warm*0.32)+warm*15.0+cold*(18.0+luminance*0.18)),
         cap(b*(shade+0.07+warm*0.13)+warm*3.0+cold*(23.0+luminance*0.17)))
 }
+pub(super) fn campaign_plane(wx:f32,wy:f32,t:f32,roof:bool)->u32 {
+    if roof {
+        painted_surface(3,wx*0.71,wy*0.70,point(wx,wy),t,0.64)
+    } else {
+        mine_material(2,wx*0.68,wy*0.68,(1.12/(1.0+t*0.09)).max(0.42))
+    }
+}
+
 pub(super) fn plane_color(wx:f32,wy:f32,t:f32,roof:bool,cozy:bool)->u32 {
     if !roof && wy>=11.95 && wy<14.0 && wx>=3.5 && wx<8.0 {
         let wire=(if (3.5..=7.28).contains(&wx) {(wy-12.25).abs()} else {1.0})
@@ -394,21 +402,27 @@ const RIVETER_MUZZLE:&[u8;2*RIVETER_FRAME_COUNT]=
     include_bytes!("../assets/riveter-fixed-assembly-muzzle.bin");
 
 pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
-    let (pose,flash,kick)=weapon_animation::riveter_view(g.rivet_reload);
+    const VIEW_SCALE:f32=1.82;
+    const VIEW_DROP:f32=162.0;
+    let remaining=g.rivet_reload-(RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME);
+    let (pose,flash,drop,recoil)=weapon_animation::riveter_view(remaining);
+    let view_scale=VIEW_SCALE+0.18*recoil;
+    let view_width=(RIVETER_WIDTH as f32*view_scale).round() as usize;
+    let view_height=(RIVETER_HEIGHT as f32*view_scale).round() as usize;
     let sprite=&RIVETER_CYCLE[pose*RIVETER_FRAME_BYTES..(pose+1)*RIVETER_FRAME_BYTES];
     let stride=WIDTH*factor;
     let rows=HUD as usize*factor;
     let scale=factor as i32;
     let px=|value:f32| (value*scale as f32).round() as i32;
     let swap=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
-    let left=(stride/2) as i32-(RIVETER_WIDTH/2*factor) as i32
+    let left=(stride/2) as i32-(view_width*factor/2) as i32
         +px(g.lean*10.0+phase.sin()*g.gait*7.0+swap*55.0);
-    let top=rows as i32-(RIVETER_HEIGHT*factor) as i32
-        +px(kick+swap*170.0+(phase*2.0).cos()*g.gait*4.0);
-    for row in top.max(0)..(top+(RIVETER_HEIGHT*factor) as i32).min(rows as i32) {
-        let source_y=(row-top) as usize/factor;
-        for column in left.max(0)..(left+(RIVETER_WIDTH*factor) as i32).min(stride as i32) {
-            let source_x=(column-left) as usize/factor;
+    let top=rows as i32-(view_height*factor) as i32
+        +px(VIEW_DROP+drop+46.0*recoil+swap*170.0+(phase*2.0).cos()*g.gait*4.0);
+    for row in top.max(0)..(top+(view_height*factor) as i32).min(rows as i32) {
+        let source_y=(row-top) as usize/factor*RIVETER_HEIGHT/view_height;
+        for column in left.max(0)..(left+(view_width*factor) as i32).min(stride as i32) {
+            let source_x=(column-left) as usize/factor*RIVETER_WIDTH/view_width;
             let source=(source_y*RIVETER_WIDTH+source_x)*4;
             if sprite[source+3]==0 { continue; }
             frame[row as usize*stride+column as usize]=rgb(
@@ -417,8 +431,8 @@ pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
         }
     }
     if flash!=0 {
-        let muzzle_x=left+i32::from(RIVETER_MUZZLE[2*pose])*scale;
-        let muzzle_y=top+i32::from(RIVETER_MUZZLE[2*pose+1])*scale;
+        let muzzle_x=left+px(f32::from(RIVETER_MUZZLE[2*pose])*view_width as f32/RIVETER_WIDTH as f32);
+        let muzzle_y=top+px(f32::from(RIVETER_MUZZLE[2*pose+1])*view_height as f32/RIVETER_HEIGHT as f32);
         let length=px(if flash==1 {24.0} else {13.0});
         let spread=px(if flash==1 {10.0} else {6.0});
         for y in 0..length {
@@ -475,6 +489,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             }
         }
     }
+    if g.hp>0 && g.tool==Tool::Repeater { render_repeater(frame,g,factor,phase); }
     if g.hp>0 && g.tool==Tool::Riveter { render_riveter(frame,g,factor,phase); }
     if g.hp>0 && g.tongue>0.0 {
         let length=weapon_animation::tongue(g.tongue);
@@ -486,6 +501,24 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         }
     }
     render_status(frame,g,dark,factor);
+    if matches!(g.chapter,Chapter::ROOTS|Chapter::SURVEY) && !g.finished && g.hp>0 && center_wall<=1.40 {
+        let edge=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
+        if let Some((name,hint))=lost_survey::control_hint(g,(edge.x as usize,edge.y as usize)) {
+            ui_rect(frame,factor,cx-196,cy+18,392,46,0x29233c);
+            ui_center(frame,factor,cx,cy+22,name,2,0xd1c4f6);
+            ui_center(frame,factor,cx,cy+43,hint,2,0xe2d6c3);
+        }
+    }
+    if g.chapter==Chapter::SPILLWAY && !g.finished && g.hp>0 && center_wall<=1.40 {
+        let edge=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
+        if let Some((index,crossing))=spillway::CROSSINGS.iter().enumerate()
+            .find(|(_,crossing)|crossing.panel==(edge.x as usize,edge.y as usize)) {
+            ui_rect(frame,factor,cx-174,cy+18,348,47,0x38241e);
+            ui_center(frame,factor,cx,cy+22,crossing.name,2,0xffd3a4);
+            let label=if g.spillway_gate[index]==0.0 {"SPACE TO OPEN"} else {"CROSSING RELEASED"};
+            ui_center(frame,factor,cx,cy+44,label,2,0xe2d6c3);
+        }
+    }
     if let Some(lever)=g.chapter.lever().filter(|_|!g.finished && g.door==0.0) {
         let control=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
         if control.distance<=1.40 && (control.x as usize,control.y as usize)==lever {
@@ -499,12 +532,10 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         ui_rect(frame,factor,cx-131,cy+18,262,24,0x38241e);
         ui_center(frame,factor,cx,cy+22,label,2,0xffd3a4);
     }
-    if !g.finished && g.hp>0 {
-        if let Some((speaker,message))=g.chapter.definition().radio.and_then(|radio|radio(g)) {
-            ui_rect(frame,factor,cx-324,HUD-64,648,49,0x211c23);
-            ui_center(frame,factor,cx,HUD-59,speaker,2,0xecc88d);
-            ui_center(frame,factor,cx,HUD-39,message,2,0xe0ded2);
-        }
+    if let Some(cue)=g.chapter.radio(g) {
+        ui_rect(frame,factor,cx-336,HUD-64,672,49,0x211c23);
+        ui_center(frame,factor,cx,HUD-59,cue.speaker,2,0xecc88d);
+        ui_center(frame,factor,cx,HUD-39,cue.message,2,0xe0ded2);
     }
     if let Some((name,_))=g.secret_notice.filter(|(_,until)|g.time<*until) {
         ui_rect(frame,factor,cx-151,52,302,47,0x38241e);
@@ -519,4 +550,41 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         ui_label(frame,factor,cx-72,cy+10,"R TO RESTART",2,0xf3ddc1);
     }
 
+}
+
+
+fn render_repeater(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
+    const SPRITE:&[u8;400*260*4]=include_bytes!("../assets/repeater-view.bgra");
+    let scale=factor as i32;
+    let stride=WIDTH*factor;
+    let bottom=HUD as i32*scale;
+    let recoil=((g.repeat_cd-0.09)/0.07).clamp(0.0,1.0);
+    let swap=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
+    let left=stride as i32/2-266*scale+((g.lean*10.0+phase.sin()*g.gait*7.0)*scale as f32) as i32;
+    let top=bottom-246*scale+((swap*175.0-recoil*5.0)*scale as f32) as i32;
+    if g.repeat_cd>=0.119 {
+        const FLASH:&[u8;48*32*4]=include_bytes!("../assets/repeater-flash.bgra");
+        let flash_x=left+(266-24)*scale;
+        let flash_y=top+(113-16)*scale;
+        for y in flash_y.max(0)..(flash_y+32*scale).min(bottom) {
+            for x in flash_x.max(0)..(flash_x+48*scale).min(stride as i32) {
+                let i=(((y-flash_y)/scale) as usize*48+((x-flash_x)/scale) as usize)*4;
+                if FLASH[i+3]>=150 {
+                    frame[y as usize*stride+x as usize]=rgb(FLASH[i+2] as u32,FLASH[i+1] as u32,FLASH[i] as u32);
+                }
+            }
+        }
+    }
+    for y in top.max(0)..bottom.min(top+260*scale) {
+        for x in left.max(0)..(stride as i32).min(left+400*scale) {
+            let i=(((y-top)/scale) as usize*400+((x-left)/scale) as usize)*4;
+            if SPRITE[i+3]>=150 {
+                let glow=(recoil*27.0) as u32;
+                frame[y as usize*stride+x as usize]=rgb(
+                    (SPRITE[i+2] as u32+glow).min(255),
+                    (SPRITE[i+1] as u32+glow/2).min(255),
+                    SPRITE[i] as u32);
+            }
+        }
+    }
 }

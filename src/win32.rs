@@ -49,6 +49,8 @@ struct Point { x: i32, y: i32 }
 #[derive(Clone,Copy,Default,PartialEq,Eq)]
 struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
 #[repr(C)]
+struct MonitorInfo { size: u32, bounds: Rect, work: Rect, flags: u32 }
+#[repr(C)]
 struct Message { window: Handle, id: u32, w: usize, l: isize, time: u32, point: Point, private: u32 }
 #[repr(C)]
 struct WindowClass {
@@ -108,6 +110,8 @@ extern "system" {
     fn RegisterRawInputDevices(devices:*const RawDevice,count:u32,bytes:u32)->i32;
     fn GetRawInputData(input:Handle,kind:u32,data:Handle,size:*mut u32,header_size:u32)->u32;
     fn ClipCursor(rect:*const Rect)->i32;
+    fn MonitorFromPoint(point:Point,flags:u32)->Handle;
+    fn GetMonitorInfoA(monitor:Handle,info:*mut MonitorInfo)->i32;
 }
 #[link(name="gdi32")]
 extern "system" {
@@ -165,9 +169,23 @@ impl Window {
             let class=WindowClass {style:0,callback,extra_class:0,extra_window:0,instance,
                 icon:LoadIconA(instance,101),cursor:LoadCursorA(NULL,32512),background:NULL,menu:std::ptr::null(),class:name};
             if RegisterClassA(&class)==0 { return Err(std::io::Error::last_os_error().to_string()); }
-            let style=0x00cf0000 | if visible {0x10000000} else {0};
+            let (style,x,y,width,height)=if visible {
+                let mut cursor=Point::default();
+                GetCursorPos(&mut cursor);
+                let monitor=MonitorFromPoint(cursor,2);
+                let mut info=MonitorInfo{size:std::mem::size_of::<MonitorInfo>() as u32,
+                    bounds:Rect::default(),work:Rect::default(),flags:0};
+                if GetMonitorInfoA(monitor,&mut info)!=0 {
+                    let bounds=info.bounds;
+                    (0x90000000,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
+                } else {
+                    (0x10cf0000,i32::MIN,i32::MIN,1072,633)
+                }
+            } else {
+                (0x00cf0000,i32::MIN,i32::MIN,1072,633)
+            };
             let handle=CreateWindowExA(0,name,b"Aardvarkland\0".as_ptr(),
-                style,i32::MIN,i32::MIN,1072,633,NULL,NULL,instance,NULL);
+                style,x,y,width,height,NULL,NULL,instance,NULL);
             if handle.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
             let mouse=RawDevice{usage_page:1,usage:2,flags:0,target:handle};
             RegisterRawInputDevices(&mouse,1,std::mem::size_of::<RawDevice>() as u32);
@@ -189,6 +207,14 @@ impl Window {
                 if msg.window==self.handle {
                     if let Some(key)=first_key_press(&msg) {taps[key]=true;}
                     match msg.id {
+                        0x0008=>{
+                            // The OS can drop confinement during a focus change.
+                            self.aim(false);
+                            self.primary_click=None;
+                            self.raw_x=0;
+                            self.wheel_delta=0;
+                            taps.fill(false);
+                        }
                         0x201=>{
                             let x=msg.l as i16 as i32;
                             let y=(msg.l>>16) as i16 as i32;
@@ -254,16 +280,19 @@ impl Window {
                 if self.clip.take().is_some() {ClipCursor(std::ptr::null());}
                 return 0;
             }
-            if self.relative_mouse {
-                let mut first=Point{x:rect.left,y:rect.top};
-                let mut last=Point{x:rect.right,y:rect.bottom};
-                if ClientToScreen(self.handle,&mut first)!=0 && ClientToScreen(self.handle,&mut last)!=0 {
-                    let clip=Rect{left:first.x,top:first.y,right:last.x,bottom:last.y};
-                    if self.clip!=Some(clip) && ClipCursor(&clip)!=0 {self.clip=Some(clip);}
-                    if self.clip.is_some() {return if changed {0} else {self.raw_x};}
+            let mut first=Point{x:rect.left,y:rect.top};
+            let mut last=Point{x:rect.right,y:rect.bottom};
+            if ClientToScreen(self.handle,&mut first)!=0 && ClientToScreen(self.handle,&mut last)!=0 {
+                let clip=Rect{left:first.x,top:first.y,right:last.x,bottom:last.y};
+                if self.clip==Some(clip) || ClipCursor(&clip)!=0 {
+                    self.clip=Some(clip);
+                    if changed {
+                        SetCursorPos(first.x+(last.x-first.x)/2,first.y+(last.y-first.y)/2);
+                        return 0;
+                    }
+                    if self.relative_mouse {return self.raw_x;}
                 }
             }
-            if self.clip.take().is_some() {ClipCursor(std::ptr::null());}
             let mut center=Point{x:rect.right/2,y:rect.bottom/2};
             let mut cursor=Point::default();
             if ClientToScreen(self.handle,&mut center)==0 || GetCursorPos(&mut cursor)==0 { return 0; }

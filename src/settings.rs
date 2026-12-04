@@ -3,35 +3,47 @@ use std::{io,path::{Path,PathBuf}};
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Action {
     Forward, Backward, Left, Right, TurnLeft, TurnRight, Sprint,
-    Interact, Map, Restart, Tongue, Resonator, Riveter, Music,
+    Interact, Map, Restart, Tongue, Resonator, Riveter, Music, Repeater,
 }
 
 impl Action {
-    pub const ALL:[Self;14]=[
+    pub const ALL:[Self;15]=[
         Self::Forward,Self::Backward,Self::Left,Self::Right,Self::TurnLeft,Self::TurnRight,
         Self::Sprint,Self::Interact,Self::Map,Self::Restart,Self::Tongue,Self::Resonator,
-        Self::Riveter,Self::Music,
+        Self::Riveter,Self::Music,Self::Repeater,
     ];
+    pub const WEAPONS:&[Self]=&[Self::Tongue,Self::Resonator,Self::Riveter,Self::Repeater];
+
+    pub(super) fn weapon(self)->Option<crate::Tool> {
+        match self {
+            Self::Tongue=>Some(crate::Tool::Tongue),
+            Self::Resonator=>Some(crate::Tool::Resonator),
+            Self::Riveter=>Some(crate::Tool::Riveter),
+            Self::Repeater=>Some(crate::Tool::Repeater),
+            _=>None,
+        }
+    }
+
     pub fn label(self)->&'static str {
         ["Move forward","Move backward","Strafe left","Strafe right","Turn left","Turn right",
          "Sprint","Doors and levers","Automap","Restart map","Equip tongue","Equip Resonator",
-         "Equip Riveter","Toggle music"][self as usize]
+         "Equip Riveter","Toggle music","Equip Repeater"][self as usize]
     }
     fn id(self) -> &'static str {
         ["forward", "backward", "left", "right", "turn-left", "turn-right", "sprint",
-            "interact", "map", "restart", "tongue", "resonator", "riveter", "music-toggle"][self as usize]
+            "interact", "map", "restart", "tongue", "resonator", "riveter", "music-toggle", "repeater"][self as usize]
     }
 }
 
 #[derive(Clone,Copy)]
 pub struct Settings {
-    keys:[u8;14],
+    keys:[u8;Action::ALL.len()],
     pub master:u8,
     pub music:u8,
 }
 
 impl Default for Settings {
-    fn default()->Self { Self{keys:[b'W',b'S',b'A',b'D',37,39,16,32,9,b'R',b'1',b'2',b'3',119],master:100,music:100} }
+    fn default()->Self { Self{keys:[b'W',b'S',b'A',b'D',37,39,16,32,9,b'R',b'1',b'2',b'3',119,b'4'],master:100,music:100} }
 }
 
 impl Settings {
@@ -76,7 +88,7 @@ impl Settings {
         let mut values=text.split_ascii_whitespace();
         if values.next()? != "anthill-settings-1" { return None; }
         let mut settings=Self::default();
-        for index in 0..settings.keys.len() {
+        for index in 0..14 {
             let code=values.next()?.parse().ok()?;
             if !valid_key(code) || settings.keys[..index].contains(&code) {return None;}
             settings.keys[index]=code;
@@ -140,6 +152,19 @@ mod tests {
         assert_eq!(decoded.key(Action::Interact),b'W' as usize);
         assert_eq!(decoded.music,42);
         assert!(Settings::parse("invalid").is_none());
+    }
+
+    #[test]
+    fn each_weapon_binding_round_trips() {
+        let mut settings=Settings::default();
+        for (&action,key) in Action::WEAPONS.iter().zip([b'J',b'K',b'L',b'M']) {
+            settings.rebind(action,key);
+        }
+        let decoded=Settings::parse(&settings.encode()).unwrap();
+        for (&action,key) in Action::WEAPONS.iter().zip([b'J',b'K',b'L',b'M']) {
+            assert!(action.weapon().is_some());
+            assert_eq!(decoded.key(action),usize::from(key));
+        }
     }
 
     #[test]

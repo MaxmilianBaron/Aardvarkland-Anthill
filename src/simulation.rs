@@ -81,6 +81,10 @@ impl Game {
         for phase in [&mut self.door,&mut self.armory_door,&mut self.cache_door] {
             if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
         }
+        for phase in &mut self.spillway_gate {
+            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
+        }
+        if self.survey_markers==3 { self.survey_gate=(self.survey_gate+dt).min(OPEN_TIME); }
         if self.core { self.core_gate=(self.core_gate+dt).min(OPEN_TIME); }
         let was_boarding=self.lift_boarding();
         self.lift_timer=(self.lift_timer-dt).max(0.0);

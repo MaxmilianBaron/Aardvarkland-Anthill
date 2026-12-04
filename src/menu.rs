@@ -10,13 +10,14 @@ pub enum Pause { Resume, Restart, MainMenu, Quit }
 pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:&mut Settings,config_path:Option<&Path>)->Option<Start> {
     let save=path.map(Checkpoint::load).transpose().map(Option::flatten);
     let checkpoint=save.as_ref().ok().copied().flatten();
-    let options=main_options(checkpoint.is_some());
-    let status=if path.is_none() {"SAVE FOLDER UNAVAILABLE"}
-        else if save.is_err() {"SAVE COULD NOT BE READ"}
-        else {checkpoint.map(Checkpoint::title).unwrap_or("No Campaign Checkpoint")};
+    let active=checkpoint.filter(|saved|!saved.is_complete());
+    let options=main_options(active.is_some());
+    let status=if path.is_none() {"SAVE FOLDER UNAVAILABLE".to_owned()}
+        else if save.is_err() {"SAVE COULD NOT BE READ".to_owned()}
+        else {checkpoint_status(checkpoint)};
     loop {
-        match choose(win,frame,"Aardvarkland",status,&options,usize::from(checkpoint.is_none()))? {
-            0=>return checkpoint.map(Start::Continue),
+        match choose(win,frame,"Aardvarkland",&status,&options,usize::from(active.is_none()))? {
+            0=>return active.map(Start::Continue),
             1=>{
                 if matches!(save,Ok(None)) || choose(win,frame,"New Campaign","REPLACE THE CURRENT CHECKPOINT?",
                     &[("Keep Checkpoint",true),("Start New Campaign",true)],0)==Some(1) {
@@ -24,9 +25,9 @@ pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:
                 }
             }
             2=>{
-                let options=Chapter::all().map(|chapter|(chapter.title(),true)).collect::<Vec<_>>();
+                let options=Chapter::main_route().map(|chapter|(chapter.title(),true)).collect::<Vec<_>>();
                 if let Some(selected)=choose(win,frame,"Select Map","PRACTICE DOES NOT CHANGE YOUR CHECKPOINT",&options,0) {
-                    return Chapter::all().nth(selected).map(Start::Practice);
+                    return Chapter::main_route().nth(selected).map(Start::Practice);
                 }
             }
             3=>keybinds(win,frame,config,config_path),
@@ -44,11 +45,22 @@ fn main_options(has_checkpoint:bool)->[(&'static str,bool);7] {
     [("Continue",has_checkpoint),("New Campaign",true),("Select Map",true),("Keybinds",true),("Sounds",true),("Feedback",true),("Quit",true)]
 }
 
+fn checkpoint_status(checkpoint:Option<Checkpoint>)->String {
+    match checkpoint {
+        Some(saved) if saved.is_complete()=>{
+            let seconds=saved.time() as u32;
+            format!("Campaign Complete  |  {:02}:{:02}",seconds/60,seconds%60)
+        }
+        Some(saved)=>saved.title().to_owned(),
+        None=>"No Campaign Checkpoint".to_owned(),
+    }
+}
+
 pub fn preview(path:Option<&Path>)->Result<(),String> {
     let checkpoint=path.map(Checkpoint::load).transpose().map_err(|error|error.to_string())?.flatten();
+    let active=checkpoint.is_some_and(|saved|!saved.is_complete());
     let mut frame=vec![0;WIDTH*HEIGHT];
-    draw(&mut frame,"Aardvarkland",checkpoint.map(Checkpoint::title).unwrap_or("No Campaign Checkpoint"),
-        &main_options(checkpoint.is_some()),usize::from(checkpoint.is_none()));
+    draw(&mut frame,"Aardvarkland",&checkpoint_status(checkpoint),&main_options(active),usize::from(!active));
     write_preview("Aardvarkland-Main-Menu.bmp",frame).map_err(|error|error.to_string())
 }
 
@@ -71,7 +83,6 @@ const SETTINGS_ROW_LEFT:i32=238;
 const SETTINGS_ROW_RIGHT:i32=818;
 const SETTINGS_ROW_TOP:i32=201;
 const SETTINGS_ROW_STRIDE:i32=34;
-const SETTINGS_ROWS:usize=7;
 const SETTINGS_BUTTONS_Y:i32=450;
 
 fn bounds(x0:i32,x1:i32,y0:i32,y1:i32,(x,y):(i32,i32))->bool {
@@ -85,6 +96,21 @@ fn settings_button(frame:&mut [u32],x:i32,w:i32,text:&str,hover:bool) {
 
 fn save_settings(config:&Settings,path:Option<&Path>,status:&mut &'static str) {
     *status=if config.save(path).is_ok() { "Saved" } else { "Could not save settings" };
+}
+
+const BASIC_KEYS:[(&str,&[Action]);2]=[
+    ("Movement", &[Action::Forward,Action::Backward,Action::Left,Action::Right,
+        Action::TurnLeft,Action::TurnRight,Action::Sprint]),
+    ("Actions", &[Action::Interact,Action::Map,Action::Restart,Action::Music]),
+];
+
+const WEAPON_ROWS:usize=7;
+const KEY_PAGE_COUNT:usize=BASIC_KEYS.len()+Action::WEAPONS.len().div_ceil(WEAPON_ROWS);
+
+fn key_page(index:usize)->(&'static str,&'static [Action]) {
+    if let Some(&page)=BASIC_KEYS.get(index) {return page;}
+    let start=(index-BASIC_KEYS.len())*WEAPON_ROWS;
+    ("Weapons",&Action::WEAPONS[start..(start+WEAPON_ROWS).min(Action::WEAPONS.len())])
 }
 
 fn keybinds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Option<&Path>) {
@@ -103,32 +129,32 @@ fn keybinds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:
                 waiting=false;
                 status="";
             } else if let Some(key)=(0u8..=255).find(|key|settings::valid_key(*key) && win.pressed(*key as usize)) {
-                config.rebind(Action::ALL[page*SETTINGS_ROWS+row],key);
+                config.rebind(key_page(page).1[row],key);
                 save_settings(config,path,&mut status);
                 waiting=false;
             }
         } else {
             if win.pressed(27) || click.is_some_and(|p|over_button(p,642,804)) { break; }
             if win.pressed(37) || win.pressed(39) || click.is_some_and(|p|over_button(p,252,414)) {
-                page=1-page;
+                page=(page+if win.pressed(37) {KEY_PAGE_COUNT-1} else {1})%KEY_PAGE_COUNT;
                 row=0;
                 status="";
             } else if click.is_some_and(|p|over_button(p,447,609)) {
                 config.reset_keys();
                 save_settings(config,path,&mut status);
-            } else if let Some((_,y))=click.filter(|p|bounds(SETTINGS_ROW_LEFT,SETTINGS_ROW_RIGHT,SETTINGS_ROW_TOP,SETTINGS_ROW_TOP+SETTINGS_ROWS as i32*SETTINGS_ROW_STRIDE,*p)) {
+            } else if let Some((_,y))=click.filter(|p|bounds(SETTINGS_ROW_LEFT,SETTINGS_ROW_RIGHT,SETTINGS_ROW_TOP,SETTINGS_ROW_TOP+key_page(page).1.len() as i32*SETTINGS_ROW_STRIDE,*p)) {
                 row=((y-SETTINGS_ROW_TOP)/SETTINGS_ROW_STRIDE) as usize;
                 waiting=true;
             } else if win.pressed(38) {
-                row=(row+SETTINGS_ROWS-1)%SETTINGS_ROWS;
+                row=(row+key_page(page).1.len()-1)%key_page(page).1.len();
             } else if win.pressed(40) {
-                row=(row+1)%SETTINGS_ROWS;
+                row=(row+1)%key_page(page).1.len();
             } else if win.pressed(13) {
                 waiting=true;
             }
         }
         draw_keybinds(frame,config,page,row,waiting,status);
-        for (x,w,label) in [(252,162,if page==0 {"Next page"} else {"Previous page"}),(447,162,"Reset keys"),(642,162,"Back")] {
+        for (x,w,label) in [(252,162,"Next page"),(447,162,"Reset keys"),(642,162,"Back")] {
             settings_button(frame,x,w,label,!waiting && cursor.is_some_and(|p|over_button(p,x,x+w)));
         }
         win.present(frame,WIDTH,HEIGHT);
@@ -137,8 +163,9 @@ fn keybinds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:
 }
 
 fn draw_keybinds(frame:&mut [u32],config:&Settings,page:usize,selected:usize,waiting:bool,status:&str) {
-    draw_panel(frame,"Keybinds",if page==0 {"Movement   1 / 2"} else {"Actions   2 / 2   |   Mouse fires / switches gear"});
-    for (row,&action) in Action::ALL[page*SETTINGS_ROWS..][..SETTINGS_ROWS].iter().enumerate() {
+    let (label,actions)=key_page(page);
+    draw_panel(frame,"Keybinds",&format!("{label}   {} / {}",page+1,KEY_PAGE_COUNT));
+    for (row,&action) in actions.iter().enumerate() {
         let y=SETTINGS_ROW_TOP+row as i32*SETTINGS_ROW_STRIDE;
         let key=if waiting && row==selected {"Press a key...".to_owned()} else {settings::key_name(config.key(action))};
         ui_rect(frame,1,SETTINGS_ROW_LEFT,y,580,29,if row==selected {0x63402f} else {0x30231f});
@@ -151,8 +178,8 @@ fn draw_keybinds(frame:&mut [u32],config:&Settings,page:usize,selected:usize,wai
 
 pub fn preview_keybinds()->Result<(),String> {
     let mut frame=vec![0;WIDTH*HEIGHT];
-    draw_keybinds(&mut frame,&Settings::default(),1,0,false,"");
-    settings_button(&mut frame,252,162,"Previous page",false);
+    draw_keybinds(&mut frame,&Settings::default(),2,0,false,"");
+    settings_button(&mut frame,252,162,"Next page",false);
     settings_button(&mut frame,447,162,"Reset keys",false);
     settings_button(&mut frame,642,162,"Back",false);
     write_preview("Aardvarkland-Keybinds.bmp",frame).map_err(|error|error.to_string())

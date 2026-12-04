@@ -1,3 +1,14 @@
+## v0.1.20
+
+- The first episode now has six campaign maps and a secret mission. Explore The Signal Vault, choose a route through The Last Spillway, and find Elara's Lost Survey through Whispering Roots.
+- Discover what happened to the lower tunnels through radio calls, field notes, and new portrait reactions. The aardvark remains silent.
+- Meet the Flood Regent in the finale. Pick up the heavy Repeater and assign its key in the Weapons section of Keybinds.
+- Fight staged reinforcements that dig out of the ground, leaving visible holes behind. Clear vents can activate while an obstructed vent waits.
+- The Riveter sits lower and closer, kicks back harder, and cycles the pump after each shot. The pump has its own sound and shots are spaced at least two seconds apart.
+- The tongue hits harder at shorter range with a longer recovery. Basic ants have less health, bites and acid do less damage, and close Riveter hits are stronger.
+- Windows opens in fullscreen by default and captures the mouse while playing. Mission results keep three-digit totals and percentages apart.
+- Campaign checkpoints use stable map IDs and still read older saves. The finale saves Campaign Complete and the total play time.
+
 ## v0.1.19
 
 - Aardvarkland: Anthill has a new repository and download address. All four campaign maps remain available on Windows, Linux and macOS.

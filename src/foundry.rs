@@ -7,6 +7,7 @@ pub const ENTRY:Point=Point{x:6.5,y:5.5};
 pub const RIVETER:Point=Point{x:8.5,y:13.5};
 pub const AMMO:Point=Point{x:17.5,y:15.5};
 pub const CELLS:Point=Point{x:13.5,y:5.5};
+pub const SERVICE_AID:Point=point(24.5,17.5);
 pub const AID:Point=Point{x:20.5,y:16.5};
 pub const FIRING_STEP:Point=Point{x:17.5,y:8.5};
 pub const SERVICE_BEND:Point=Point{x:8.5,y:13.5};
@@ -53,6 +54,7 @@ const PICKUPS:&[Pickup]=&[
     Pickup::new(point(28.7,6.5),FirstAid(75),0.38,0.36),
     Pickup::new(point(29.3,9.5),Rivets(15),0.38,0.36),
     Pickup::new(point(29.7,9.5),FirstAid(75),0.38,0.36),
+    Pickup::new(SERVICE_AID,FirstAid(35),0.53,0.58),
 ];
 const SOLID_PROPS:[(usize,usize,u8);5]=[(5,9,b'M'),(12,12,b'X'),(19,10,b'X'),(25,18,b'M'),(24,22,b'Z')];
 pub fn layout()->Map { Chapter::FOUNDRY.layout() }
@@ -122,7 +124,7 @@ const SPAWNS:&[Spawn]=&[
     Spawn::worker(point(22.5,5.5),Nearby),
     Spawn::worker(point(26.5,5.5),Nearby),
     Spawn::guard(point(28.5,5.5),Nearby),
-    Spawn::worker(point(29.5,5.5),Nearby),
+    Spawn::worker(point(29.5,5.5),Buried),
     Spawn::worker(point(23.5,2.5),Nearby),
     Spawn::worker(point(25.5,2.5),Nearby),
     Spawn::worker(point(27.5,2.5),Nearby),
@@ -160,12 +162,13 @@ static GEOMETRY:Geometry=Geometry::flat()
     .ceiling_region((9,3,20,15),1.72);
 
 pub const DEFINITION:MapDefinition=MapDefinition {
+    map_extent: (32, 27),
     geometry:&GEOMETRY,
     save_id:"foundry",
     title:"THE MOLTING WORKS",score:music::Track::Foundry,par:65,
-    tiles,entry:ENTRY,angle:0.0,loadout,carry_min_cells:9,radio:None,
+    tiles,entry:ENTRY,angle:0.0,loadout,carry_min_cells:9,radio:Some(radio),
     enemy_tactics:EnemyTactics::Tactical,
-    spawns:SPAWNS,pickups:PICKUPS,
+    spawns:SPAWNS, waves:&[],pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&GATES, lever:true, requires:Always,
         reached:|pos|pos.y>22.35 && pos.x>23.0, required_label:"",status:"SHAFT GATE",results:"SHAFT REACHED"},
     update:None,secret_total:SECRETS.len(),secrets:SECRETS,burrow_mechanisms:false,
@@ -440,4 +443,16 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     println!("Same guard: pistol deals {PULSE_DAMAGE} at either test range, riveter deals {} up close and {scattered} farther away.",
         GUARD_HP-riveter.ants[2].hp);
     Ok((map,pistol,riveter,reload))
+}
+
+fn radio(g: &Game) -> Option<maps::RadioCue> {
+    (g.time < 4.5).then_some(maps::RadioCue {
+        speaker: "CELINE",
+        message: "THE CONTROL PANEL IS DAMAGED. WATCH THE FOUNDRY.",
+        portrait: if (0.35..1.60).contains(&g.time) {
+            maps::PortraitCue::Concern
+        } else {
+            maps::PortraitCue::None
+        },
+    })
 }

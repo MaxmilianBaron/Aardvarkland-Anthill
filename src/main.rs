@@ -17,6 +17,9 @@ mod release_paths;
 mod checkpoint;
 mod menu;
 mod relay;
+mod signal_vault;
+mod spillway;
+mod lost_survey;
 mod ant_models;
 mod maps;
 mod burrow;
@@ -49,7 +52,7 @@ use desktop::{HEIGHT, WIDTH};
 
 mod world;
 use combat::{Acid,Blood,Tool,ACID_DAMAGE,MOUTH_FORWARD,MOUTH_HEIGHT,MOUTH_OFFSET,PLAYER_HP,
-    PULSE_DAMAGE,PULSE_TIME,RIVETER_RELOAD_TIME,SWAP_IN,SWAP_OUT,SWAP_TIME,TONGUE_DAMAGE};
+    PULSE_DAMAGE,PULSE_TIME,RIVETER_COOLDOWN_TIME,RIVETER_RELOAD_TIME,SWAP_IN,SWAP_OUT,SWAP_TIME,TONGUE_DAMAGE};
 use enemy_ai::{Ant,GUARD_BITE,GUARD_HP,WORKER_BITE,WORKER_HP};
 use world::{body_blocks,clear,distance,point,route,solid,tile,trace,visible,walk,walk_blocked,
     Geometry,Hit,Map,Point,H,PLAYER_RADIUS,W};
@@ -95,10 +98,13 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         let Some(start)=direct.take().or_else(||menu::main(&mut win,&mut frame,path.as_deref().ok(),&mut config,config_path.as_deref()))
             else {return Ok(());};
         let (mut g,campaign,mut save_error)=match start {
-            Start::Continue(saved)=>(saved.resume(),true,false),
+            Start::Continue(saved)=>{
+                let Some(entry)=saved.resume() else {continue 'menu;};
+                (entry,true,false)
+            }
             Start::Campaign=>{
                 let entry=Chapter::BURROW.begin(None);
-                let failed=save_checkpoint(&path,&entry);
+                let failed=save_checkpoint(&path,Checkpoint::from_entry(&entry));
                 (entry,true,failed)
             }
             Start::Practice(chapter)=>(chapter.begin(None),false,false),
@@ -176,9 +182,9 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 pending.fire_hold=fire_held;
                 pending.interact|=win.pressed(config.key(Action::Interact));
                 queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
-                let direct_tool=[Tool::Tongue,Tool::Resonator,Tool::Riveter].into_iter()
-                    .zip([Action::Tongue,Action::Resonator,Action::Riveter]).find(|(_,action)|win.pressed(config.key(*action)));
-                if let Some((tool,_))=direct_tool {
+                let direct_tool=Action::WEAPONS.iter().copied()
+                    .find(|&action|win.pressed(config.key(action))).and_then(Action::weapon);
+                if let Some(tool)=direct_tool {
                     queued_wheel=0;
                     pending.equip=Some(tool);
                 }
@@ -189,9 +195,9 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                     g.step_player(map,pending.take_tick());
                     audio::play(g.sound.take(),g.ant_sound.take());
                     if g.finished {
-                        next_entry=g.chapter.next().map(|chapter|chapter.begin(Some(&g)));
+                        next_entry=g.next_chapter().map(|chapter|chapter.begin(Some(&g)));
                         if campaign {
-                            if let Some(next)=&next_entry {save_error=save_checkpoint(&path,next);}
+                            save_error=save_checkpoint(&path,Checkpoint::after_exit(&g,next_entry.as_ref()));
                         }
                         break;
                     }
@@ -207,9 +213,10 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             if save_error && (g.finished || g.time<4.0) {
                 ui_rect(&mut frame,1,332,26,392,30,0x42241b);
                 ui_center(&mut frame,1,WIDTH as i32/2,36,"CHECKPOINT COULD NOT BE SAVED",2,0xffad81);
-            } else if campaign && g.finished && next_entry.is_some() {
+            } else if campaign && g.finished {
                 ui_rect(&mut frame,1,332,26,392,30,0x263630);
-                ui_center(&mut frame,1,WIDTH as i32/2,36,"NEXT MAP CHECKPOINT SAVED",2,0xabe1bf);
+                let label=if next_entry.is_some() {"NEXT MAP CHECKPOINT SAVED"} else {"CAMPAIGN COMPLETION SAVED"};
+                ui_center(&mut frame,1,WIDTH as i32/2,36,label,2,0xabe1bf);
             }
             win.present(&frame,WIDTH,HEIGHT);
             pacer.wait();
@@ -217,9 +224,9 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         return Ok(());
     }
 }
-fn save_checkpoint(path:&std::io::Result<std::path::PathBuf>,entry:&Game)->bool {
+fn save_checkpoint(path:&std::io::Result<std::path::PathBuf>,checkpoint:checkpoint::Checkpoint)->bool {
     let saved=match path {
-        Ok(path)=>checkpoint::Checkpoint::from_entry(entry).write(path),
+        Ok(path)=>checkpoint.write(path),
         Err(error)=>Err(std::io::Error::other(error.to_string())),
     };
     if let Err(error)=saved {

@@ -17,7 +17,8 @@ try {
     $env:AARDVARKLAND_SAVE_DIR = Join-Path $root ('build/test-profile-' + [guid]::NewGuid().ToString('N'))
     $checks = @('--check', '--check-run', '--check-combat', '--check-clear', '--check-secrets',
         '--check-assets', '--check-cover', '--check-bodies', '--check-nursery', '--check-feedback',
-        '--check-foundry', '--check-foundry-arena', '--check-roots', '--check-relay', '--check-descent', '--check-save')
+        '--check-foundry', '--check-foundry-arena', '--check-roots', '--check-relay', '--check-vault', '--check-spillway',
+        '--check-descent', '--check-save', '--check-lost-survey', '--check-complete-episode')
     if ($Desktop) { $checks += @('--check-window', '--check-audio') }
     foreach ($check in $checks) {
         Write-Output "Running $check"

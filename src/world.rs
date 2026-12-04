@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::ops::{Deref,DerefMut};
 
-pub(super) const W: usize = 32;
-pub(super) const H: usize = 27;
+pub(super) const W: usize = 64;
+pub(super) const H: usize = 48;
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(super) struct Point { pub x: f32, pub y: f32 }

@@ -13,6 +13,7 @@ pub const HOLLOW_PANEL:(usize,usize)=(26,22);
 pub const SAP_PANEL:(usize,usize)=(21,20);
 pub const SURVEY_PANEL:(usize,usize)=(12,15);
 pub const BONUS_PANEL:(usize,usize)=(28,17);
+pub const LOST_SURVEY_PANEL:(usize,usize)=(31,17);
 pub const HOLLOW_ARMOR:Point=point(26.5,23.5);
 pub const SAP_CELLS:Point=point(21.5,21.5);
 pub const SURVEY_RIVETS:Point=point(12.5,14.5);
@@ -90,6 +91,7 @@ fn tiles()->world::Tiles {
     }
     for (x,y) in [(22,23),(27,22),(20,21),(11,23),(5,20)] { m[y][x]=b'I'; }
     m[19][30]=b'I';
+    m[LOST_SURVEY_PANEL.1][LOST_SURVEY_PANEL.0]=b'e';
     for secret in SECRETS {
         for &(x,y) in secret.doors { m[y][x]=secret.material; }
     }
@@ -127,7 +129,7 @@ const SPAWNS:&[Spawn]=&[
     Spawn::spitter(point(30.5,17.5),Always),
     Spawn::worker(point(18.5,8.5),Always),
     Spawn::guard(point(24.5,9.5),Always),
-    Spawn::worker(point(15.5,13.5),Nearby),
+    Spawn::worker(point(15.5,13.5),Buried),
     Spawn::worker(point(16.5,13.5),Nearby),
     Spawn::worker(point(14.5,12.5),Nearby),
     Spawn::worker(point(16.5,12.5),Nearby),
@@ -196,12 +198,13 @@ static GEOMETRY:Geometry=Geometry::flat()
     .ceiling_region((12,14,13,15),1.72);
 
 pub const DEFINITION:MapDefinition=MapDefinition {
+    map_extent: (32, 27),
     geometry:&GEOMETRY,
     save_id:"roots",
     title:"WHISPERING ROOTS",score:music::Track::Roots,par:55,
     tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:None,
     enemy_tactics:EnemyTactics::Tactical,
-    spawns:SPAWNS,pickups:PICKUPS,
+    spawns:SPAWNS, waves:&[],pickups:PICKUPS,
     exit:Exit {control:LEVER, tiles:&[EXIT], lever:true, requires:Objective,
         reached:|pos|pos.x<7.4 && pos.y>19.65,
         required_label:"ROOT SEED REQUIRED",status:"ROOT SEAL",results:"ROOT SEAL OPEN"},

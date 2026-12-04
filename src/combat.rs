@@ -3,10 +3,11 @@ use super::world::{clear, distance, point, solid, trace, visible, Map, Point};
 use super::Game;
 
 pub(super) const PLAYER_HP: u8 = 100;
-pub(super) const TONGUE_DAMAGE: u8 = 9;
+pub(super) const TONGUE_DAMAGE: u8 = 10;
+pub(super) const TONGUE_REACH: f32 = 1.75;
 pub(super) const PULSE_DAMAGE: u8 = 14;
 const PULSE_COOLDOWN: f32 = 0.75;
-pub(super) const ACID_DAMAGE: u8 = 18;
+pub(super) const ACID_DAMAGE: u8 = 15;
 const ACID_SPEED: f32 = 3.45;
 pub(super) const MOUTH_FORWARD: f32 = 0.49;
 pub(super) const MOUTH_OFFSET: f32 = 0.0;
@@ -15,11 +16,12 @@ pub(super) const SWAP_OUT: f32 = 0.19;
 pub(super) const SWAP_IN: f32 = 0.25;
 pub(super) const SWAP_TIME: f32 = SWAP_OUT + SWAP_IN;
 pub(super) const PULSE_TIME: f32 = 0.24;
-pub(super) const TONGUE_TIME: f32 = 0.28;
-pub(super) const RIVETER_REAR_STOP: f32 = 17.0 / 41.0;
+pub(super) const TONGUE_TIME: f32 = 0.36;
+pub(super) const RIVETER_RACK_PROGRESS: f32 = 0.335;
 pub(super) const FLINCH_TIME: f32 = 0.15;
-pub(super) const RIVETER_RELOAD_TIME: f32 = 0.92;
-const RIVETER_PELLET_DAMAGE: u8 = 10;
+pub(super) const RIVETER_RELOAD_TIME: f32 = 1.0;
+pub(super) const RIVETER_COOLDOWN_TIME: f32 = 2.0;
+const RIVETER_PELLET_DAMAGE: u8 = 12;
 const RIVETER_SPREAD: [f32; 7] = [-0.22, -0.146, -0.073, 0.0, 0.073, 0.146, 0.22];
 pub(super) const PLAYER_HURT_TIME: f32 = 0.22;
 pub(super) const PORTRAIT_HURT_TIME: f32 = 0.50;
@@ -29,6 +31,7 @@ pub(super) enum Tool {
     Tongue,
     Resonator,
     Riveter,
+    Repeater,
 }
 #[derive(Clone)]
 pub(super) struct Blood {
@@ -114,7 +117,8 @@ pub(super) fn death_slime(
     core: bool,
 ) -> [Blood; 4] {
     std::array::from_fn(|n| {
-        let reach = [-0.12, 0.14, 0.31, 0.46][n];
+        let scale = if species==4 {1.55} else {1.0};
+        let reach = [-0.12, 0.14, 0.31, 0.46][n]*scale;
         let out = point(
             origin.x + heading.cos() * reach,
             origin.y + heading.sin() * reach,
@@ -131,7 +135,7 @@ pub(super) fn death_slime(
             vy: 0.0,
             vz: 0.0,
             landed: true,
-            size: [0.22, 0.18, 0.12, 0.08][n],
+            size: [0.22, 0.18, 0.12, 0.08][n]*scale,
             fragment: 4,
             pattern: 255,
             species,
@@ -145,6 +149,7 @@ impl Game {
             || self.tool == tool
             || (tool == Tool::Resonator && !self.owned)
             || (tool == Tool::Riveter && !self.riveter)
+            || (tool == Tool::Repeater && !self.repeater)
         {
             return;
         }
@@ -156,6 +161,7 @@ impl Game {
             (Tool::Tongue, true),
             (Tool::Resonator, self.owned),
             (Tool::Riveter, self.riveter),
+            (Tool::Repeater, self.repeater),
         ];
         let available = options.iter().filter(|(_, unlocked)| *unlocked);
         let count = available.clone().count() as i32;
@@ -180,7 +186,10 @@ impl Game {
         }
     }
     fn spray(&mut self, pos: Point, lethal: bool, shattered: bool, species: usize) {
-        let amount = if shattered {
+        let regent_split=shattered && species==4;
+        let amount = if regent_split {
+            10
+        } else if shattered {
             36
         } else if lethal {
             15
@@ -195,7 +204,9 @@ impl Game {
                 self.angle + (n as f32 * 2.39996).sin() * 1.7
             };
             let speed = (0.36 + (n % 6) as f32 * 0.21) * if shattered { 2.35 } else { 1.0 };
-            let fragment = if shattered {
+            let fragment = if regent_split {
+                n as u8+1
+            } else if shattered {
                 match n % 5 {
                     0 | 3 => 1,
                     1 => 2,
@@ -212,7 +223,8 @@ impl Game {
                 vy: yaw.sin() * speed,
                 vz: 0.80 + (n % 4) as f32 * 0.52,
                 landed: false,
-                size: (0.021 + (n % 7) as f32 * 0.010)
+                size: if regent_split {[0.25,0.19,0.23,0.18,0.16,0.24,0.20,0.17,0.15,0.22][n]} else {
+                    (0.021 + (n % 7) as f32 * 0.010)
                     * if fragment > 0 {
                         if n % 6 == 0 {
                             2.7
@@ -221,9 +233,10 @@ impl Game {
                         }
                     } else {
                         1.0
-                    },
+                    }
+                },
                 fragment,
-                pattern: n as u8,
+                pattern: if regent_split {254} else {n as u8},
                 species,
             });
         }
@@ -235,13 +248,13 @@ impl Game {
                 vy: 0.0,
                 vz: 0.0,
                 landed: true,
-                size: if shattered { 0.32 } else { 0.25 },
+                size: if regent_split {0.45} else if shattered { 0.32 } else { 0.25 },
                 fragment: if shattered { 4 } else { 0 },
                 pattern: 255,
                 species,
             });
         }
-        if shattered {
+        if shattered && !regent_split {
             let size = match species {
                 0 => 0.18,
                 1 => 0.22,
@@ -262,11 +275,12 @@ impl Game {
             });
         }
         const LIMIT: usize = 180;
-        let ordinary = self.blood.iter().filter(|drop| drop.pattern != 254).count();
+        let persistent=|drop:&Blood|drop.pattern==254 || (drop.species==4 && drop.pattern==255);
+        let ordinary = self.blood.iter().filter(|drop| !persistent(drop)).count();
         let mut excess = ordinary.saturating_sub(LIMIT);
         if excess > 0 {
             self.blood.retain(|drop| {
-                if drop.pattern == 254 || excess == 0 {
+                if persistent(drop) || excess == 0 {
                     return true;
                 }
                 excess -= 1;
@@ -283,7 +297,7 @@ impl Game {
             if self.rivet_reload > 0.0 || self.rivets == 0 || !self.riveter {
                 return;
             }
-            self.rivet_reload = RIVETER_RELOAD_TIME;
+            self.rivet_reload = RIVETER_COOLDOWN_TIME;
             self.rivets -= 1;
             self.sound = Some(Sound::RivetShot);
             let mut damage = vec![0u8; self.ants.len()];
@@ -312,7 +326,7 @@ impl Game {
             Tool::Tongue => {
                 self.tongue = TONGUE_TIME;
                 self.sound = Some(Sound::Lash);
-                (2.65, TONGUE_DAMAGE, 0.44)
+                (TONGUE_REACH, TONGUE_DAMAGE, 0.44)
             }
             Tool::Resonator if self.ammo > 0 && self.owned && self.pulse_cd <= 0.000_001 => {
                 self.ammo -= 1;
@@ -321,7 +335,13 @@ impl Game {
                 self.sound = Some(Sound::Pulse);
                 (9.0, PULSE_DAMAGE, 0.40)
             }
-            Tool::Resonator | Tool::Riveter => return,
+            Tool::Repeater if self.repeater && self.ammo>0 && self.repeat_cd<=0.000_001 => {
+                self.ammo-=1;
+                self.repeat_cd=0.16;
+                self.sound=Some(Sound::RepeatShot);
+                (7.5, 6, 0.31)
+            }
+            Tool::Resonator | Tool::Riveter | Tool::Repeater => return,
         };
         if let Some(i) = self.target(map, self.angle, reach, tolerance) {
             self.hit_ant(i, damage);
@@ -339,7 +359,7 @@ impl Game {
         let mut nearest = None;
         let mut best = reach;
         for (i, ant) in self.ants.iter().enumerate() {
-            if ant.hp == 0 || !self.enemy_active(i) {
+            if ant.hp == 0 || ant.emergence > 0.0 || !self.enemy_active(i) {
                 continue;
             }
             let dx = ant.pos.x - self.pos.x;
@@ -361,11 +381,22 @@ impl Game {
         let heavy = self.tool == Tool::Riveter
             && damage >= 40
             && distance(self.pos, self.ants[i].pos) <= 2.15;
-        self.apply_ant_damage(i, damage, heavy);
+        self.apply_ant_damage(i, damage, u8::from(heavy));
     }
 
-    fn apply_ant_damage(&mut self, i: usize, damage: u8, heavy: bool) {
+    // Force 1 is the current close-range Riveter hit. Force 2 is reserved for heavier impacts.
+    fn apply_ant_damage(&mut self, i: usize, damage: u8, shatter_force: u8) {
         let ant = &mut self.ants[i];
+        let heavy=shatter_force>=if ant.lockkeeper {2} else {1};
+        if ant.hp==0 {
+            if ant.lockkeeper && heavy && !ant.shattered {
+                ant.shattered=true;
+                ant.death_slime=false;
+                let pos=ant.pos;
+                self.spray(pos,true,true,4);
+            }
+            return;
+        }
         let toward = point(self.pos.x - ant.pos.x, self.pos.y - ant.pos.y);
         let frontal = toward.x * ant.heading.cos() + toward.y * ant.heading.sin()
             > distance(self.pos, ant.pos) * 0.55;
@@ -408,7 +439,7 @@ impl Game {
         ant.shattered = lethal && heavy;
         ant.death_slime = lethal && !heavy;
         let shattered = ant.shattered;
-        let species = ant.species();
+        let species = ant.remains_family();
         self.spray(pos, lethal, shattered, species);
     }
 
@@ -416,10 +447,11 @@ impl Game {
         self.tongue = (self.tongue - dt).max(0.0);
         self.pulse = (self.pulse - dt).max(0.0);
         self.pulse_cd = (self.pulse_cd - dt).max(0.0);
+        self.repeat_cd = (self.repeat_cd - dt).max(0.0);
         let before_reload = self.rivet_reload;
         self.rivet_reload = (before_reload - dt).max(0.0);
-        let rack_at = RIVETER_RELOAD_TIME * (1.0 - RIVETER_REAR_STOP);
-        if before_reload > rack_at && self.rivet_reload <= rack_at {
+        let rack_at = RIVETER_COOLDOWN_TIME - RIVETER_RELOAD_TIME * RIVETER_RACK_PROGRESS;
+        if before_reload > rack_at && self.rivet_reload <= rack_at && self.tool == Tool::Riveter {
             self.sound.get_or_insert(Sound::RivetRack);
         }
         self.hurt = (self.hurt - dt).max(0.0);
@@ -488,5 +520,129 @@ impl Game {
             }
         }
         self.acid.retain(|acid| acid.time > 0.0);
+    }
+}
+
+
+#[cfg(test)]
+mod weapon_timing_tests {
+    use super::*;
+    use crate::Chapter;
+
+    #[test]
+    fn tongue_needs_close_range_and_cannot_attack_mid_recovery() {
+        let map=Chapter::BURROW.layout();
+        let mut game=Chapter::BURROW.begin(None);
+        for ant in &mut game.ants[1..] { ant.hp=0; }
+        let target=point(12.5,10.2);
+        game.ants[0].pos=target;
+        game.angle=std::f32::consts::FRAC_PI_2;
+        game.pos=point(12.5,target.y-TONGUE_REACH-0.1);
+        assert!(visible(&map,game.pos,target,game.core));
+        let hp=game.ants[0].hp;
+        game.attack(&map);
+        assert_eq!(game.ants[0].hp,hp);
+        game.tick_combat_timers(TONGUE_TIME+0.001);
+        game.pos=point(12.5,9.5);
+        game.attack(&map);
+        game.tick_combat_timers(TONGUE_TIME-0.01);
+        game.attack(&map);
+        assert_eq!(game.ants[0].hp,hp-TONGUE_DAMAGE);
+        game.tick_combat_timers(0.02);
+        game.attack(&map);
+        assert_eq!(game.ants[0].hp,hp-2*TONGUE_DAMAGE);
+    }
+
+    #[test]
+    fn regent_only_shatters_on_a_higher_force_impact() {
+        let mut game=Chapter::SPILLWAY.begin(None);
+        let boss=crate::spillway::LOCKKEEPER;
+        game.ants[boss].hp=1;
+        game.apply_ant_damage(boss,100,1);
+        assert!(game.ants[boss].death_slime && !game.ants[boss].shattered);
+        game.apply_ant_damage(boss,100,1);
+        assert!(!game.ants[boss].shattered);
+        game.apply_ant_damage(boss,100,2);
+        assert!(game.ants[boss].shattered && !game.ants[boss].death_slime);
+        let pieces=|game:&Game|game.blood.iter().filter(|drop|drop.species==4 && drop.pattern==254)
+            .map(|drop|drop.fragment).collect::<Vec<_>>();
+        assert_eq!(pieces(&game),(1..=10).collect::<Vec<_>>());
+        game.apply_ant_damage(boss,100,2);
+        assert_eq!(pieces(&game).len(),10);
+        let map=game.chapter.layout();
+        let standing=map.floor(game.pos);
+        for _ in 0..120 {game.tick_combat_effects(&map,1.0/60.0,standing);}
+        assert!(game.blood.iter().filter(|drop|drop.pattern==254).all(|drop|drop.landed));
+        let mut game=Chapter::SPILLWAY.begin(None);
+        game.ants[boss].hp=1;
+        game.apply_ant_damage(boss,100,2);
+        assert!(game.ants[boss].shattered);
+    }
+
+    #[test]
+    fn repeater_uses_shared_cells_on_its_own_cadence() {
+        let map=Chapter::SPILLWAY.layout();
+        let mut game=Chapter::SPILLWAY.begin(None);
+        assert!(game.cycled_tool(3).is_none());
+        game.repeater=true;
+        game.tool=Tool::Repeater;
+        game.pulse_cd=0.75;
+        let ammo=game.ammo;
+        game.attack(&map);
+        game.attack(&map);
+        assert_eq!(game.ammo,ammo-1);
+        game.tick_combat_timers(0.17);
+        game.attack(&map);
+        assert_eq!(game.ammo,ammo-2);
+        assert!(game.pulse_cd>0.0);
+    }
+
+    #[test]
+    fn riveter_racks_on_the_pull_and_blocks_fire_for_two_seconds() {
+        let map=Chapter::SPILLWAY.layout();
+        let mut game=Chapter::SPILLWAY.begin(None);
+        game.tool=Tool::Riveter;
+        let before=game.rivets;
+        game.attack(&map);
+        assert_eq!(game.rivets,before-1);
+        assert_eq!(game.rivet_reload,2.0);
+        game.sound=None;
+        game.tick_combat_timers(0.30);
+        assert!(game.sound.is_none());
+        game.tick_combat_timers(0.04);
+        assert!(game.sound==Some(Sound::RivetRack));
+        game.sound=None;
+        game.tick_combat_timers(0.65);
+        game.attack(&map);
+        assert_eq!(game.rivets,before-1);
+        game.tick_combat_timers(1.0);
+        assert!(game.sound.is_none());
+        game.attack(&map);
+        assert_eq!(game.rivets,before-1);
+        game.tick_combat_timers(0.02);
+        game.attack(&map);
+        assert_eq!(game.rivets,before-2);
+    }
+
+    #[test]
+    fn swapping_allows_the_other_weapon_to_fire_on_its_own_timer() {
+        let chapter=Chapter::SPILLWAY;
+        let map=chapter.layout();
+        let mut game=chapter.begin(None);
+        game.tool=Tool::Riveter;
+        game.attack(&map);
+        game.equip(Tool::Resonator);
+        game.tick_combat_timers(SWAP_TIME+0.01);
+        let before=game.ammo;
+        assert!(game.rivet_reload>0.0);
+        game.attack(&map);
+        assert_eq!(game.ammo,before-1);
+        assert!(game.pulse_cd>0.0);
+        game.equip(Tool::Riveter);
+        game.tick_combat_timers(SWAP_TIME+0.01);
+        let rivets=game.rivets;
+        game.attack(&map);
+        assert_eq!(game.rivets,rivets);
+        assert!(game.pulse_cd>0.0);
     }
 }

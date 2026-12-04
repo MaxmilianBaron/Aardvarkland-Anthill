@@ -29,17 +29,16 @@ pub fn riveter(remaining:f32)->(usize,u8) {
 const RIVETER_PUMP_READY:usize=17;
 const RIVETER_PUMP_END:usize=37;
 
-pub fn riveter_view(remaining:f32)->(usize,u8,f32) {
+pub fn riveter_view(remaining:f32)->(usize,u8,f32,f32) {
     const READY_DROP:f32=3.0;
     if remaining<=0.0 {
-        return (0,0,READY_DROP);
+        return (0,0,READY_DROP,0.0);
     }
     let progress=phase(remaining,RIVETER_RELOAD_TIME);
     let (_,flash)=riveter(remaining);
     // Both the ready pose and pump stroke share the same fixed assembly.
     // Raise and lower it as one piece while the supporting paw cycles.
-    const PUMP_DROP:f32=0.0;
-    const RECOIL_END:f32=7.0/41.0;
+    const RECOIL_END:f32=0.20;
     const PUMP_START:f32=0.305;
     const PUMP_END:f32=0.69;
     let ease=|start:f32,end:f32| {
@@ -47,19 +46,18 @@ pub fn riveter_view(remaining:f32)->(usize,u8,f32) {
         t*t*(3.0-2.0*t)
     };
     if progress<RECOIL_END {
-        let recoil=5.0*(ease(0.0,0.035)-ease(0.035,RECOIL_END));
-        return (RIVETER_PUMP_READY,flash,READY_DROP+recoil);
+        let recoil=ease(0.0,0.045)-ease(0.045,RECOIL_END);
+        return (RIVETER_PUMP_READY,flash,READY_DROP,recoil);
     }
     if progress<PUMP_START {
-        let drop=READY_DROP-(READY_DROP-PUMP_DROP)*ease(RECOIL_END,PUMP_START);
-        return (RIVETER_PUMP_READY,0,drop);
+        return (0,0,READY_DROP,0.0);
     }
     if progress<PUMP_END {
         let pose=(progress*(RIVETER_FRAME_COUNT-1) as f32).round() as usize;
-        return (pose.clamp(RIVETER_PUMP_READY,RIVETER_PUMP_END),0,PUMP_DROP);
+        let lift=ease(PUMP_START,0.38)-ease(0.62,PUMP_END);
+        return (pose.clamp(RIVETER_PUMP_READY,RIVETER_PUMP_END),0,READY_DROP-3.0*lift,0.0);
     }
-    let drop=ease(PUMP_END,0.84)+2.0*ease(0.84,1.0);
-    (0,0,drop)
+    (0,0,READY_DROP,0.0)
 }
 
 pub fn tongue(remaining:f32)->f32 {
@@ -73,7 +71,7 @@ pub fn check()->Result<(),String> {
     if pistol(0.0)!=(0.0,false) || pistol(PULSE_TIME*0.84).0<19.0
         || visited(TONGUE_STEPS)!=0b111 || pistol(0.0).1 || riveter(0.0).1!=0
         || riveter(RIVETER_RELOAD_TIME).1!=1 || riveter(RIVETER_RELOAD_TIME*0.88).1!=2
-        || riveter_view(0.0)!=(0,0,3.0) {
+        || riveter_view(0.0)!=(0,0,3.0,0.0) {
         return Err("The weapon frame or flash count changed".into());
     }
     for frame in 0..RIVETER_FRAME_COUNT {
@@ -84,10 +82,15 @@ pub fn check()->Result<(),String> {
     }
     for step in 0..=100 {
         let remaining=RIVETER_RELOAD_TIME*(1.0-step as f32/100.0);
-        let (pose,flash,_)=riveter_view(remaining);
+        let (pose,flash,_,_)=riveter_view(remaining);
         if flash!=0 && pose!=RIVETER_PUMP_READY {
             return Err("Riveter flash changed the silhouette".into());
         }
+    }
+    let view_at=|progress:f32| riveter_view(RIVETER_RELOAD_TIME*(1.0-progress));
+    if view_at(0.05).3<0.9 || view_at(0.25)!=(0,0,3.0,0.0)
+        || view_at(0.48).0<=RIVETER_PUMP_READY || view_at(0.48).3!=0.0 {
+        return Err("Riveter must settle after recoil before cycling the pump".into());
     }
     println!("Verified Riveter atlas indexing and rigid firing pose");
     Ok(())

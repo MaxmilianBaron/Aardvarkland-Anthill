@@ -74,7 +74,7 @@ fn tiles()->world::Tiles {
 const SPAWNS: &[Spawn] = &[
     Spawn::worker(NEST,Always), Spawn::guard(point(25.5,6.5),Always),
     Spawn::worker(point(24.5,21.5),Objective), Spawn::worker(point(18.5,5.4),Always),
-    Spawn::worker(point(5.5,13.5),Always), Spawn::worker(point(15.5,12.5),Always),
+    Spawn::worker(point(5.5,13.5),Buried), Spawn::worker(point(15.5,12.5),Always),
     Spawn::spitter(point(17.5,9.5),Always), Spawn::worker(point(27.5,4.5),Always),
     Spawn::worker(point(28.5,8.5),Always), Spawn::guard(point(12.5,21.5),Objective),
     Spawn::worker(point(13.5,21.5),Objective), Spawn::guard(point(2.5,9.7),ArmoryOpen),
@@ -106,12 +106,13 @@ static GEOMETRY:Geometry=Geometry::flat()
     .ceiling_region((9,3,20,15),1.72);
 
 pub const DEFINITION: MapDefinition = MapDefinition {
+    map_extent: (32, 27),
     geometry:&GEOMETRY,
     save_id:"burrow",
     title:"THE AMBER RUN", score:music::Track::Burrow, par:125,
     tiles, entry:START, angle:-0.92, loadout:|_|{},carry_min_cells:0,radio:None,
     enemy_tactics:EnemyTactics::Pursuit,
-    spawns:SPAWNS, pickups:PICKUPS,
+    spawns:SPAWNS, waves:&[], pickups:PICKUPS,
     exit:Exit {control:(DOOR_X,DOOR_Y),tiles:&[(DOOR_X,DOOR_Y)],lever:false,requires:Objective,
         reached:|pos|pos.y>=23.5, required_label:"AMBER CORE REQUIRED",status:"AMBER CORE",results:"DESCENT OPEN"},
     update:Some(update), secret_total:SECRET_TOTAL, secrets:&[],burrow_mechanisms:true, shade:dark_grade,

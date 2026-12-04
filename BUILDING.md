@@ -26,8 +26,8 @@ recording.
 .\tools\check-package.ps1 -PackageDirectory build/release
 ```
 
-The first check runs the Rust tests and scripted playthroughs of the four maps,
-including campaign saves and recovery. `-Desktop` also exercises Windows
+The first check runs the Rust tests and a scripted 100% run of all seven maps,
+including the secret route, legacy saves, recovery and finale completion. `-Desktop` also exercises Windows
 frame presentation in a hidden window and sends a buffer to the default audio
 device. The package check uses a temporary installation and test shortcuts.
 The installer embeds the desktop font from the separate [Aardvark Mono release](https://github.com/MaxmilianBaron/Aardvark-Mono/releases/tag/v1.1.0).

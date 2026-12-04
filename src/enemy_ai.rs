@@ -8,13 +8,16 @@ use super::world::{
 use super::Game;
 use std::collections::VecDeque;
 
-pub(super) const WORKER_HP: u8 = 36;
-pub(super) const GUARD_HP: u8 = 68;
-pub(super) const WORKER_BITE: u8 = 15;
-pub(super) const GUARD_BITE: u8 = 25;
+pub(super) const WORKER_HP: u8 = 32;
+pub(super) const GUARD_HP: u8 = 60;
+pub(super) const WORKER_BITE: u8 = 12;
+pub(super) const GUARD_BITE: u8 = 20;
 const SPIT_INTERVAL: f32 = 1.45;
 const SPIT_RECOVERY: f32 = 2.10;
 const BITE_RECOVERY: f32 = 1.35;
+pub(super) const EMERGENCE_TIME: f32 = 0.62;
+const BURROW_TRIGGER: f32 = 4.65;
+const BURROW_CLEARANCE: f32 = 3.55;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EnemyTactics {
     Pursuit,
@@ -30,11 +33,13 @@ pub(super) struct Ant {
     pub(super) guard: bool,
     pub(super) patrol: bool,
     pub(super) warden: bool,
+    pub(super) lockkeeper: bool,
     pub(super) shattered: bool,
     pub(super) death_slime: bool,
     pub(super) heading: f32,
     pub(super) step: f32,
     pub(super) moving: bool,
+    pub(super) emergence: f32,
     pub(super) flinch: f32,
     pub(super) rivet_flinch: bool,
     pub(super) hit_visual: f32,
@@ -65,6 +70,9 @@ impl Ant {
             ..Self::new(pos, true)
         }
     }
+    pub(super) fn lockkeeper(pos: Point) -> Self {
+        Self { lockkeeper: true, hp: 152, ..Self::warden(pos) }
+    }
     pub(super) fn shell_braced(&self) -> bool {
         self.warden
             && self.hp > 0
@@ -81,11 +89,13 @@ impl Ant {
             guard,
             patrol: false,
             warden: false,
+            lockkeeper: false,
             shattered: false,
             death_slime: false,
             heading: 1.75,
             step: 0.0,
             moving: false,
+            emergence: 0.0,
             flinch: 0.0,
             rivet_flinch: false,
             hit_visual: 0.0,
@@ -103,6 +113,10 @@ impl Ant {
             interrupt_cooldown: 0.0,
         }
     }
+    pub(super) fn remains_family(&self) -> usize {
+        if self.lockkeeper {4} else {self.species()}
+    }
+
     pub(super) fn species(&self) -> usize {
         if self.warden {
             3
@@ -115,7 +129,9 @@ impl Ant {
         }
     }
     pub(super) fn radius(&self) -> f32 {
-        if self.guard {
+        if self.lockkeeper {
+            0.36
+        } else if self.guard {
             0.30
         } else {
             0.24
@@ -252,19 +268,89 @@ fn combat_position(
     best.map(|(_, position)| position)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Chapter;
+
+    #[test]
+    fn buried_ants_reserve_space_and_wait_before_attacking() {
+        for chapter in Chapter::all() {
+            let Some(index)=chapter.definition().spawns.iter()
+                .position(|spawn|matches!(spawn.when,Activation::Buried))
+                else {panic!("{} has no buried encounter",chapter.title());};
+            let mut game=chapter.begin(None);
+            for (other,ant) in game.ants.iter_mut().enumerate() {
+                if other!=index {ant.hp=0;}
+            }
+            let spot=game.ants[index].pos;
+            game.pos=point(spot.x-0.1,spot.y);
+            game.activate_ants(true);
+            assert!(!game.enemy_active(index));
+            game.pos=point(spot.x-5.0,spot.y);
+            game.activate_ants(true);
+            assert!(!game.enemy_active(index));
+            game.pos=point(spot.x-4.1,spot.y);
+            game.activate_ants(true);
+            assert!(game.enemy_active(index));
+            assert_eq!(game.ants[index].emergence,EMERGENCE_TIME);
+            assert_eq!(game.ants[index].pos,spot);
+            let level=game.level(&chapter.layout());
+            game.tick_enemies(&level,EMERGENCE_TIME*0.5);
+            assert_eq!(game.ants[index].pos,spot);
+            assert!(game.ants[index].emergence>0.0);
+            game.tick_enemies(&level,EMERGENCE_TIME*0.5);
+            assert_eq!(game.ants[index].emergence,0.0);
+        }
+    }
+
+    #[test]
+    fn survey_wave_uses_an_open_vent_when_the_first_is_hidden() {
+        let chapter=Chapter::SURVEY;
+        let definition=chapter.definition();
+        let wave=&definition.waves[1];
+        let first=definition.spawns.len()+definition.waves[0].count;
+        let mut game=chapter.begin(None);
+        game.pos=point(wave.stand.x-0.017,wave.stand.y);
+        let map=game.level(&chapter.layout());
+        assert!(wave.vents.iter().all(|&vent|visible(&map,game.pos,vent,false)));
+
+        let mut blocked=map;
+        blocked[13][8]=b'Z';
+        assert!(!visible(&blocked,game.pos,wave.vents[0],false));
+        assert!(visible(&blocked,game.pos,wave.vents[1],false));
+        game.tick_waves(&blocked);
+        assert!(!game.enemy_active(first));
+        assert!(game.enemy_active(first+1));
+        assert!(!game.enemy_active(first+2));
+        assert_eq!(game.wave_delay,1.15);
+
+        game.wave_delay=0.0;
+        game.tick_waves(&map);
+        assert!(game.enemy_active(first));
+        game.wave_delay=0.0;
+        game.tick_waves(&map);
+        assert!(!game.enemy_active(first+2));
+    }
+}
+
 impl Game {
     pub(super) fn enemy_active(&self, index: usize) -> bool {
         self.active_ants.get(index).copied().unwrap_or(false)
     }
-    pub(super) fn activate_ants(&mut self) {
+    pub(super) fn activate_ants(&mut self, allow_buried: bool) {
         let requirements = ActivationState::from_game(self);
         for (index, spawn) in self.chapter.definition().spawns.iter().enumerate() {
-            let nearby=matches!(spawn.when,Activation::Nearby)
-                && distance(self.ants[index].pos,self.pos)<=2.35;
-            if self.active_ants[index] || !(nearby || requirements.met(spawn.when)) {
-                continue;
-            }
             let ant = &self.ants[index];
+            let buried = matches!(spawn.when, Activation::Buried);
+            if self.active_ants[index] || (buried && ant.hp == 0) { continue; }
+            let range = distance(ant.pos, self.pos);
+            let nearby = match spawn.when {
+                Activation::Nearby => range <= 2.35,
+                Activation::Buried => allow_buried && self.wave_delay==0.0 && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&range),
+                _ => false,
+            };
+            if !(nearby || requirements.met(spawn.when)) { continue; }
             let has_room = distance(ant.pos, self.pos) >= ant.radius() + PLAYER_RADIUS
                 && self
                     .ants
@@ -275,13 +361,55 @@ impl Game {
                             || other.hp == 0
                             || distance(ant.pos, other.pos) >= ant.radius() + other.radius()
                     });
-            self.active_ants[index] = has_room;
+            if has_room {
+                self.active_ants[index] = true;
+                if buried {
+                    self.ants[index].emergence = EMERGENCE_TIME;
+                    self.wave_delay = 1.15;
+                    self.ant_sound.get_or_insert(Sound::Burrow);
+                }
+            }
+        }
+    }
+
+    fn tick_waves(&mut self, map: &Map) {
+        if self.wave_delay>0.0 || self.hp==0 { return; }
+        let definition=self.chapter.definition();
+        let start=definition.spawns.len();
+        if self.ants[start..].iter().zip(&self.active_ants[start..])
+            .filter(|(ant,active)|**active && ant.hp>0).take(2).count()==2 {
+            return;
+        }
+        let mut next=start;
+        for wave in definition.waves {
+            let end=next+wave.count;
+            if distance(self.pos,wave.stand)<1.9 {
+                let ready=(next..end).find(|&index| {
+                    let ant=&self.ants[index];
+                    !self.active_ants[index] && ant.hp>0
+                        && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&distance(self.pos,ant.pos))
+                        && visible(map,self.pos,ant.pos,self.core)
+                        && self.ants.iter().zip(&self.active_ants).all(|(other,active)| {
+                            !active || other.hp==0 || distance(ant.pos,other.pos)>=ant.radius()+other.radius()
+                        })
+                });
+                if let Some(index)=ready {
+                    self.active_ants[index]=true;
+                    self.ants[index].emergence=EMERGENCE_TIME;
+                    self.ant_sound.get_or_insert(Sound::Burrow);
+                    self.wave_delay=1.15;
+                    return;
+                }
+            }
+            next=end;
         }
     }
 
     pub(super) fn tick_enemies(&mut self, map: &Map, dt: f32) {
         self.spit_cd = (self.spit_cd - dt).max(0.0);
-        self.activate_ants();
+        self.wave_delay=(self.wave_delay-dt).max(0.0);
+        self.activate_ants(true);
+        self.tick_waves(map);
         let tactical = self.chapter.definition().enemy_tactics == EnemyTactics::Tactical;
         let active_ants = &self.active_ants;
         for i in 0..self.ants.len() {
@@ -295,13 +423,17 @@ impl Game {
                         map,
                         ant.pos,
                         ant.heading,
-                        ant.species(),
+                        ant.remains_family(),
                         self.core,
                     ));
                 }
                 continue;
             }
             if !active_ants[i] {
+                continue;
+            }
+            if ant.emergence > 0.0 {
+                ant.emergence = (ant.emergence - dt).max(0.0);
                 continue;
             }
             let radius = ant.radius();
@@ -372,7 +504,7 @@ impl Game {
                     ant.charge = 0.0;
                 }
                 if ant.charge <= 0.0 {
-                    ant.recovery = if ant.warden { 1.55 } else { 0.83 };
+                    ant.recovery = if ant.lockkeeper { 1.9 } else if ant.warden { 1.55 } else { 0.83 };
                     if tactical {
                         ant.attack_cd = BITE_RECOVERY;
                     }
@@ -388,6 +520,14 @@ impl Game {
                             map,
                             self.core,
                         ));
+                        if ant.lockkeeper {
+                            let range=distance(ant.pos,target);
+                            for offset in [-0.19_f32,0.19] {
+                                let angle=ant.heading+offset;
+                                let flank=point(ant.pos.x+range*angle.cos(),ant.pos.y+range*angle.sin());
+                                self.acid.push(Acid::from_mouth(ant.pos,ant.heading,flank,map,self.core));
+                            }
+                        }
                         ant.recovery = 1.30;
                         if tactical {
                             ant.attack_cd = SPIT_RECOVERY;
@@ -401,6 +541,13 @@ impl Game {
                     }
                 }
             } else if ant.recovery <= 0.0 {
+                if ant.lockkeeper && sight && (3.3..6.3).contains(&d) && ant.attack_cd==0.0 {
+                    ant.heading=(self.pos.y-ant.pos.y).atan2(self.pos.x-ant.pos.x);
+                    ant.spit_target=Some(self.pos);
+                    ant.windup=1.08;
+                    self.ant_sound=Some(Sound::RegentWindup);
+                    continue;
+                }
                 if ant.warden && sight && d < 3.25 && ant.attack_cd == 0.0 {
                     ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
                     ant.windup = 0.76;

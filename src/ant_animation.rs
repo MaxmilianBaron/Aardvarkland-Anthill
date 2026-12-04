@@ -28,7 +28,37 @@ pub struct SpritePose {
 
 impl SpritePose {
     pub fn new(ant:&Ant,facing:usize,time:f32)->Self {
+        if ant.emergence>0.0 {
+            let progress=1.0-ant.emergence/enemy_ai::EMERGENCE_TIME;
+            let tile=((progress*4.0) as usize).min(3);
+            let pixels=if ant.guard {include_bytes!("../assets/burrow-guard.bgra")}
+                else {include_bytes!("../assets/burrow-worker.bgra")};
+            return Self {pixels,tile,height:1.0,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing:0};
+        }
         let pose=pose(ant,time);
+        if ant.lockkeeper {
+            const BASE:&[u8;288*264*4*4]=include_bytes!("../assets/flood-regent.bgra");
+            const MOTION:&[u8;288*264*4*9]=include_bytes!("../assets/flood-regent-motion.bgra");
+            const FALL:&[u8;288*264*4*3]=include_bytes!("../assets/flood-regent-fall.bgra");
+            let (pixels,tile)=match pose {
+                Pose::Fall(_) => (FALL.as_slice(),if ant.fall<0.24 {1} else {2}),
+                Pose::Windup => {
+                    let duration=if ant.spit_target.is_some() {1.08} else {0.76};
+                    if ant.windup>duration*0.68 {(MOTION.as_slice(),3)}
+                    else {(BASE.as_slice(),2)}
+                }
+                Pose::Release => (MOTION.as_slice(),4),
+                _ if ant.recovery>0.0 && ant.attack_cooldown()>1.90 => (MOTION.as_slice(),4),
+                _ if ant.recovery>0.42 => (MOTION.as_slice(),5),
+                Pose::Hurt(_) => (FALL.as_slice(),0),
+                Pose::Walk(n) => {
+                    let step=[0,0,1,1,2,2,1,1][n];
+                    (MOTION.as_slice(),step+if facing==0 {6} else {0})
+                }
+                _ => (BASE.as_slice(),usize::from(facing!=0)),
+            };
+            return Self {pixels,tile,height:1.04,cutoff:ant_models::SOLID_ALPHA,leg_lift:0,recoil:0,facing};
+        }
         let species=ant.species();
         let landed=matches!(pose,Pose::Fall(3..=5));
         let release=pose==Pose::Release;

@@ -6,7 +6,7 @@
 
 <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
 
-A single-player retro first-person shooter set beneath Aardvarkland. Fight through four campaign maps with your tongue, the Resonator and the pump-action Riveter. Hunt for hidden chambers and carry your gear into the next map.
+A single-player retro first-person shooter set beneath Aardvarkland. Fight through six campaign maps and a hidden mission with your tongue, the Resonator, the pump-action Riveter and the heavy Repeater. Hunt for hidden chambers and carry your gear into the next map.
 
 [Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Gameplay](#gameplay) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
 
@@ -38,7 +38,7 @@ Start with `New Campaign`. Use `WASD` to move, the mouse to aim, the left mouse 
 - **Windows v0.1.6–v0.1.11.** These launchers can download the v0.1.19 game, but cannot replace themselves. To switch to the signed update channel, run the [current Windows installer](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe) once and select your existing installation folder. This also refreshes the desktop shortcut.
 - **Linux.** Run the latest installer again. **macOS.** Replace the app in `Applications` with the one from the latest disk image.
 
-Your campaign, controls, and sound settings are stored separately from the game files. [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
+Your campaign, controls, and sound settings are stored separately from the game files. Older checkpoints still load, and the final exit saves your completed campaign and total time. [Release notes](CHANGELOG.md) · [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
 
 <a name="gameplay"></a>
 

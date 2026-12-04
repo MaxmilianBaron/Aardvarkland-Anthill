@@ -213,6 +213,9 @@ fn check_cover()->Result<(),String> {
         if !g.acid.iter().any(|drop|drop.splash && distance(drop.pos,to)>0.5) || g.hp!=hp {
             return Err(format!("{} cover fails to block acid",chapter.title()));
         }
+    }
+    for chapter in Chapter::all() {
+        let map=chapter.layout();
         let fresh=chapter.begin(None);
         for ant in &fresh.ants[..chapter.foes()] {
             if !clear(&map,ant.pos,false) {
@@ -251,7 +254,7 @@ fn check_cover()->Result<(),String> {
             }
         }
     }
-    println!("All four maps: cover blocks walking, hitscan and acid. Enemy and new pickup placements verified.");
+    println!("Campaign cover blocks walking, hitscan and acid. Enemy and pickup placements verified.");
     Ok(())
 }
 
@@ -352,7 +355,7 @@ fn check_supplies(map:&Map)->bool {
     g.pos=point(12.5,9.5);
     g.ants[0]=Ant::new(point(12.5,10.2),false);
     for _ in 0..34 { g.tick_world(map,0.02); }
-    if g.armor!=43 || g.hp!=92 { return false; }
+    if g.armor!=50-WORKER_BITE/2 || g.hp!=PLAYER_HP-(WORKER_BITE-WORKER_BITE/2) { return false; }
 
     g.pos=MEDKIT;
     g.objective();
@@ -431,6 +434,7 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
     }
     guard.tick_world(map,0.26);
     guard.tool=Tool::Tongue;
+    guard.pos=point(17.5,11.05);
     guard.attack(map);
     if guard.ants[6].hp!=GUARD_HP-PULSE_DAMAGE-TONGUE_DAMAGE || guard.ants[6].spit_target.is_some() {
         return Err("The tongue fails to cancel a guard's attack".into());
@@ -452,7 +456,7 @@ fn check_combat(map:&Map)->bool {
     let mut g=Game::new();
     for ant in &mut g.ants[1..] { ant.hp=0; }
     g.ants[0].pos=point(12.5,10.2);
-    g.pos=point(12.5,7.9);
+    g.pos=point(12.5,8.65);
     g.angle=-FRAC_PI_2;
     g.attack(map);
     if g.ants[0].hp!=WORKER_HP { return false; }
@@ -551,11 +555,11 @@ fn check_combat(map:&Map)->bool {
 }
 fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     let mut g=Game::new();
-    let mut bounds=[(HUD,0);5];
-    let mut signature=[0u32;5];
-    for (i,sample) in [0.0,0.31,0.43,0.63,1.0].into_iter().enumerate() {
+    let mut bounds=[(HUD,0);6];
+    let mut signature=[0u32;6];
+    for (i,sample) in [0.045,0.25,0.39,0.47,0.58,1.0].into_iter().enumerate() {
         buffer.fill(0);
-        g.rivet_reload=RIVETER_RELOAD_TIME*(1.0-sample);
+        g.rivet_reload=RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME*sample;
         render_riveter(buffer,&g,1,0.0);
         let last=buffer[(HUD as usize-1)*WIDTH..HUD as usize*WIDTH]
             .iter().filter(|pixel| **pixel!=0).count();
@@ -570,10 +574,11 @@ fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
         }
         signature[i]=buffer.iter().fold(0u32,|hash,value|hash.rotate_left(5)^value);
     }
-    let raised=&bounds[1..4];
+    let raised=&bounds[2..5];
     if raised.iter().any(|&(y,x)| (y-raised[0].0).abs()>4
-        || (x-WIDTH as i32/2).abs()>6) || signature[1]==signature[2]
-        || signature[2]==signature[3] || !(2..=4).contains(&(bounds[4].0-raised[0].0)) {
+        || (x-WIDTH as i32/2).abs()>6) || signature[2]==signature[3]
+        || signature[3]==signature[4] || signature[1]!=signature[5]
+        || !(2..=4).contains(&(bounds[5].0-raised[0].0)) {
         return Err(format!("Riveter pump must keep the centered housing steady: {bounds:?}"));
     }
     println!("Verified centered lift, distinct pump positions and continuous cuff coverage");
@@ -731,7 +736,7 @@ pub(super) fn run()->Result<(),String> {
         Some("--probe-checkpoint") => {
             let path=checkpoint::Checkpoint::path().map_err(|error|error.to_string())?;
             let saved=checkpoint::Checkpoint::load(&path).map_err(|e|e.to_string())?.ok_or("No checkpoint")?;
-            println!("{:?}",checkpoint::Checkpoint::from_entry(&saved.resume()));
+            println!("{:?}",saved.resume().as_ref().map(checkpoint::Checkpoint::from_entry).unwrap_or(saved));
         }
         Some("--check") => {
             let out=route(&map,START,AMBER,false).len();
@@ -806,10 +811,15 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-armor") => preview(&map,true,false,"AmberRun-Breastplate.bmp",START,-2.05).map_err(|e|e.to_string())?,
         Some("--preview-workshop") => preview(&map,true,false,"AmberRun-Workshop.bmp",START,-1.08).map_err(|e|e.to_string())?,
         Some("--preview-vault") => preview(&map,true,true,"AmberRun-Vault.bmp",point(24.4,8.0),-0.65).map_err(|e|e.to_string())?,
+        Some("--record-spillway-burrows") => full_run::record_burrow_spacing(Chapter::SPILLWAY)?,
+        Some("--record-survey-burrows") => full_run::record_burrow_spacing(Chapter::SURVEY)?,
+        Some("--record-flood-regent") => full_run::record_flood_regent()?,
+        Some("--record-burrow-climb") => full_run::record_burrow_climb()?,
         Some("--record-weapons") => full_run::record_weapons()?,
         Some("--record-spitter-motion") => full_run::record_spitter_motion()?,
         Some("--record-warden-motion") => full_run::record_warden_motion()?,
         Some("--record-portrait-damage") => full_run::record_portrait_damage()?,
+        Some("--record-story-reactions") => full_run::record_story_reactions()?,
         Some("--record-portrait-idle") => full_run::record_portrait_idle()?,
         Some("--record-portrait-sequence") => full_run::record_portrait_sequence()?,
         Some("--record-ant-reactions") => full_run::record_ant_reactions()?,
@@ -824,7 +834,20 @@ pub(super) fn run()->Result<(),String> {
         Some("--check-foundry") => { weapon_animation::check()?; check_pistol_cuff()?; foundry::check()?; }
         Some("--check-foundry-arena") => full_run::check_foundry_arena()?,
         Some("--record-foundry-arena") => full_run::record_foundry_arena()?,
+        Some("--preview-map-review") => {
+            for chapter in Chapter::all() {
+                let map=chapter.layout();
+                let game=chapter.begin(None);
+                let mut frame=vec![0;WIDTH*HEIGHT];
+                render(&map,&game,&mut frame,false,true);
+                let file=format!("previews/review-{}.bmp",chapter.definition().save_id);
+                write_preview(&file,frame).map_err(|error|error.to_string())?;
+            }
+        }
+        Some("--record-lost-survey") => full_run::record_lost_survey()?,
+        Some("--check-lost-survey") => full_run::check_lost_survey()?,
         Some("--check-descent") => full_run::check_descent()?,
+        Some("--check-complete-episode") => full_run::check_complete_episode()?,
         Some("--check-bodies") => full_run::check_bodies()?,
         Some("--check-roots") => full_run::check_roots()?,
         Some("--check-relay") => full_run::check_relay()?,
@@ -844,7 +867,9 @@ pub(super) fn run()->Result<(),String> {
             ] {
                 for (i,&sample) in samples.iter().enumerate() {
                     let remaining=duration*(1.0-sample);
-                    if g.tool==Tool::Riveter { g.rivet_reload=remaining; } else { g.pulse=remaining; }
+                    if g.tool==Tool::Riveter {
+                        g.rivet_reload=remaining+RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME;
+                    } else { g.pulse=remaining; }
                     let mut frame=vec![0;WIDTH*HEIGHT];
                     render(&level,&g,&mut frame,false,true);
                     write_preview(&format!("{name}-Pose-{}.bmp",i+1),frame).map_err(|e|e.to_string())?;
@@ -880,6 +905,13 @@ pub(super) fn run()->Result<(),String> {
         Some("--foundry") => play(Some(Chapter::FOUNDRY))?,
         Some("--roots") => play(Some(Chapter::ROOTS))?,
         Some("--relay") => play(Some(Chapter::RELAY))?,
+        Some("--vault") => play(Some(Chapter::VAULT))?,
+        Some("--spillway") => play(Some(Chapter::SPILLWAY))?,
+        Some("--check-spillway") => full_run::check_spillway()?,
+        Some("--record-spillway") => full_run::record_spillway()?,
+        Some("--check-vault") => full_run::check_vault()?,
+        Some("--preview-signal-vault") => full_run::preview_vault()?,
+        Some("--record-vault") => full_run::record_vault()?,
         _ => play(None)?,
     }
     Ok(())

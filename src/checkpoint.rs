@@ -4,30 +4,36 @@ use std::path::{Path,PathBuf};
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Checkpoint {
-    chapter:usize, hp:u8, armor:u8, owned:bool, riveter:bool,
-    ammo:u8, rivets:u8, tool:u8, time:f32,
+    chapter:Chapter, hp:u8, armor:u8, owned:bool, riveter:bool, repeater:bool,
+    ammo:u8, rivets:u8, tool:u8, time:f32, complete:bool,
 }
 
 impl Checkpoint {
     pub fn from_entry(g:&Game)->Self {
-        Self{chapter:g.chapter.index(),hp:g.hp,armor:g.armor,owned:g.owned,riveter:g.riveter,
-            ammo:g.ammo,rivets:g.rivets,tool:g.tool as u8,time:g.episode_time}
+        Self{chapter:g.chapter,hp:g.hp,armor:g.armor,owned:g.owned,riveter:g.riveter,repeater:g.repeater,
+            ammo:g.ammo,rivets:g.rivets,tool:g.tool as u8,time:g.episode_time,complete:false}
     }
-    pub fn title(self)->&'static str {
-        Chapter::all().nth(self.chapter).expect("validated chapter").title()
+    pub fn after_exit(finished:&Game,next:Option<&Game>)->Self {
+        debug_assert!(finished.finished);
+        if let Some(entry)=next { return Self::from_entry(entry); }
+        Self{time:finished.episode_time+finished.time,complete:true,..Self::from_entry(finished)}
     }
-    pub fn resume(self)->Game {
-        let chapter=Chapter::all().nth(self.chapter).expect("validated chapter");
-        let mut g=chapter.begin(None);
+    pub fn is_complete(self)->bool { self.complete }
+    pub fn time(self)->f32 { self.time }
+    pub fn title(self)->&'static str { self.chapter.title() }
+    pub fn resume(self)->Option<Game> {
+        if self.complete { return None; }
+        let mut g=self.chapter.begin(None);
         g.hp=self.hp;
         g.armor=self.armor;
         g.owned=self.owned;
         g.riveter=self.riveter;
+        g.repeater=self.repeater;
         g.ammo=self.ammo;
         g.rivets=self.rivets;
-        g.tool=match self.tool {1=>Tool::Resonator,2=>Tool::Riveter,_=>Tool::Tongue};
+        g.tool=match self.tool {1=>Tool::Resonator,2=>Tool::Riveter,3=>Tool::Repeater,_=>Tool::Tongue};
         g.episode_time=self.time;
-        g
+        Some(g)
     }
     pub fn path()->io::Result<PathBuf> {
         let folder=std::env::var_os("AARDVARKLAND_SAVE_DIR").map(PathBuf::from)
@@ -40,14 +46,20 @@ impl Checkpoint {
     }
     fn parse(text: &str) -> Option<Self> {
         let parts=text.split_ascii_whitespace().collect::<Vec<_>>();
-        let [version,chapter,hp,armor,owned,riveter,ammo,rivets,tool,time]=parts.as_slice() else { return None; };
-        if *version!="aardvarkland-1" {return None;}
+        let [version,chapter,hp,armor,owned,riveter,ammo,rivets,tool,time,extra @ ..]=parts.as_slice() else { return None; };
         let small=|value:&str|value.parse::<u8>().ok();
         let flag=|value:&str|match value {"0"=>Some(false),"1"=>Some(true),_=>None};
-        let chapter=Chapter::all().find(|map|map.definition().save_id==*chapter)?.index();
-        let data=Self{chapter,hp:small(hp)?,armor:small(armor)?,owned:flag(owned)?,riveter:flag(riveter)?,
+        let (repeater,complete)=match (*version,extra) {
+            ("aardvarkland-1",[]) => (false,false),
+            ("aardvarkland-1",[repeater]) => (flag(repeater)?,false),
+            ("aardvarkland-2",[repeater,"active"]) => (flag(repeater)?,false),
+            ("aardvarkland-2",[repeater,"complete"]) => (flag(repeater)?,true),
+            _ => return None,
+        };
+        let chapter=Chapter::from_save_id(chapter)?;
+        let data=Self{repeater,chapter,complete,hp:small(hp)?,armor:small(armor)?,owned:flag(owned)?,riveter:flag(riveter)?,
             ammo:small(ammo)?,rivets:small(rivets)?,tool:small(tool)?,time:time.parse().ok()?};
-        if data.hp==0 || data.hp>PLAYER_HP || data.armor>100 || data.tool>2
+        if data.hp==0 || data.hp>PLAYER_HP || data.armor>100 || data.tool>3 || (data.tool==3 && !data.repeater)
             || (data.tool==1 && !data.owned) || (data.tool==2 && !data.riveter)
             || !data.time.is_finite() || data.time<0.0 {
             return None;
@@ -55,10 +67,10 @@ impl Checkpoint {
         Some(data)
     }
     pub fn write(self,path:&Path)->io::Result<()> {
-        let map=Chapter::all().nth(self.chapter).expect("current chapter");
-        let text=format!("aardvarkland-1 {} {} {} {} {} {} {} {} {}\n",
-            map.definition().save_id,self.hp,self.armor,u8::from(self.owned),u8::from(self.riveter),
-            self.ammo,self.rivets,self.tool,self.time);
+        let progress=if self.complete {"complete"} else {"active"};
+        let text=format!("aardvarkland-2 {} {} {} {} {} {} {} {} {} {} {progress}\n",
+            self.chapter.save_id(),self.hp,self.armor,u8::from(self.owned),u8::from(self.riveter),
+            self.ammo,self.rivets,self.tool,self.time,u8::from(self.repeater));
         crate::profile_store::save(path, text.as_bytes(), Self::parse)
     }
 }
@@ -84,10 +96,12 @@ pub fn check()->Result<(),String> {
     previous.time=43.5;
     let entry=Chapter::RELAY.begin(Some(&previous));
     let data=Checkpoint::from_entry(&entry);
-    Checkpoint::from_entry(&previous).write(&path).map_err(|error|error.to_string())?;
+    std::fs::create_dir_all(path.parent().ok_or("Missing checkpoint folder")?).map_err(|error|error.to_string())?;
+    std::fs::write(&path,b"aardvarkland-1 roots 47 31 1 1 19 6 2 226.25\n").map_err(|error|error.to_string())?;
+    verify_new_process(Checkpoint::from_entry(&previous))?;
     data.write(&path).map_err(|error|error.to_string())?;
     verify_new_process(data)?;
-    let restored=Checkpoint::load(&path).map_err(|e|e.to_string())?.ok_or("Missing checkpoint")?.resume();
+    let restored=Checkpoint::load(&path).map_err(|e|e.to_string())?.and_then(Checkpoint::resume).ok_or("Missing active checkpoint")?;
     if Checkpoint::from_entry(&restored)!=data || restored.pos!=entry.pos || restored.items()!=0 || restored.secrets()!=0 {
         return Err("Restored checkpoint does not match the new map entry".into());
     }
@@ -98,4 +112,41 @@ pub fn check()->Result<(),String> {
     println!("Cold-process resume, replacement and backup passed: {}. HP {}, armor {}, cells {}, rivets {}, both weapons, selected Riveter.",
         data.title(),restored.hp,restored.armor,restored.ammo,restored.rivets);
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_checkpoints_and_repeater_checkpoints_both_resume() {
+        let old="aardvarkland-1 last-spillway 85 10 1 1 40 6 2 120.5";
+        let new="aardvarkland-1 last-spillway 85 10 1 1 40 6 3 120.5 1";
+        assert!(!Checkpoint::parse(old).unwrap().resume().unwrap().repeater);
+        let resumed=Checkpoint::parse(new).unwrap().resume().unwrap();
+        assert!(resumed.repeater && resumed.tool==Tool::Repeater);
+        assert!(Checkpoint::parse(new.trim_end_matches(" 1")).is_none());
+    }
+
+    #[test]
+    fn shipped_map_ids_keep_their_meaning_in_legacy_saves() {
+        let published=[("burrow",Chapter::BURROW),("foundry",Chapter::FOUNDRY),("roots",Chapter::ROOTS),
+            ("relay",Chapter::RELAY),("signal-vault",Chapter::VAULT),("last-spillway",Chapter::SPILLWAY),
+            ("elaras-survey",Chapter::SURVEY)];
+        for (id,chapter) in published {
+            let old=format!("aardvarkland-1 {id} 85 10 1 1 40 6 2 120.5");
+            let saved=Checkpoint::parse(&old).unwrap();
+            assert_eq!(saved.chapter,chapter);
+            assert_eq!(saved.resume().unwrap().chapter,chapter);
+        }
+    }
+
+    #[test]
+    fn completed_save_is_terminal() {
+        let data=Checkpoint::parse("aardvarkland-2 last-spillway 85 10 1 1 40 6 3 120.5 1 complete").unwrap();
+        assert!(data.is_complete());
+        assert_eq!(data.time(),120.5);
+        assert!(data.resume().is_none());
+        assert!(Checkpoint::parse("aardvarkland-2 last-spillway 85 10 1 1 40 6 3 120.5 1 unknown").is_none());
+    }
 }

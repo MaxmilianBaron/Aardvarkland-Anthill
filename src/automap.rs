@@ -1,6 +1,6 @@
 use super::*;
 
-pub type Survey = [u32;H];
+pub type Survey = [u64;H];
 
 pub fn survey(level:&Map,seen:&mut Survey,pos:Point,angle:f32,core:bool) {
     // Follow the same solid cells as the player view. Solid doors stop discovery.
@@ -9,7 +9,7 @@ pub fn survey(level:&Map,seen:&mut Survey,pos:Point,angle:f32,core:bool) {
         trace(level,pos,heading.cos(),heading.sin(),core,|x,y,edge| {
             if edge.distance<=12.0 || (x,y)==(pos.x as i32,pos.y as i32) {
                 if (0..W as i32).contains(&x) && (0..H as i32).contains(&y) {
-                    seen[y as usize]|=1<<x;
+                    seen[y as usize]|=1u64<<x;
                 }
             }
         });
@@ -25,7 +25,7 @@ fn hidden(g:&Game,x:i32,y:i32)->bool {
 
 fn known(g:&Game,x:i32,y:i32)->bool {
     (0..W as i32).contains(&x) && (0..H as i32).contains(&y)
-        && g.survey[y as usize] & (1<<x)!=0 && !hidden(g,x,y)
+        && g.survey[y as usize] & (1u64<<x)!=0 && !hidden(g,x,y)
 }
 
 fn line(frame:&mut [u32],from:(i32,i32),to:(i32,i32),factor:usize,color:u32) {
@@ -49,12 +49,14 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
     let scale=factor as i32;
     let stride=WIDTH*factor;
     let rows=HEIGHT*factor;
-    let tile_size=19*scale;
+    let (columns, lines)=g.chapter.definition().map_extent;
+    let tile_size=((WIDTH as i32-48)/columns as i32)
+        .min((HEIGHT as i32-62)/lines as i32).min(19)*scale;
     const WALL:u32=0xd68160;
     const STEP:u32=0x9b7052;
     const CLOSED:u32=0xffbd62;
     const OPEN:u32=0xa59464;
-    let (ox,oy)=((stride as i32-W as i32*tile_size)/2,45*scale);
+    let (ox,oy)=((stride as i32-columns as i32*tile_size)/2,45*scale);
     let at=|x:i32,y:i32| (ox+x*tile_size,oy+y*tile_size);
     frame.fill(0x151013);
     for x in (ox%tile_size..stride as i32).step_by(tile_size as usize) {
@@ -64,8 +66,8 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
         rect_on(frame,stride,rows,0,y,stride as i32,1,0x21181b);
     }
     let base=g.chapter.layout();
-    for y in 0..H as i32 {
-        for x in 0..W as i32 {
+    for y in 0..lines as i32 {
+        for x in 0..columns as i32 {
             if !known(g,x,y) || solid(level,x,y,g.core) { continue; }
             let (left,top)=at(x,y);
             let height=(level.floor_at(x,y)*15.0).round() as i32;
@@ -73,8 +75,8 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
             rect_on(frame,stride,rows,left+1,top+1,tile_size-1,tile_size-1,rgb(intensity+10,intensity,intensity-4));
         }
     }
-    for y in 0..H as i32 {
-        for x in 0..W as i32 {
+    for y in 0..lines as i32 {
+        for x in 0..columns as i32 {
             if !known(g,x,y) || solid(level,x,y,g.core) { continue; }
             let (left,top)=at(x,y);
             let (right,bottom)=at(x+1,y+1);
@@ -87,7 +89,7 @@ pub fn render(level:&Map,g:&Game,frame:&mut [u32],factor:usize) {
                 let door=match next {
                     b'A'=>g.armory_found,
                     b'C'=>g.cache_open(),
-                    b'G'|b'D'|b'F'=>true,
+                    b'G'|b'D'|b'F'|b'5'|b'6'|b'd'=>true,
                     b'L'|b'U'=>g.lift_found,
                     _=>false,
                 };

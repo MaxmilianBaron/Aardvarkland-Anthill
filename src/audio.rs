@@ -13,7 +13,7 @@ use crate::music::{self,Track};
 
 pub const RATE: usize=22_050;
 #[derive(Clone,Copy,PartialEq,Eq)]
-pub enum Sound { Click, Lash, Pulse, Mechanism, RivetShot, RivetRack, Aardvark(bool), Ant(AntSound,bool) }
+pub enum Sound { Click, Lash, Pulse, Mechanism, RivetShot, RivetRack, Aardvark(bool), Ant(AntSound,bool), SurveyTone(u8), Burrow, RepeatShot, RegentWindup }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum AntSound { Alert, Windup, Snap, Hurt, Death, Spit, SpitWindup }
@@ -24,6 +24,8 @@ impl Sound {
             Self::Click=>0,Self::Lash=>1,Self::Pulse=>2,Self::Mechanism=>3,
             Self::RivetShot=>4,Self::RivetRack=>5,
             Self::Aardvark(dead)=>20+usize::from(dead),
+            Self::Burrow=>25,Self::RepeatShot=>26,Self::RegentWindup=>27,
+            Self::SurveyTone(index)=>22+usize::from(index.min(2)),
             Self::Ant(cue,guard)=>6+cue as usize*2+usize::from(guard),
         }
     }
@@ -51,7 +53,7 @@ pub fn wave(samples:&[i16])->Vec<u8> {
 fn synth(sound:Sound)->Vec<i16> {
     let seconds=match sound {
         Sound::Click=>0.20,Sound::Lash=>0.24,Sound::Pulse=>0.32,Sound::Mechanism=>0.99,Sound::RivetShot=>0.41,Sound::RivetRack=>0.36,
-        Sound::Aardvark(false)=>0.40,Sound::Aardvark(true)=>0.83,
+        Sound::Aardvark(false)=>0.40,Sound::Aardvark(true)=>0.83,Sound::SurveyTone(_)=>0.78,Sound::Burrow=>0.62,Sound::RepeatShot=>0.155,Sound::RegentWindup=>0.98,
         Sound::Ant(AntSound::Alert,_)=>0.44,Sound::Ant(AntSound::Windup,_)=>0.39,
         Sound::Ant(AntSound::Snap,_)=>0.19,Sound::Ant(AntSound::Hurt,_)=>0.25,
         Sound::Ant(AntSound::Death,_)=>0.57,Sound::Ant(AntSound::Spit,_)=>0.38,Sound::Ant(AntSound::SpitWindup,_)=>0.69,
@@ -89,9 +91,34 @@ fn synth(sound:Sound)->Vec<i16> {
             Sound::RivetShot => (noise*0.47+smooth*0.55)*(-23.0*t).exp()
                 +(bass*1.6+tone(105.0,-93.0)*0.43)*(-8.0*t).exp(),
             Sound::RivetRack => {
-                let click=if t>0.19 {(-52.0*(t-0.19)).exp()} else {0.0};
-                (noise*0.32+tone(380.0,-433.0)*0.20)*((-34.0*t).exp()+click)
-                    +smooth*0.39*(t*30.0).sin().abs()*ending
+                let slide=(t*50.0).min(1.0)*(-12.0*t).exp();
+                let latch=if t>0.095 {(-74.0*(t-0.095)).exp()} else {0.0};
+                let return_stop=if t>0.27 {(-94.0*(t-0.27)).exp()} else {0.0};
+                (noise*0.19+(smooth-bass)*0.45)*slide
+                    +(bass*1.35+tone(138.0,-73.0)*0.19)*(latch+return_stop*0.57)
+            }
+            Sound::RegentWindup => {
+                let rise=(t*3.0).min(1.0)*ending;
+                let discord=tone(57.0,12.0)*0.39+tone(62.0,10.0)*0.24;
+                (discord+bass*1.1+(smooth-bass)*0.36)*rise
+            }
+            Sound::RepeatShot => {
+                let report=(noise*0.17+(smooth-bass)*0.49)*(-120.0*t).exp();
+                let body=(tone(72.0,-94.0)*0.57+tone(112.0,-105.0)*0.17+bass*1.24)*(-17.0*t).exp();
+                let action=if t>=0.046 {
+                    let delay=t-0.046;
+                    (smooth*0.32+tone(232.0,-360.0)*0.10)*(-62.0*delay).exp()
+                } else {0.0};
+                report+body+action
+            },
+            Sound::Burrow => {
+                let scrape=(t*12.0).min(1.0)*ending;
+                let crack=(-48.0*(t-0.18).abs()).exp();
+                (smooth-bass)*scrape*0.52+bass*(scrape+crack)*0.82
+            }
+            Sound::SurveyTone(index) => {
+                let hz=[196.0,246.94,329.63][usize::from(index.min(2))];
+                (0.27*tone(hz,0.0)+0.09*tone(hz*2.0,0.0)+0.05*tone(hz*3.0,0.0))*(-2.6*t).exp()
             }
             Sound::Aardvark(dead) => {
                 let p=t/seconds;
@@ -138,7 +165,7 @@ fn synth(sound:Sound)->Vec<i16> {
 }
 
 pub fn samples(sound:Sound)->&'static [i16] {
-    static CLIPS:[OnceLock<Vec<i16>>;22]=[const {OnceLock::new()};22];
+    static CLIPS:[OnceLock<Vec<i16>>;28]=[const {OnceLock::new()};28];
     CLIPS[sound.index()].get_or_init(||synth(sound))
 }
 
@@ -237,7 +264,7 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
         samples(Sound::Ant(cue,false));
         samples(Sound::Ant(cue,true));
     }
-    let scores=[Track::Burrow,Track::Foundry,Track::Roots,Track::Relay].map(music::samples);
+    let scores=Track::ALL.map(music::samples);
     let mut previous=String::new();
     loop {
         let result=AudioDevice::open().and_then(|mut output| {
@@ -263,7 +290,7 @@ fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
     }
 }
 
-fn stream(receiver:&std::sync::mpsc::Receiver<Sound>,scores:&[&[i16];4],output:&mut AudioDevice)->io::Result<()> {
+fn stream(receiver:&std::sync::mpsc::Receiver<Sound>,scores:&[&[i16];Track::ALL.len()],output:&mut AudioDevice)->io::Result<()> {
     use std::{sync::mpsc::TryRecvError,time::{Duration,Instant}};
     let mut voices=Vec::<(&[i16],usize)>::new();
     let mut queued=[false;BLOCKS];
@@ -281,7 +308,7 @@ fn stream(receiver:&std::sync::mpsc::Receiver<Sound>,scores:&[&[i16];4],output:&
                 Err(TryRecvError::Disconnected)=>return Ok(()),
             }
         }
-        let requested=match LEVEL_SCORE.load(Ordering::Relaxed) {1=>Track::Foundry,2=>Track::Roots,3=>Track::Relay,_=>Track::Burrow};
+        let requested=Track::ALL[usize::from(LEVEL_SCORE.load(Ordering::Relaxed))];
         if requested!=music_track && music.level==0 {
             music_track=requested;
             music.position=0;

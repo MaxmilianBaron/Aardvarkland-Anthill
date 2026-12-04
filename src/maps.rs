@@ -1,20 +1,37 @@
 use super::*;
 use super::enemy_ai::EnemyTactics;
 
-const MAPS: &[MapDefinition] = &[burrow::DEFINITION, foundry::DEFINITION, roots::DEFINITION, relay::DEFINITION];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Chapter(usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Chapter { Burrow, Foundry, Roots, Relay, Vault, Spillway, Survey }
 
 impl Chapter {
-    pub const BURROW: Self = Self(0);
-    pub const FOUNDRY: Self = Self(1);
-    pub const ROOTS: Self = Self(2);
-    pub const RELAY: Self = Self(3);
+    pub const BURROW: Self = Self::Burrow;
+    pub const FOUNDRY: Self = Self::Foundry;
+    pub const ROOTS: Self = Self::Roots;
+    pub const RELAY: Self = Self::Relay;
+    pub const VAULT: Self = Self::Vault;
+    pub const SPILLWAY: Self = Self::Spillway;
+    pub const SURVEY: Self = Self::Survey;
 
-    pub fn all() -> impl ExactSizeIterator<Item = Self> { (0..MAPS.len()).map(Self) }
-    pub fn index(self) -> usize { self.0 }
-    pub fn definition(self) -> &'static MapDefinition { &MAPS[self.0] }
+    const ORDER: [Self; 7] = [Self::BURROW, Self::FOUNDRY, Self::ROOTS, Self::RELAY,
+        Self::VAULT, Self::SPILLWAY, Self::SURVEY];
+
+    pub fn all() -> impl ExactSizeIterator<Item = Self> { Self::ORDER.into_iter() }
+    pub fn main_route() -> impl Iterator<Item = Self> { Self::all().filter(|&chapter|chapter!=Self::SURVEY) }
+    pub fn index(self) -> usize { Self::all().position(|chapter|chapter==self).expect("chapter in map order") }
+    pub fn definition(self) -> &'static MapDefinition {
+        match self {
+            Self::Burrow => &burrow::DEFINITION,
+            Self::Foundry => &foundry::DEFINITION,
+            Self::Roots => &roots::DEFINITION,
+            Self::Relay => &relay::DEFINITION,
+            Self::Vault => &signal_vault::DEFINITION,
+            Self::Spillway => &spillway::DEFINITION,
+            Self::Survey => &lost_survey::DEFINITION,
+        }
+    }
+    pub fn save_id(self) -> &'static str { self.definition().save_id }
+    pub fn from_save_id(id: &str) -> Option<Self> { Self::all().find(|chapter|chapter.save_id()==id) }
     pub fn title(self) -> &'static str { self.definition().title }
     pub fn score(self) -> music::Track { self.definition().score }
     pub fn par(self) -> u32 { self.definition().par }
@@ -22,9 +39,12 @@ impl Chapter {
         let definition=self.definition();
         Map::new((definition.tiles)(), definition.geometry)
     }
-    pub fn foes(self) -> usize { self.definition().spawns.len() }
+    pub fn foes(self) -> usize { self.definition().spawns.len()+self.definition().waves.iter().map(|wave|wave.count).sum::<usize>() }
     pub fn item_total(self) -> usize { self.definition().pickups.len() }
-    pub fn next(self) -> Option<Self> { Self::all().nth(self.0+1) }
+    pub fn next(self) -> Option<Self> {
+        if self==Self::SURVEY { Some(Self::RELAY) }
+        else { Self::main_route().skip_while(|&chapter|chapter!=self).nth(1) }
+    }
     pub fn lever(self) -> Option<(usize, usize)> {
         let exit = self.definition().exit;
         exit.lever.then_some(exit.control)
@@ -38,6 +58,7 @@ impl Chapter {
             game.armor=old.armor;
             game.owned=old.owned;
             game.riveter=old.riveter;
+            game.repeater=old.repeater;
             game.ammo=old.ammo.max(self.definition().carry_min_cells);
             game.rivets=old.rivets;
             game.tool=old.tool;
@@ -47,19 +68,38 @@ impl Chapter {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PortraitCue { None, Concern, Relief }
+
+pub(super) struct RadioCue {
+    pub speaker: &'static str,
+    pub message: &'static str,
+    pub portrait: PortraitCue,
+}
+
+impl Chapter {
+    pub fn radio(self, game: &Game) -> Option<RadioCue> {
+        if game.finished || game.hp == 0 { return None; }
+        self.definition().radio.and_then(|radio| radio(game))
+    }
+}
+
 pub(super) struct MapDefinition {
     pub title: &'static str,
+    // Released IDs are part of the save format and must remain stable.
     pub save_id: &'static str,
     pub score: music::Track,
     pub par: u32,
     pub tiles: fn() -> world::Tiles,
+    pub map_extent: (usize, usize),
     pub geometry: &'static Geometry,
     pub entry: Point,
     pub angle: f32,
     pub loadout: fn(&mut Game),
     pub carry_min_cells:u8,
-    pub radio: Option<fn(&Game)->Option<(&'static str,&'static str)>>,
+    pub radio: Option<fn(&Game)->Option<RadioCue>>,
     pub spawns: &'static [Spawn],
+    pub waves: &'static [Wave],
     pub enemy_tactics: EnemyTactics,
     pub pickups: &'static [Pickup],
     pub exit: Exit,
@@ -93,26 +133,29 @@ impl Exit {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Activation { Always, Nearby, Objective, ExitOpen, ArmoryOpen, CacheOpen }
+pub(super) enum Activation { Always, Nearby, Buried, Objective, ExitOpen, ArmoryOpen, CacheOpen, LockkeeperDown }
 
 pub(super) struct ActivationState {
     objective: bool,
     exit: bool,
     armory: bool,
     cache: bool,
+    lockkeeper_down: bool,
 }
 impl ActivationState {
     pub fn from_game(game: &Game) -> Self {
-        Self { objective:game.core, exit:game.door_open(), armory:game.armory_open(), cache:game.cache_open() }
+        Self { objective:game.core, exit:game.door_open(), armory:game.armory_open(), cache:game.cache_open(),
+            lockkeeper_down:game.chapter==Chapter::SPILLWAY && game.ants[spillway::LOCKKEEPER].hp==0 }
     }
     pub fn met(&self, requirement: Activation) -> bool {
         match requirement {
             Activation::Always => true,
-            Activation::Nearby => false,
+            Activation::Nearby | Activation::Buried => false,
             Activation::Objective => self.objective,
             Activation::ExitOpen => self.exit,
             Activation::ArmoryOpen => self.armory,
             Activation::CacheOpen => self.cache,
+            Activation::LockkeeperDown => self.lockkeeper_down,
         }
     }
 }
@@ -120,23 +163,40 @@ impl Activation {
     pub fn met(self, game: &Game) -> bool { ActivationState::from_game(game).met(self) }
 }
 
-#[derive(Clone, Copy)]
-enum AntKind { Worker, Guard, Spitter, Warden }
+pub(super) struct Wave {
+    pub stand: Point,
+    pub vents: &'static [Point],
+    pub count: usize,
+}
 
-pub(super) struct Spawn { pos: Point, kind: AntKind, pub when: Activation }
+impl Wave {
+    pub fn spawn(&self, index: usize) -> Ant {
+        let pos=self.vents[index%self.vents.len()];
+        let mut ant=Ant::new(pos,index%9==8);
+        ant.hp=if ant.guard {42} else {28};
+        ant
+    }
+}
+
+#[derive(Clone, Copy)]
+enum AntKind { Worker, Guard, Spitter, Warden, Lockkeeper }
+
+pub(super) struct Spawn { pub pos: Point, kind: AntKind, pub when: Activation }
 impl Spawn {
     pub const fn worker(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Worker,when} }
     pub const fn guard(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Guard,when} }
     pub const fn spitter(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Spitter,when} }
     pub const fn warden(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Warden,when} }
+    pub const fn lockkeeper(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Lockkeeper,when} }
     pub fn create(&self) -> Ant {
         let mut ant=match self.kind {
             AntKind::Worker => Ant::new(self.pos,false),
             AntKind::Guard => Ant::new(self.pos,true),
             AntKind::Spitter => Ant::spitter(self.pos),
             AntKind::Warden => Ant::warden(self.pos),
+            AntKind::Lockkeeper => Ant::lockkeeper(self.pos),
         };
-        if matches!(self.when,Activation::Nearby) {
+        if matches!(self.when,Activation::Nearby | Activation::Buried) {
             ant.patrol=true;
             if !ant.warden && !ant.spitter { ant.hp=if ant.guard {42} else {28}; }
         }
@@ -147,7 +207,7 @@ impl Spawn {
 #[derive(Clone, Copy)]
 pub(super) enum PickupKind {
     Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
-    RiveterAmmo(u8), Resonator(u8), Riveter(u8), ObjectiveItem,
+    RiveterAmmo(u8), Resonator(u8), Riveter(u8), Repeater(u8), ObjectiveItem,
 }
 impl PickupKind {
     pub fn collect(self, game: &mut Game) -> bool {
@@ -171,6 +231,13 @@ impl PickupKind {
                 game.rivets=game.rivets.saturating_add(amount);
                 if !matches!(self,Self::Rivets(_)) { game.riveter=true; }
                 if matches!(self,Self::Riveter(_)) { game.equip(Tool::Riveter); }
+            }
+            Self::Repeater(amount) => {
+                game.ammo=game.ammo.saturating_add(amount);
+                if !game.repeater {
+                    game.repeater=true;
+                    game.equip(Tool::Repeater);
+                }
             }
             Self::ObjectiveItem => {
                 if game.core { return false; }
@@ -200,6 +267,7 @@ impl PickupKind {
             Rivets(_)|RiveterAmmo(_) => (ant_models::AMMO,1,5,0.61),
             Resonator(_) => (RESONATOR_STAND,0,6,0.75),
             Riveter(_) => (RIVETER_PICKUP,0,7,0.66),
+            Repeater(_) => (include_bytes!("../assets/repeater-pickup.bgra"),0,8,0.88),
         }
     }
 }

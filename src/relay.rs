@@ -79,7 +79,7 @@ const SPAWNS:&[Spawn]=&[
     Spawn::guard(point(6.5,15.5),ExitOpen),
     Spawn::worker(point(12.5,7.5),Always),
     Spawn::guard(point(15.5,8.5),Always),
-    Spawn::worker(point(9.5,14.5),Nearby),
+    Spawn::worker(point(9.5,14.5),Buried),
     Spawn::worker(point(8.5,13.5),Nearby),
     Spawn::worker(point(9.5,12.5),Nearby),
     Spawn::worker(point(8.5,12.5),Nearby),
@@ -160,12 +160,13 @@ fn tiles()->world::Tiles {
 static GEOMETRY:Geometry=Geometry::flat();
 
 pub const DEFINITION:MapDefinition=MapDefinition {
+    map_extent: (32, 27),
     geometry:&GEOMETRY,
     save_id:"relay",
     title:"THE ECHO RELAY",score:music::Track::Relay,par:100,
     tiles,entry:ENTRY,angle:-FRAC_PI_2,loadout,carry_min_cells:0,radio:Some(radio),
     enemy_tactics:EnemyTactics::Tactical,
-    spawns:SPAWNS,pickups:SUPPLIES,
+    spawns:SPAWNS, waves:&[],pickups:SUPPLIES,
     exit:Exit {control:LEVER,tiles:&[EXIT],lever:true,requires:Objective,
         reached:|pos|pos.x<7.8 && pos.y<13.45,required_label:"RELAY LEDGER REQUIRED",
         status:"RELAY LIFT",results:"SIGNAL RESTORED"},
@@ -181,13 +182,26 @@ fn loadout(g:&mut Game) {
     g.rivets=8;
 }
 
-fn radio(g:&Game)->Option<(&'static str,&'static str)> {
-    if g.time<4.4 { return Some(("CELINE","THE ROOT SEAL OPENED ELARAS OLD LISTENING POST.")); }
-    if g.time<8.8 { return Some(("MILO","THE BUREAU USED THE RELAY. FIND THEIR LEDGER.")); }
-    if g.objective_at.is_some_and(|time|g.time-time<4.5) {
-        return Some(("CLAYMOND","ORDERS TO CUT THE SIGNAL. OPENING THE RETURN GATE."));
+fn radio(g: &Game) -> Option<maps::RadioCue> {
+    use maps::{PortraitCue, RadioCue};
+    if let Some(sent) = g.relay_sent_at {
+        let age = g.time - sent;
+        return (age < 4.5).then_some(RadioCue {
+            speaker: "CELINE",
+            message: "I HAVE THE PROOF. THE LIFT IS OPEN.",
+            portrait: if (0.35..1.15).contains(&age) { PortraitCue::Relief } else { PortraitCue::None },
+        });
     }
-    None
+    let (speaker, message) = if g.objective_at.is_some_and(|time| g.time-time < 4.5) {
+        ("RELAY", "SABOTAGE ORDERS FOUND. SEND THEM FROM THE LIFT PANEL.")
+    } else if g.time < 4.4 {
+        ("CELINE", "THE ROOT SEAL OPENED ELARA'S OLD LISTENING POST.")
+    } else if g.time < 8.8 {
+        ("MILO", "THE BUREAU USED THE RELAY. FIND THEIR LEDGER.")
+    } else {
+        return None;
+    };
+    Some(RadioCue { speaker, message, portrait: PortraitCue::None })
 }
 
 pub fn relay_wall(u:f32,v:f32)->u32 {

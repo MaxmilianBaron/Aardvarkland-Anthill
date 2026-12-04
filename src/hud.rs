@@ -126,7 +126,15 @@ impl StatusSurface<'_> {
         let hurt=(g.hurt/0.22).clamp(0.0,1.0);
         let reacting=g.portrait_hurt>0.0;
         let tier=portrait_index(g.hp);
-        let (pose,drawing)=portrait_expression(tier,reacting,g.time);
+        let neutral=portrait_expression(tier,reacting,g.time);
+        let (pose,drawing)=if !dead && !reacting {
+            let first=LIVING_PORTRAITS+1+tier*4;
+            match g.chapter.radio(g).map(|cue|cue.portrait) {
+                Some(maps::PortraitCue::Concern)=>(first,false),
+                Some(maps::PortraitCue::Relief)=>(first+2,true),
+                _=>neutral,
+            }
+        } else { neutral };
         let sprite=&PORTRAITS[pose*PORTRAIT_BYTES..(pose+1)*PORTRAIT_BYTES];
         let bleeding=(dead || tier==LIVING_PORTRAITS-1).then(|| {
             let phase=if dead { 3 } else { (g.time*4.0) as usize%3 };
@@ -282,10 +290,12 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
     surface.center(225,STATUS_Y+65,"Health",2,0xe2d6c3);
 
     for (x,id,selected,unlocked) in [
-        (if !g.chapter.definition().burrow_mechanisms {323} else {341},"1",g.tool==Tool::Tongue,true),
-        (if !g.chapter.definition().burrow_mechanisms {368} else {397},"2",g.tool==Tool::Resonator,g.owned),
-        (413,"3",g.tool==Tool::Riveter,g.riveter),
+        (if g.repeater {301} else if !g.chapter.definition().burrow_mechanisms {323} else {341},"1",g.tool==Tool::Tongue,true),
+        (if g.repeater {346} else if !g.chapter.definition().burrow_mechanisms {368} else {397},"2",g.tool==Tool::Resonator,g.owned),
+        (if g.repeater {391} else {413},"3",g.tool==Tool::Riveter,g.riveter),
+        (436,"4",g.tool==Tool::Repeater,g.repeater),
     ] {
+        if id=="4" && !g.repeater {continue;}
         if id=="3" && g.chapter.definition().burrow_mechanisms { continue; }
         surface.rect(x,STATUS_Y+16,36,37,0x35211d);
         surface.rect(x+2,STATUS_Y+18,32,33,if selected {0xa16242} else {0x65402f});
@@ -296,7 +306,7 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
     surface.portrait(g);
     if g.hp==0 { surface.falling_cigar(g.death_age); }
 
-    let active=match g.tool {Tool::Tongue=>"TONGUE",Tool::Resonator=>"RESONATOR",Tool::Riveter=>"RIVETER"};
+    let active=match g.tool {Tool::Tongue=>"TONGUE",Tool::Resonator=>"RESONATOR",Tool::Riveter=>"RIVETER",Tool::Repeater=>"REPEATER"};
     surface.center(823,STATUS_Y+36,active,2,0xffd797);
     surface.center(981,STATUS_Y+19,g.chapter.definition().exit.status,2,0xe6d6c4);
     let state=if !g.chapter.definition().burrow_mechanisms {if g.door_open() {"OPEN"} else {"SEALED"}} else if g.core {"SECURED"} else {"MISSING"};
@@ -321,6 +331,15 @@ pub(super) fn ui_center(frame:&mut [u32],factor:usize,x:i32,y:i32,text:&str,scal
     hud_center_at(frame,WIDTH*factor,HEIGHT*factor,x*unit,y*unit,text,scale*unit,color);
 }
 
+fn result_number(frame: &mut [u32], factor: usize, left: i32, right: i32, y: i32, text: &str) {
+    let cells = text.len() as i32 * 6;
+    let scale = ((right-left)/cells).clamp(1,3);
+    let start = right-cells*scale;
+    let top = y+(3-scale)*4;
+    ui_label(frame,factor,start+1,top+2,text,scale,0x201a1b);
+    ui_label(frame,factor,start,top,text,scale,0xfbc58e);
+}
+
 pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
     for pixel in frame.iter_mut().take(HUD as usize*WIDTH*factor*factor) {
         *pixel=(*pixel & 0x00fcfcfc)>>2;
@@ -332,7 +351,8 @@ pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
     ui_rect(frame,factor,x,top,462,330,0x603c2b);
     ui_rect(frame,factor,x+3,top+3,456,324,0x251a19);
     ui_center(frame,factor,cx,top+26,g.chapter.title(),4,0xffca87);
-    let status=if g.complete_clear() {"100% CLEAR"}
+    let status=if g.secret_exit {"SECRET ROUTE FOUND"}
+        else if g.complete_clear() {"100% CLEAR"}
         else {g.chapter.definition().exit.results};
     ui_center(frame,factor,cx,top+68,status,3,0x9fe0bb);
     let progress=(g.results_age/0.85).clamp(0.0,1.0);
@@ -346,8 +366,8 @@ pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
         let found=counted(found);
         ui_rect(frame,factor,x+30,y-4,402,30,0x382722);
         ui_label(frame,factor,x+49,y,caption,3,0xf1cfa9);
-        ui_center(frame,factor,cx+20,y,&format!("{found} / {total}"),3,0xfbc58e);
-        ui_center(frame,factor,cx+131,y,&format!("{}%",found*100/total),3,0xfbc58e);
+        result_number(frame,factor,x+169,x+334,y,&format!("{found} / {total}"));
+        result_number(frame,factor,x+350,x+422,y,&format!("{}%",found*100/total));
     }
     for (i,(label,seconds)) in [
         ("TIME",g.time as u32),("PAR",g.chapter.par()),("TOTAL",(g.episode_time+g.time) as u32),
@@ -357,7 +377,7 @@ pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
         ui_center(frame,factor,middle,top+222,label,2,0xdfbb98);
         ui_center(frame,factor,middle,top+242,&format!("{:02}:{:02}",elapsed/60,elapsed%60),3,0xffd5a5);
     }
-    let footer=if g.chapter.next().is_some() {"ENTER  CONTINUE    ESC  PAUSE"} else {"ENTER  MAP MENU    ESC  PAUSE"};
+    let footer=if g.next_chapter().is_some() {"ENTER  CONTINUE    ESC  PAUSE"} else {"ENTER  MAP MENU    ESC  PAUSE"};
     ui_center(frame,factor,cx,top+294,footer,2,0xc3a88d);
 
 }

@@ -12,7 +12,11 @@ const LOOP_SAMPLES:usize=STEP_SAMPLES*STEPS*BARS;
 enum Voice { Kick, Snare, Hat, Bass(u8), Lead(u8), Iron, Drone(u8) }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-pub enum Track { Burrow, Foundry, Roots, Relay }
+pub enum Track { Burrow, Foundry, Roots, Relay, Vault, Spillway, Survey }
+
+impl Track {
+    pub const ALL: [Self; 7] = [Self::Burrow, Self::Foundry, Self::Roots, Self::Relay, Self::Vault, Self::Spillway, Self::Survey];
+}
 
 fn note_hz(note:u8)->f32 { 440.0*2.0_f32.powf((f32::from(note)-69.0)/12.0) }
 
@@ -70,6 +74,9 @@ pub fn samples(track:Track)->&'static [i16] {
         Track::Foundry=>return foundry(),
         Track::Roots=>return roots(),
         Track::Relay=>return relay(),
+        Track::Vault=>return vault(),
+        Track::Spillway=>return spillway(),
+        Track::Survey=>return survey(),
         Track::Burrow=>{},
     }
     static LOOP:OnceLock<Vec<i16>>=OnceLock::new();
@@ -175,6 +182,70 @@ fn relay()->&'static [i16] {
             for (step,note) in [1,5,9,13].into_iter().zip(phrase) {
                 add(&mut track,at(step),0.28,0.043,Voice::Lead(note));
                 add(&mut track,at(step)+STEP*2,0.24,0.014,Voice::Lead(note));
+            }
+        }
+        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
+    })
+}
+
+fn vault() -> &'static [i16] {
+    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
+    LOOP.get_or_init(|| {
+        const STEP: usize = RATE*60/(118*4);
+        let mut track = vec![0.0; STEP*STEPS*BARS];
+        for (bar, root) in [36,36,37,34,36,39,37,35].into_iter().enumerate() {
+            let at = |step| (bar*STEPS + step)*STEP;
+            add(&mut track, at(0), 1.85, 0.06, Voice::Drone(root));
+            for step in [0,5,8,11] { add(&mut track, at(step), 0.18, 0.073, Voice::Kick); }
+            for step in [4,12] { add(&mut track, at(step), 0.14, 0.032, Voice::Snare); }
+            for (step,interval) in [(0,0),(3,12),(6,7),(8,0),(10,1),(14,7)] {
+                add(&mut track, at(step), 0.22, 0.052, Voice::Bass(root+interval));
+            }
+            for (step,interval) in [(2,24),(7,31),(13,25)] {
+                add(&mut track, at(step), 0.34, 0.042, Voice::Lead(root+interval));
+                add(&mut track, at(step)+STEP*2, 0.29, 0.014, Voice::Lead(root+interval));
+            }
+        }
+        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
+    })
+}
+
+fn spillway() -> &'static [i16] {
+    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
+    LOOP.get_or_init(|| {
+        const STEP: usize = RATE*60/(136*4);
+        let mut track=vec![0.0;STEP*STEPS*BARS];
+        for (bar,root) in [35,35,38,33,35,40,38,30].into_iter().enumerate() {
+            let at=|step| (bar*STEPS+step)*STEP;
+            add(&mut track,at(0),1.65,0.077,Voice::Drone(root));
+            for step in [0,6,8,11,14] {add(&mut track,at(step),0.16,0.081,Voice::Kick);}
+            for step in [4,12] {add(&mut track,at(step),0.18,0.045,Voice::Snare);}
+            for step in [3,7,11,15] {add(&mut track,at(step),0.16,0.035,Voice::Iron);}
+            for (step,interval) in [(0,0),(2,0),(5,7),(8,0),(10,12),(13,3)] {
+                add(&mut track,at(step),0.18,0.062,Voice::Bass(root+interval));
+            }
+            for (step,interval) in [(1,24),(5,27),(9,31),(14,30)] {
+                add(&mut track,at(step),0.30,0.041,Voice::Lead(root+interval));
+            }
+        }
+        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
+    })
+}
+
+fn survey() -> &'static [i16] {
+    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
+    LOOP.get_or_init(|| {
+        const STEP: usize = RATE*60/(84*4);
+        let mut track=vec![0.0;STEP*STEPS*BARS];
+        for (bar,root) in [43,43,47,45,43,40,47,42].into_iter().enumerate() {
+            let at=|step| (bar*STEPS+step)*STEP;
+            add(&mut track,at(0),3.12,0.055,Voice::Drone(root));
+            add(&mut track,at(2),2.3,0.031,Voice::Drone(root+12));
+            add(&mut track,at(0),0.24,0.044,Voice::Kick);
+            for (step,interval) in [(2,19),(6,23),(11,28)] {
+                let start=at(step);
+                add(&mut track,start,0.63,0.037,Voice::Lead(root+interval));
+                add(&mut track,start+STEP*2,0.48,0.011,Voice::Lead(root+interval));
             }
         }
         track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
