@@ -102,6 +102,11 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
         Goal::Exit,
     ];
     if !all_secrets {
+        // Stock up in the rail corridor before entering the vault without the cache.
+        let rail=goals.iter().position(|goal|matches!(goal,Goal::Pickup(p) if *p==RAIL_CELLS)).unwrap();
+        let supplies=goals.remove(rail);
+        let medkit=goals.iter().position(|goal|matches!(goal,Goal::Pickup(p) if *p==MEDKIT)).unwrap();
+        goals.insert(medkit+1,supplies);
         goals.retain(|goal|match goal {
             Goal::Control {..}|Goal::Enemy(9..=11)|Goal::BoardLift=>false,
             Goal::Pickup(p)=>[VEST,CACHE,LIFT_CELLS,LIFT_MEDKIT].into_iter()
@@ -128,7 +133,7 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
         let level=g.level(map);
         let boarding=matches!(goals[stage],Goal::BoardLift);
         let target=g.ants.iter().enumerate()
-            .filter(|(i,a)| a.hp>0 && g.enemy_active(*i) && !boarding
+            .filter(|(i,a)| a.hp>0 && a.emergence<=0.0 && g.enemy_active(*i) && !boarding
                 && (all_secrets || !matches!(goals[stage],Goal::Exit)))
             .map(|(_,a)| (a.pos,distance(g.pos,a.pos)))
             .filter(|(p,d)| *d<if g.ammo>0 && g.owned {8.1} else {TONGUE_REACH-0.10} && visible(&level,g.pos,*p,g.core))
@@ -138,8 +143,11 @@ fn run(map:&Map,all_secrets:bool,fps:usize)->Result<Vec<Game>,String> {
             if g.ammo==0 && g.tool!=Tool::Tongue { g.equip(Tool::Tongue); }
             if turn(&mut g,pos,dt)<0.06 && frame>=next_shot && g.swap<=0.0 {
                 g.attack(&level);
-                next_shot=frame+if g.tool==Tool::Resonator { (fps*3).div_ceil(4) } else { fps*2/5 };
+                let cooldown=if g.tool==Tool::Resonator {combat::PULSE_COOLDOWN} else {combat::TONGUE_TIME};
+                next_shot=frame+(cooldown*fps as f32).ceil() as usize;
             }
+        } else if matches!(goals[stage],Goal::Enemy(index) if g.ants[index].emergence>0.0) {
+            path.clear();
         } else if let Goal::Control {stand,tile}=goals[stage] {
             if distance(g.pos,stand)<0.14 {
                 if turn(&mut g,point(tile.0 as f32+0.5,tile.1 as f32+0.5),dt)<0.08 {
@@ -520,14 +528,18 @@ fn arena_run_via(map:&Map,chapter:Chapter,previous:Option<&Game>,secret_route:bo
                     }
                 } else {
                     let target=(start..end).find(|&i|g.enemy_active(i) && g.ants[i].hp>0
-                        && visible(&level,g.pos,g.ants[i].pos,g.core));
-                    let target=target.map_or(wave.vents[0],|i|g.ants[i].pos);
-                    let tool=if g.repeater && g.ammo>0 {Tool::Repeater}
-                        else if g.ammo>0 {Tool::Resonator}
+                        && g.ants[i].emergence==0.0 && visible(&level,g.pos,g.ants[i].pos,g.core));
+                    let aim=target.map_or(wave.vents[0],|i|g.ants[i].pos);
+                    let tool=if g.ammo>0 {Tool::Resonator}
                         else if g.riveter && g.rivets>0 {Tool::Riveter} else {Tool::Tongue};
+                    let reach=match tool {
+                        Tool::Resonator=>8.55,
+                        Tool::Riveter=>2.15,
+                        _=>TONGUE_REACH-0.10,
+                    };
                     if g.tool!=tool && g.swap==0.0 {g.equip(tool);}
-                    if turn(&mut g,target,STEP)<0.045 && g.swap==0.0
-                        && (start..end).any(|i|g.enemy_active(i) && g.ants[i].hp>0 && g.ants[i].emergence==0.0) {
+                    if turn(&mut g,aim,STEP)<0.045 && g.swap==0.0
+                        && target.is_some() && distance(g.pos,aim)<=reach {
                         g.attack(&level);
                     }
                 }
