@@ -4,3 +4,21 @@
 *.h text eol=lf
 *.yml text eol=lf
 *.py text eol=lf
+
+# Source and build configuration (GitHub Linguist).
+*.rs linguist-language=Rust linguist-detectable -linguist-documentation
+*.c linguist-language=C linguist-detectable -linguist-documentation
+*.h linguist-language=C linguist-detectable -linguist-documentation
+*.m linguist-language=Objective-C linguist-detectable -linguist-documentation
+*.py linguist-language=Python linguist-detectable -linguist-documentation
+*.ps1 linguist-language=PowerShell linguist-detectable -linguist-documentation
+*.sh linguist-language=Shell linguist-detectable -linguist-documentation
+/tools/desktop/linux-installer.sh.in linguist-language=Shell linguist-detectable -linguist-documentation
+*.js linguist-language=JavaScript linguist-detectable -linguist-documentation
+*.cjs linguist-language=JavaScript linguist-detectable -linguist-documentation
+/docs/**/*.html linguist-language=HTML linguist-detectable -linguist-documentation
+/docs/**/*.css linguist-language=CSS linguist-detectable -linguist-documentation
+/.github/workflows/*.yml linguist-language=YAML linguist-detectable -linguist-documentation
+/.github/ISSUE_TEMPLATE/*.yml linguist-language=YAML linguist-detectable -linguist-documentation
+/Cargo.toml linguist-language=TOML linguist-detectable -linguist-documentation
+/assets/anthill.manifest linguist-language=XML linguist-detectable -linguist-documentation
