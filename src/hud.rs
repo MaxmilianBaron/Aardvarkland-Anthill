@@ -94,14 +94,18 @@ impl StatusSurface<'_> {
     }
 
     fn label(&mut self,x:i32,y:i32,text:&str,scale:i32,color:u32) {
+        self.label_sized(x,y,text,(6*scale,8*scale),color);
+    }
+
+    fn label_sized(&mut self,x:i32,y:i32,text:&str,(cell_width,cell_height):(i32,i32),color:u32) {
         let stride=self.width();
         let top=self.y(y);
-        let height=self.y(y+8*scale)-top;
+        let height=self.y(y+cell_height)-top;
         for (i,code) in text.bytes().enumerate() {
             if !(33..=126).contains(&code) { continue; }
-            let cell=x+i as i32*6*scale;
+            let cell=x+i as i32*cell_width;
             let left=self.x(cell);
-            let width=self.x(cell+6*scale)-left;
+            let width=self.x(cell+cell_width)-left;
             let glyph=(code as usize-32)*STATUS_GLYPH_W*STATUS_GLYPH_H;
             for dy in 0..height {
                 let source=glyph+(dy*STATUS_GLYPH_H/height)*STATUS_GLYPH_W;
@@ -116,9 +120,14 @@ impl StatusSurface<'_> {
     }
 
     fn center(&mut self,center:i32,y:i32,text:&str,scale:i32,color:u32) {
-        let x=center-((text.len() as i32*6-1)*scale)/2;
-        self.label(x+1,y+2,text,scale,0x201a1b);
-        self.label(x,y,text,scale,color);
+        self.center_sized(center,y,text,(6*scale,8*scale),color);
+    }
+
+    fn center_sized(&mut self,center:i32,y:i32,text:&str,size:(i32,i32),color:u32) {
+        let visible_width=text.len() as i32*size.0-size.0/STATUS_GLYPH_W as i32;
+        let x=center-visible_width/2;
+        self.label_sized(x+1,y+2,text,size,0x201a1b);
+        self.label_sized(x,y,text,size,color);
     }
 
     fn portrait(&mut self,g:&Game) {
@@ -284,22 +293,27 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
     let mut surface=StatusSurface { frame, factor };
     let count=if g.tool==Tool::Riveter {g.rivets} else {g.ammo}.to_string();
     let hp=format!("{}%",g.hp);
-    surface.center(73,STATUS_Y+12,&count,6,0xffde69);
-    surface.center(225,STATUS_Y+12,&hp,6,if g.hp<=25 {0x8dd16b} else {0xa8f28c});
+    surface.center_sized(73,STATUS_Y+14,&count,(33,44),0xffde69);
+    surface.center_sized(225,STATUS_Y+14,&hp,(33,44),if g.hp<=25 {0x8dd16b} else {0xa8f28c});
     surface.center(73,STATUS_Y+65,if g.tool==Tool::Riveter {"Rivets"} else {"Cells"},2,0xe2d6c3);
     surface.center(225,STATUS_Y+65,"Health",2,0xe2d6c3);
 
-    for (x,id,selected,unlocked) in [
-        (if g.repeater {301} else if !g.chapter.definition().burrow_mechanisms {323} else {341},"1",g.tool==Tool::Tongue,true),
-        (if g.repeater {346} else if !g.chapter.definition().burrow_mechanisms {368} else {397},"2",g.tool==Tool::Resonator,g.owned),
-        (if g.repeater {391} else {413},"3",g.tool==Tool::Riveter,g.riveter),
-        (436,"4",g.tool==Tool::Repeater,g.repeater),
-    ] {
-        if id=="4" && !g.repeater {continue;}
-        if id=="3" && g.chapter.definition().burrow_mechanisms { continue; }
-        surface.rect(x,STATUS_Y+16,36,37,0x35211d);
-        surface.rect(x+2,STATUS_Y+18,32,33,if selected {0xa16242} else {0x65402f});
-        surface.center(x+18,STATUS_Y+24,id,3,if selected {0xffdf8b} else if unlocked {0xdad1c0} else {0x8c827b});
+    let (slots,width,height,scale):(&[(i32,i32)],_,_,_)=if g.repeater {
+        (&[(338,5),(390,5),(338,33),(390,33)],44,25,2)
+    } else if g.chapter.definition().burrow_mechanisms {
+        (&[(340,16),(396,16)],36,37,3)
+    } else {
+        (&[(323,16),(368,16),(413,16)],36,37,3)
+    };
+    let gear=[("1",Tool::Tongue,true),("2",Tool::Resonator,g.owned),
+        ("3",Tool::Riveter,g.riveter),("4",Tool::Repeater,g.repeater)];
+    for (&(x,y),(id,tool,unlocked)) in slots.iter().zip(gear) {
+        let top=STATUS_Y+y;
+        let selected=g.tool==tool;
+        surface.rect(x,top,width,height,0x35211d);
+        surface.rect(x+2,top+2,width-4,height-4,if selected {0xa16242} else {0x65402f});
+        surface.center(x+width/2,top+(height-8*scale)/2,id,scale,
+            if selected {0xffdf8b} else if unlocked {0xdad1c0} else {0x8c827b});
     }
     surface.center(386,STATUS_Y+65,"Gear",2,0xe2d6c3);
 
@@ -314,9 +328,32 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
     surface.rect(928,STATUS_Y+48,8,8,signal);
     surface.label(942,STATUS_Y+44,state,2,signal);
     let armor=format!("{}%",g.armor);
-    surface.center(664,STATUS_Y+12,&armor,5,0x83bbff);
+    surface.center_sized(664,STATUS_Y+14,&armor,(28,37),0x83bbff);
     surface.center(664,STATUS_Y+65,"Armor",2,0xe2d6c3);
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn four_weapon_slots_stay_in_the_gear_panel() {
+        let mut game=Chapter::SPILLWAY.begin(None);
+        let mut before=vec![0;WIDTH*HEIGHT];
+        let mut after=vec![0;WIDTH*HEIGHT];
+        render_status(&mut before,&game,true,1);
+        game.repeater=true;
+        render_status(&mut after,&game,true,1);
+        for y in STATUS_Y as usize..HEIGHT {
+            let row=y*WIDTH;
+            assert_eq!(before[row..row+305],after[row..row+305]);
+            assert_eq!(before[row+468..row+WIDTH],after[row+468..row+WIDTH]);
+        }
+        for (x,y) in [(338,5),(390,5),(338,33),(390,33)] {
+            assert_eq!(after[(STATUS_Y as usize+y)*WIDTH+x],0x35211d);
+        }
+    }
 }
 pub(super) fn ui_rect(frame:&mut [u32],factor:usize,x:i32,y:i32,w:i32,h:i32,color:u32) {
     let scale=factor as i32;

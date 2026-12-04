@@ -6,9 +6,25 @@
 
 <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
 
-A single-player retro first-person shooter set beneath Aardvarkland. Fight through six campaign maps and a hidden mission with your tongue, the Resonator, the pump-action Riveter and the heavy Repeater. Hunt for hidden chambers and carry your gear into the next map.
+A single-player retro FPS set beneath Aardvarkland. Follow the missing signals through six campaign maps, find the hidden passage to Elara’s Lost Survey, and face the Flood Regent in The Last Spillway. Your health, armor, and gear carry into the next map.
 
-[Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Gameplay](#gameplay) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
+[Gameplay](#gameplay) · [Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
+
+<a name="gameplay"></a>
+
+<h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
+
+Ants dig out of the floor in Elara’s Lost Survey. The Riveter hits hard up close, and the Repeater keeps pressure on the Flood Regent between acid volleys. The video and screenshots use the current `main` build.
+
+https://github.com/user-attachments/assets/7001068f-30a9-42c8-9ff2-0c709bed2458
+
+| <img src="media/readme/elara-survey.svg" alt="Elara’s Lost Survey" width="520"> | <img src="media/readme/riveter-foundry.svg" alt="Riveter in the foundry" width="520"> |
+| --- | --- |
+| ![A worker ant pulling itself out of a burrow in Elara’s Lost Survey](media/gameplay/elara-burrow.png) | ![The Riveter firing into a charging guard in The Molting Works](media/gameplay/riveter-foundry.png) |
+| <img src="media/readme/acid-volley.svg" alt="Acid volley" width="520"> | <img src="media/readme/flood-regent.svg" alt="Repeater vs. Flood Regent" width="520"> |
+| ![An acid spitter firing at the player in The Echo Relay](media/gameplay/acid-spitter.png) | ![Flood Regent closing in on the Repeater in The Last Spillway](media/gameplay/flood-regent.png) |
+
+The game contains stylized insect violence and gore.
 
 <a name="desktop-installers"></a>
 
@@ -28,7 +44,7 @@ A single-player retro first-person shooter set beneath Aardvarkland. Fight throu
 
 <h2><img src="media/readme/controls.svg" alt="Controls" width="960"></h2>
 
-Start with `New Campaign`. Use `WASD` to move, the mouse to aim, the left mouse button to fire, `Space` to open doors and `Tab` for the automap. You can change the controls in `Keybinds`.
+Start with `New Campaign`. Use `WASD` to move and the mouse to aim. Hold the left mouse button to keep firing, press `Space` to use doors and levers, and press `Tab` to open the automap. Switch between unlocked weapons with the mouse wheel or `1`–`4`. Customize the controls in `Keybinds`.
 
 <a name="updates"></a>
 
@@ -39,20 +55,6 @@ Start with `New Campaign`. Use `WASD` to move, the mouse to aim, the left mouse 
 - **Linux.** Run the latest installer again. **macOS.** Replace the app in `Applications` with the one from the latest disk image.
 
 Your campaign, controls, and sound settings are stored separately from the game files. Older checkpoints still load, and the final exit saves your completed campaign and total time. [Release notes](CHANGELOG.md) · [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
-
-<a name="gameplay"></a>
-
-<h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
-
-https://github.com/user-attachments/assets/51ef11a4-1ea4-4944-9e24-aa74e226b37c
-
-The game contains stylized insect violence and gore.
-
-| <img src="media/readme/worker.svg" alt="Resonator against a worker" width="520"> | <img src="media/readme/warden.svg" alt="Riveter against a Warden" width="520"> |
-| --- | --- |
-| ![Resonator aimed at a worker ant](media/v0.1.17-resonator-worker.jpg) | ![Riveter cycling beside an armored Warden](media/v0.1.17-riveter-warden.jpg) |
-| <img src="media/readme/guard.svg" alt="Riveter against a guard" width="520"> | <img src="media/readme/spitter.svg" alt="Acid spitter in profile" width="520"> |
-| ![Riveter cycling as a guard closes in](media/v0.1.17-riveter-guard.jpg) | ![An acid spitter launching a projectile](media/v0.1.17-acid-spitter.jpg) |
 
 <a name="feedback"></a>
 
