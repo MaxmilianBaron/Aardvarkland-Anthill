@@ -14,15 +14,15 @@ A single-player retro FPS set beneath Aardvarkland. Follow the missing signals t
 
 <h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
 
-Ants dig out of the floor in Elara’s Lost Survey. The Riveter hits hard up close, and the Repeater keeps pressure on the Flood Regent between acid volleys. The video and screenshots below show an earlier release.
+Explore Ancient Burrow by torchlight, fight across terraces and stairs, and follow the campaign into The Last Spillway. This update preview shows the new areas, enemy reinforcements, weapons, and soundtrack.
 
-https://github.com/user-attachments/assets/7001068f-30a9-42c8-9ff2-0c709bed2458
+https://github.com/user-attachments/assets/17a09cc5-36c3-4f05-a968-65e3d3aeb001
 
-| <img src="media/readme/elara-survey.svg" alt="Elara’s Lost Survey" width="520"> | <img src="media/readme/riveter-foundry.svg" alt="Riveter in the foundry" width="520"> |
+| **The Molting Works** | **Whispering Roots** |
 | --- | --- |
-| ![A worker ant pulling itself out of a burrow in Elara’s Lost Survey](media/gameplay/elara-burrow.png) | ![The Riveter firing into a charging guard in The Molting Works](media/gameplay/riveter-foundry.png) |
-| <img src="media/readme/acid-volley.svg" alt="Acid volley" width="520"> | <img src="media/readme/flood-regent.svg" alt="Repeater vs. Flood Regent" width="520"> |
-| ![An acid spitter firing at the player in The Echo Relay](media/gameplay/acid-spitter.png) | ![Flood Regent closing in on the Repeater in The Last Spillway](media/gameplay/flood-regent.png) |
+| ![Ants surround the lit kiln as the player aims the Resonator in The Molting Works](media/gameplay/foundry-crossfire.png) | ![The Riveter faces charging ants beneath a stone terrace in Whispering Roots](media/gameplay/whispering-roots-riveter.png) |
+| **The Signal Vault** | **The Last Spillway** |
+| ![A worker ant climbs out of a freshly opened burrow in The Signal Vault](media/gameplay/signal-vault-burrow.png) | ![The Flood Regent charges a volley of acid while the player aims the Repeater](media/gameplay/flood-regent.png) |
 
 The game contains stylized insect violence and gore.
 
