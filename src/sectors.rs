@@ -125,10 +125,10 @@ pub(super) fn fit(chapter:Chapter,tiles:&mut world::Tiles) {
     tiles[y][x]=b'?';
 }
 
-pub(super) fn close(chapter:Chapter,map:&mut Map,progress:[f32;3]) {
+pub(super) fn close(chapter:Chapter,map:&mut Map,progress:[f32;3],core:bool) {
     for ((link,material),phase) in plan(chapter).links.iter().zip(GATES).zip(progress) {
         if phase<OPEN_TIME {
-            for (x,y) in link.gate_tiles() { map[y][x]=material; }
+            for (x,y) in link.gate_tiles() { map.close_sector_gate(x,y,material,core); }
         }
     }
 }
@@ -226,7 +226,7 @@ mod gate_render_tests {
     #[test]
     fn wide_shutter_has_one_centre_and_no_label_on_end_caps() {
         let mut map=Chapter::BURROW.layout();
-        close(Chapter::BURROW,&mut map,[0.0;3]);
+        close(Chapter::BURROW,&mut map,[0.0;3],false);
         let face=|y,along,reverse| {
             gate_face(&map,Hit {x:22,y,along,side:true,distance:1.0},b'%',reverse)
         };
@@ -242,7 +242,7 @@ mod gate_render_tests {
     #[test]
     fn a_stone_pier_starts_a_separate_shutter() {
         let mut map=Chapter::FOUNDRY.layout();
-        close(Chapter::FOUNDRY,&mut map,[0.0;3]);
+        close(Chapter::FOUNDRY,&mut map,[0.0;3],false);
         let face=|y,along|gate_face(&map,Hit {x:45,y,along,side:true,distance:1.0},b'%',false);
         assert_eq!(face(12,13.0).u,1.0);
         assert_eq!(face(14,14.0).u,0.0);

@@ -167,7 +167,7 @@ impl Scene {
             let sill=low.max(next_low).max(if edge.x==LIFT_VIEW.0 as i32 && edge.y==LIFT_VIEW.1 as i32 {0.44} else {0.0})+0.04;
             let lintel=(sill+0.69).min(high.min(next_high));
             let full_window=bars && (edge.along.rem_euclid(1.0)*5.0).fract()<0.22;
-            let door=self.doors[material as usize];
+            let door=self.doors[material as usize].map(|open|if blocked {0.0} else {open});
             let bricks=door.filter(|_| self.chapter==Chapter::BURROW && face==burrow::hearth::PANEL)
                 .map(|open|burrow::hearth::door::Column::new(open,u));
             let empty=(0.0,0.0,None);

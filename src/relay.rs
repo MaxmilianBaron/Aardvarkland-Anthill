@@ -123,7 +123,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::guard(point(38.5, 29.5), Buried),
     Spawn::spitter(point(42.5, 26.5), Nearby),
     Spawn::spitter(point(45.5, 23.5), Nearby),
-    Spawn::worker(point(35.5, 46.5), Buried),
+    Spawn::worker(point(37.5, 46.5), Buried),
     Spawn::worker(point(39.5, 45.5), Nearby),
     Spawn::worker(point(44.5, 44.5), Nearby),
     Spawn::spitter(point(46.5, 46.5), Nearby),
@@ -149,7 +149,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::spitter(point(56.5, 42.5), Nearby),
     Spawn::worker(point(57.5, 45.5), Nearby),
     Spawn::worker(point(65.5, 44.5), Nearby),
-    Spawn::guard(point(53.5, 51.5), Nearby),
+    Spawn::guard(point(55.5, 51.5), Nearby),
     Spawn::spitter(point(49.5, 50.5), Buried),
     Spawn::spitter(point(45.5, 50.5), Nearby),
     // Defenders of the new upper and lower routes.

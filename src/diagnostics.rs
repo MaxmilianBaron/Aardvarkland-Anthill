@@ -20,7 +20,7 @@ fn check_doors(map:&Map)->Result<(),String> {
     g.angle=FRAC_PI_2;
     if !g.use_control(&g.level(map)) { return Err("Exit door is unreachable".into()); }
     let gates=[
-        (b'A',ARMORY_DOOR),(b'C',CACHE_DOOR),(b'D',(DOOR_X,DOOR_Y)),(b'Q',(10,18)),
+        (b'A',ARMORY_DOOR),(b'C',CACHE_DOOR),(b'D',(DOOR_X,DOOR_Y)),(b'Q',(12,20)),
     ];
     let mut before=vec![0;WIDTH*HEIGHT];
     let mut during=vec![0;WIDTH*HEIGHT];
@@ -236,8 +236,9 @@ fn check_cover()->Result<(),String> {
     for chapter in Chapter::all() {
         let map=chapter.layout();
         let fresh=chapter.begin(None);
+        let level=fresh.level(&map);
         for ant in &fresh.ants[..chapter.foes()] {
-            if !clear(&map,ant.pos,false) {
+            if !clear(&level,ant.pos,false) {
                 return Err(format!("{} enemy starts inside terrain at {:?}",chapter.title(),ant.pos));
             }
         }
@@ -1096,8 +1097,8 @@ pub(super) fn run()->Result<(),String> {
         Some("--check") => {
             let out=route(&map,START,AMBER,false).len();
             let back=route(&map,AMBER,START,true).len();
-            println!("Outbound: {out} tiles; shortcut: {back} tiles");
-            if out<=back || back==0 || clear(&map,point(10.5,18.5),false) || !clear(&map,point(10.5,18.5),true) {
+            println!("Outbound: {out} tiles; return: {back} tiles");
+            if out==0 || back==0 || clear(&map,point(12.5,20.5),false) || !clear(&map,point(12.5,20.5),true) {
                 return Err("Route or gate check failed".into());
             }
             if !check_motion(&map) { return Err("Motion or weapon switch failed".into()); }

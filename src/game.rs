@@ -175,7 +175,7 @@ impl Game {
                 if *tile==b'G' { *tile=b'Q'; }
             }
         }
-        sectors::close(self.chapter,&mut current,progress.sector_gates);
+        sectors::close(self.chapter,&mut current,progress.sector_gates,self.core);
         if !definition.burrow_mechanisms { return current; }
         burrow::ARMORY_GATE.clear_passage(&mut current, progress.armory_door);
         burrow::CACHE_GATE.clear_passage(&mut current, progress.cache_door);

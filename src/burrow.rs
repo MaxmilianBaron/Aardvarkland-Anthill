@@ -75,7 +75,6 @@ fn tiles()->world::Tiles {
     for row in &mut m[12..=13] {row[27..=34].fill(b'.');}
     m[13][31]=b'M';
     m[29][9]=b'I';
-    for row in &mut m[17..=19] { row[10]=b'G'; }
     m[18][24]=b'M';
     for (x,y) in [(10,8),(8,11),(20,7),(4,11),(16,16),(29,12),(28,2)] {
         if m[y][x]==b'#' { m[y][x]=b'I'; }

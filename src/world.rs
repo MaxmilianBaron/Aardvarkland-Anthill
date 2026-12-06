@@ -10,7 +10,7 @@ fn tile_index(x:i32,y:i32)->Option<usize> {
     } else { None }
 }
 
-#[derive(Clone)]
+#[derive(Clone,Copy)]
 pub(super) struct TileSet {
     bits: [u64;(W*H).div_ceil(64)],
 }
@@ -98,10 +98,19 @@ pub(super) struct Map {
     tiles:Tiles,
     geometry:&'static Geometry,
     moving_floor:Option<((i32,i32),f32)>,
+    sector_interlocks:TileSet,
 }
 
 impl Map {
-    pub const fn new(tiles:Tiles,geometry:&'static Geometry)->Self {Self{tiles,geometry,moving_floor:None}}
+    pub const fn new(tiles:Tiles,geometry:&'static Geometry)->Self {Self{tiles,geometry,moving_floor:None,sector_interlocks:TileSet::empty()}}
+    pub fn close_sector_gate(&mut self, x:usize, y:usize, material:u8, core:bool) {
+        // A shared gate stays shut while its underlying mechanism still blocks the passage.
+        if solid(self,x as i32,y as i32,core) { self.sector_interlocks.insert(x as i32,y as i32); }
+        self.tiles[y][x]=material;
+    }
+
+    pub fn sector_interlocked(&self,x:i32,y:i32)->bool { self.sector_interlocks.contains(x,y) }
+
     pub fn set_moving_floor(&mut self, (x,y):(usize,usize), height:f32) {
         self.moving_floor=Some(((x as i32,y as i32),height));
     }

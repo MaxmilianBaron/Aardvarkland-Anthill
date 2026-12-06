@@ -276,8 +276,14 @@ impl Scene {
         self.spray.sort_by(|a,b|b.2.total_cmp(&a.2));
         let mut view_map=*map;
         if g.chapter.definition().burrow_mechanisms { for (x,y) in [ARMORY_WINDOW,LIFT_WINDOW,LIFT_VIEW] { view_map[y][x]=b'.'; } }
-        for tile in view_map.iter_mut().flatten() {
-            if g.door_motion(*tile).is_some_and(|open|open>0.0) { *tile=b'.'; }
+        self.doors=std::array::from_fn(|material|g.door_motion(material as u8));
+        for (y,row) in view_map.iter_mut().enumerate() {
+            for (x,tile) in row.iter_mut().enumerate() {
+                if self.doors[*tile as usize].is_some_and(|open|open>0.0)
+                    && !map.sector_interlocked(x as i32,y as i32) {
+                    *tile=b'.';
+                }
+            }
         }
         torches::visible_sconces(g.chapter,g.pos,point(dx,dy),g.time,&mut self.sconces);
         self.map=*map;
@@ -297,12 +303,6 @@ impl Scene {
         self.sector_levers=g.map_progress.sector_gates.map(|phase|LeverState::new(phase,true));
         self.survey_markers=g.map_progress.survey_markers;
         self.survey_exit_visible=g.chapter==Chapter::ROOTS && g.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1;
-        for tile in b"DFACGQLU56d" {
-            self.doors[*tile as usize]=g.door_motion(*tile);
-        }
-        for secret in self.chapter.definition().secrets {
-            self.doors[secret.door.material as usize]=g.door_motion(secret.door.material);
-        }
         self.cx=cx;
         self.cy=cy;
         self.dx=dx;
@@ -452,5 +452,94 @@ mod pickup_tests {
         game.collected[pickup]=false;
         assert_ne!(capture(&open,&game),empty);
         assert_eq!(capture(&blocked,&game),covered);
+    }
+}
+
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+    use crate::simulation::{InputFrame, STEP};
+
+    #[test]
+    fn amber_run_east_gate_opens_without_the_core() {
+        let chapter=Chapter::BURROW;
+        let base=chapter.layout();
+        let mut game=chapter.begin(None);
+        game.ants.iter_mut().for_each(|ant|ant.hp=0);
+        let entry=point(7.5,18.5);
+        let far_side=point(11.5,18.5);
+        let mut scene=Scene::new();
+        let mut gate_depths=|game:&mut Game| {
+            let level=game.level(&base);
+            game.pos=entry;
+            game.angle=0.0;
+            game.view_floor=level.floor(entry);
+            scene.update(&level,game,true);
+            let mut column=[0;RAY_HEIGHT];
+            let mut depth=[f32::INFINITY;RAY_HEIGHT];
+            scene.draw_ray(WIDTH/2,&mut column,&mut depth);
+            let center=scene.cy as usize;
+            [depth[center-70],depth[center+115]]
+        };
+        let gate=10.0-entry.x;
+        assert_eq!(gate_depths(&mut game),[gate;2]);
+        let link=&sectors::plan(chapter).links[0];
+        game.pos=link.stand;
+        game.angle=FRAC_PI_2;
+        game.step_player(&base,InputFrame{interact:true,..InputFrame::default()});
+        for _ in 0..24 {game.step_player(&base,InputFrame::default());}
+        let [upper,lower]=gate_depths(&mut game);
+        assert_eq!(upper,gate);
+        assert!(lower>gate,"The moving shutter should reveal the floor below it");
+        assert!(!visible(&game.level(&base),entry,far_side,false));
+        for _ in 0..(OPEN_TIME/STEP).ceil() as usize {
+            game.step_player(&base,InputFrame::default());
+        }
+        assert!(!game.core);
+        assert!(gate_depths(&mut game).into_iter().all(|depth|depth>gate));
+        for _ in 0..90 {game.step_player(&base,InputFrame{forward:1.0,..InputFrame::default()});}
+        assert!(game.pos.x>=far_side.x,"Player stopped at {:?}",game.pos);
+    }
+
+
+    #[test]
+    fn enemy_charge_cannot_cross_the_amber_run_shutter_while_it_moves() {
+        let chapter=Chapter::BURROW;
+        let base=chapter.layout();
+        let mut game=chapter.begin(None);
+        game.pos=point(8.5,18.5);
+        game.ants.iter_mut().for_each(|ant|ant.hp=0);
+        game.ants[0]=Ant::new(point(11.5,18.5),AntKind::Worker);
+        game.ants[0].heading=std::f32::consts::PI;
+        game.ants[0].charge=1.0;
+        game.map_progress.sector_gates[0]=OPEN_TIME/2.0;
+        let level=game.level(&base);
+        for _ in 0..30 {game.tick_enemies(&level,STEP);}
+        assert!(game.ants[0].pos.x>=11.0);
+        assert!(game.acid.is_empty());
+        game.map_progress.sector_gates[0]=OPEN_TIME;
+        let level=game.level(&base);
+        for _ in 0..30 {game.tick_enemies(&level,STEP);}
+        assert!(game.ants[0].pos.x<10.0);
+    }
+
+    #[test]
+    fn sector_shutter_stays_visible_when_the_objective_still_blocks_it() {
+        let chapter=Chapter::ROOTS;
+        let base=chapter.layout();
+        let mut game=chapter.begin(None);
+        let mut scene=Scene::new();
+        game.map_progress.sector_gates=[OPEN_TIME,OPEN_TIME/2.0,0.0];
+        let (x,y)=roots::SEED_GATE;
+        let level=game.level(&base);
+        scene.update(&level,&game,true);
+        assert!(solid(&level,x as i32,y as i32,false));
+        assert!(solid(&scene.view_map,x as i32,y as i32,false));
+        game.core=true;
+        game.map_progress.core_gate=OPEN_TIME;
+        let level=game.level(&base);
+        scene.update(&level,&game,true);
+        assert!(solid(&level,x as i32,y as i32,true));
+        assert!(!solid(&scene.view_map,x as i32,y as i32,true));
     }
 }

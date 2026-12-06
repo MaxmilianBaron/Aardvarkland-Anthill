@@ -1,3 +1,9 @@
+## v0.1.24
+
+- The green lever now opens both Service Intake passages in The Amber Run. The east passage no longer remains sealed until you collect the Amber Core.
+- Sector shutters animate as they open and block movement until the passage clears. Shared shutters remain closed while a separate map mechanism still locks them.
+- Moved two ants in The Echo Relay out of shutter tiles and into the rooms they defend.
+
 ## v0.1.23
 
 - Explore the seven expanded maps of Ancient Burrow, beneath Libertaria. New hall layouts include stairs, lifts, upper walkways and alternate routes.
