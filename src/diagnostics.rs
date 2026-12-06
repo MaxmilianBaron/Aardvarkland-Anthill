@@ -3,7 +3,7 @@ use super::*;
 fn map()->Map { burrow::layout() }
 fn check_doors(map:&Map)->Result<(),String> {
     let mut g=Game::new();
-    g.sector_gates=[OPEN_TIME;3];
+    g.map_progress.sector_gates=[OPEN_TIME;3];
     g.pos=point(7.5,13.5);
     g.angle=0.0;
     if !g.use_control(map) { return Err("Armory switch is unreachable".into()); }
@@ -56,9 +56,9 @@ fn check_lift(map:&Map)->Result<(),String> {
     g.angle=FRAC_PI_2;
     let require=|good,message:&str| if good {Ok(())} else {Err(message.to_string())};
     g.use_control(map);
-    require(g.lift.idle(),"The lift starts without the amber core")?;
+    require(g.map_progress.lift.idle(),"The lift starts without the amber core")?;
     g.core=true;
-    require(g.use_control(map) && !g.lift.idle(),"The lift lever fails to arm")?;
+    require(g.use_control(map) && !g.map_progress.lift.idle(),"The lift lever fails to arm")?;
     require(solid(&g.level(map),21,20,true),"Closed gate permits boarding")?;
     g.tick_world(map,OPEN_TIME/2.0);
     require(solid(&g.level(map),21,20,true),"A half-open gate permits boarding")?;
@@ -66,8 +66,8 @@ fn check_lift(map:&Map)->Result<(),String> {
     require(!solid(&g.level(map),21,20,true) && solid(&g.level(map),21,21,true),
         "The boarding gate and upper landing are not interlocked")?;
     g.tick_world(map,BOARD_TIME+0.01);
-    require(g.lift.idle() && solid(&g.level(map),21,20,true),"An empty lift fails to reset")?;
-    require(g.use_control(map) && !g.lift.idle(),"The lift cannot be retried")?;
+    require(g.map_progress.lift.idle() && solid(&g.level(map),21,20,true),"An empty lift fails to reset")?;
+    require(g.use_control(map) && !g.map_progress.lift.idle(),"The lift cannot be retried")?;
     g.tick_world(map,OPEN_TIME);
     g.pos=point(21.5,20.5);
     g.tick_world(map,0.0);
@@ -84,13 +84,13 @@ fn check_lift(map:&Map)->Result<(),String> {
     g.tick_world(map,0.0);
     g.walk_player(&upper,0.0,-2.0);
     g.tick_world(map,0.0);
-    require(g.lift.moving() && solid(&g.level(map),21,21,true),"Reboarding fails to start the return or close the upper gate")?;
+    require(g.map_progress.lift.moving() && solid(&g.level(map),21,21,true),"Reboarding fails to start the return or close the upper gate")?;
     g.tick_world(map,TRAVEL_TIME);
-    require(g.lift.returning_complete() && (g.platform_height()-BOTTOM).abs()<0.001,"Lift fails to reach the lower landing")?;
+    require(g.map_progress.lift.returning_complete() && (g.platform_height()-BOTTOM).abs()<0.001,"Lift fails to reach the lower landing")?;
     for _ in 0..36 {
         g.step_player(map,simulation::InputFrame{forward:-1.0,..simulation::InputFrame::default()});
     }
-    require(g.pos.y<19.35 && g.lift.idle(),"Passenger cannot leave the lift at the lower landing")?;
+    require(g.pos.y<19.35 && g.map_progress.lift.idle(),"Passenger cannot leave the lift at the lower landing")?;
     println!("Verified lift timeout and retry, travel to both landings and return interlock");
     Ok(())
 }
@@ -301,6 +301,7 @@ fn check_layout(map:&Map)->Result<(),String> {
 }
 
 fn check_sectors()->Result<(),String> {
+    use crate::simulation::InputFrame;
     for chapter in Chapter::all() {
         let map=chapter.layout();
         let data=sectors::plan(chapter);
@@ -313,26 +314,29 @@ fn check_sectors()->Result<(),String> {
         }
         // Open the story mechanisms in this fixture to check that none bypasses a sector seal.
         game.core=true;
-        game.core_gate=OPEN_TIME;
-        game.door=OPEN_TIME;
-        game.spillway_gate=[OPEN_TIME;2];
-        game.survey_gate=OPEN_TIME;
-        game.survey_markers=3;
-        game.secret_progress.fill((OPEN_TIME,true));
+        game.map_progress.core_gate=OPEN_TIME;
+        game.map_progress.door=OPEN_TIME;
+        game.map_progress.spillway_gate=[OPEN_TIME;2];
+        game.map_progress.survey_gate=OPEN_TIME;
+        game.map_progress.survey_markers=3;
+        game.map_progress.secret_progress.fill((OPEN_TIME,true));
         for ant in &mut game.ants { ant.hp=0; }
-        let use_at=|game:&mut Game,p:Point,(x,y):(usize,usize)| {
-            game.pos=p;
-            game.angle=(y as f32+0.5-p.y).atan2(x as f32+0.5-p.x);
-            game.use_control(&game.level(&map))
+        let press_at = |game: &mut Game, stand: Point, (x, y): (usize, usize)| {
+            game.pos = stand;
+            game.angle = (y as f32 + 0.5 - stand.y).atan2(x as f32 + 0.5 - stand.x);
+            game.step_player(&map, InputFrame { interact: true, ..InputFrame::default() });
         };
         for (index,link) in data.links.iter().enumerate() {
             let next=data.links.get(index+1).map_or(data.exit.stand,|next|next.stand);
             let level=game.level(&map);
             if zone(link.stand)!=index || zone(next)!=index+1
                 || route(&level,entry,link.stand,true).is_empty()
-                || !route(&level,entry,next,true).is_empty()
-                || !use_at(&mut game,link.stand,link.panel) || game.sector_gates[index]==0.0 {
+                || !route(&level,entry,next,true).is_empty() {
                 return Err(format!("{} has an inaccessible or bypassable {} link",chapter.title(),sectors::NAMES[index+1]));
+            }
+            press_at(&mut game, link.stand, link.panel);
+            if game.map_progress.sector_gates[index] == 0.0 {
+                return Err(format!("{} did not start opening the {} gate on live input", chapter.title(), sectors::NAMES[index+1]));
             }
             game.tick_world(&game.level(&map),OPEN_TIME/2.0);
             if !route(&game.level(&map),entry,next,true).is_empty() {
@@ -343,7 +347,8 @@ fn check_sectors()->Result<(),String> {
         let level=game.level(&map);
         if route(&level,entry,data.exit.stand,true).is_empty() { return Err(format!("{} cannot reach its exit",chapter.title())); }
         let terminal=&data.exit;
-        if use_at(&mut game,terminal.approach,terminal.panel) || game.finished {
+        press_at(&mut game, terminal.approach, terminal.panel);
+        if game.finished {
             return Err(format!("{} can exit before entering the passage",chapter.title()));
         }
         walk(&level,&mut game.pos,terminal.stand.x-terminal.approach.x,terminal.stand.y-terminal.approach.y,true);
@@ -352,7 +357,8 @@ fn check_sectors()->Result<(),String> {
         }
         game.objective();
         if game.finished { return Err(format!("{} exits on contact",chapter.title())); }
-        if !use_at(&mut game,data.exit.stand,data.exit.panel) || !game.finished {
+        press_at(&mut game, terminal.stand, terminal.panel);
+        if !game.finished {
             return Err(format!("{} exit does not respond to use",chapter.title()));
         }
         let mut areas=[0;4];
@@ -374,11 +380,11 @@ fn preview_sectors()->Result<(),String> {
     let plan=sectors::plan(chapter);
     let mut game=chapter.begin(None);
     game.core=true;
-    game.core_gate=OPEN_TIME;
-    game.door=OPEN_TIME;
-    game.survey_markers=3;
-    game.survey_gate=OPEN_TIME;
-    game.sector_gates=[OPEN_TIME;3];
+    game.map_progress.core_gate=OPEN_TIME;
+    game.map_progress.door=OPEN_TIME;
+    game.map_progress.survey_markers=3;
+    game.map_progress.survey_gate=OPEN_TIME;
+    game.map_progress.sector_gates=[OPEN_TIME;3];
     for ant in &mut game.ants { ant.hp=0; }
     for y in 0..H {
         for x in 0..W { game.survey.insert(x as i32,y as i32); }
@@ -401,15 +407,15 @@ fn preview_sectors()->Result<(),String> {
     automap::render(&game.level(&map),&game,&mut pixels,1);
     write_preview(&format!("{output}/Sectors.bmp"),pixels).map_err(|error|error.to_string())?;
     for (index,link) in plan.links.iter().enumerate() {
-        game.sector_gates=std::array::from_fn(|i|if i<index {OPEN_TIME} else {0.0});
+        game.map_progress.sector_gates=std::array::from_fn(|i|if i<index {OPEN_TIME} else {0.0});
         take(&mut game,link.stand,link.panel,["Green","Yellow","Red"][index])?;
     }
     for (chapter,name) in [(Chapter::BURROW,"Exit-east"),(Chapter::RELAY,"Exit-west")] {
         let mut game=chapter.begin(None);
         game.core=true;
-        game.core_gate=OPEN_TIME;
-        game.door=OPEN_TIME;
-        game.sector_gates=[OPEN_TIME;3];
+        game.map_progress.core_gate=OPEN_TIME;
+        game.map_progress.door=OPEN_TIME;
+        game.map_progress.sector_gates=[OPEN_TIME;3];
         let terminal=&sectors::plan(chapter).exit;
         take(&mut game,terminal.stand,terminal.panel,name)?;
     }
@@ -424,12 +430,12 @@ fn preview_exits()->Result<(),String> {
         let mut game=chapter.begin(None);
         game.time=12.0;
         game.core=true;
-        game.core_gate=OPEN_TIME;
-        game.door=OPEN_TIME;
-        game.spillway_gate=[OPEN_TIME;2];
-        game.survey_markers=3;
-        game.survey_gate=OPEN_TIME;
-        game.sector_gates=[OPEN_TIME;3];
+        game.map_progress.core_gate=OPEN_TIME;
+        game.map_progress.door=OPEN_TIME;
+        game.map_progress.spillway_gate=[OPEN_TIME;2];
+        game.map_progress.survey_markers=3;
+        game.map_progress.survey_gate=OPEN_TIME;
+        game.map_progress.sector_gates=[OPEN_TIME;3];
         for ant in &mut game.ants { ant.hp=0; }
         let map=game.level(&chapter.layout());
         let terminal=&sectors::plan(chapter).exit;
@@ -463,35 +469,35 @@ fn preview_episode_controls()->Result<(),String> {
     roots.pos=point(roots::SHORTCUT_RETURN.x,roots::SHORTCUT_RETURN.y+1.6);
     roots.angle=-FRAC_PI_2;
     draw(&mut roots,"Roots-gate-one")?;
-    roots.sector_gates[0]=OPEN_TIME;
+    roots.map_progress.sector_gates[0]=OPEN_TIME;
     roots.pos=point(55.1,42.15);
     roots.angle=(44.5-roots.pos.y).atan2(55.5-roots.pos.x);
     draw(&mut roots,"Council-tree")?;
     roots.core=true;
-    roots.core_gate=OPEN_TIME;
-    roots.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
-    roots.sector_gates=[OPEN_TIME;3];
+    roots.map_progress.core_gate=OPEN_TIME;
+    roots.map_progress.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
+    roots.map_progress.sector_gates=[OPEN_TIME;3];
     roots.pos=point(80.0,27.5);
     roots.angle=0.0;
     draw(&mut roots,"Secret-exit")?;
     roots.pos=point(80.65,27.5);
     draw(&mut roots,"Secret-exit-prompt")?;
     roots.use_control(&roots.level(&roots.chapter.layout()));
-    if !roots.survey_exit_prompt { return Err("The secret exit preview could not open the confirmation".into()); }
+    if !roots.map_progress.survey_exit_prompt { return Err("The secret exit preview could not open the confirmation".into()); }
     draw(&mut roots,"Secret-exit-confirmation")?;
 
     let chapter=Chapter::SURVEY;
     let mut survey=chapter.begin(None);
     survey.time=35.0;
     let link=&sectors::plan(chapter).links[1];
-    survey.sector_gates[0]=OPEN_TIME;
+    survey.map_progress.sector_gates[0]=OPEN_TIME;
     survey.pos=link.stand;
     survey.angle=(link.panel.1 as f32+0.5-survey.pos.y).atan2(link.panel.0 as f32+0.5-survey.pos.x);
     let available=point(survey.pos.x-survey.angle.cos()*0.72,survey.pos.y-survey.angle.sin()*0.72);
     if clear(&survey.level(&chapter.layout()),available,survey.core) { survey.pos=available; }
     for ant in &mut survey.ants { ant.hp=0; }
     draw(&mut survey,"Yellow-lever-closed")?;
-    survey.sector_gates[1]=OPEN_TIME;
+    survey.map_progress.sector_gates[1]=OPEN_TIME;
     draw(&mut survey,"Yellow-lever-open")
 }
 
@@ -532,9 +538,9 @@ fn check_run(map:&Map)->bool {
     let mut g=Game::new();
     g.pos=EXIT_APPROACH;
     g.angle=FRAC_PI_2;
-    if !g.use_exit(map) || g.door>0.0 { return false; }
+    if !g.use_exit(map) || g.map_progress.door>0.0 { return false; }
     g=Game::new();
-    g.sector_gates=[OPEN_TIME;3];
+    g.map_progress.sector_gates=[OPEN_TIME;3];
     for goal in [PISTOL,CELL,AMBER,EXIT_APPROACH] {
         for next in route(map,g.pos,goal,g.core) {
             let dx=(next.x-g.pos.x)/10.0;
@@ -899,22 +905,22 @@ fn check_survey_lock()->Result<(),String> {
     if use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || game.finished {
         return Err("The passage accepted use before the vault was discovered".into());
     }
-    game.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
+    game.map_progress.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
     game.core=false;
     use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
-    if game.finished || game.survey_exit_prompt {return Err("The passage opened without the Root Seed".into());}
+    if game.finished || game.map_progress.survey_exit_prompt {return Err("The passage opened without the Root Seed".into());}
     game.core=true;
-    if !use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || !game.survey_exit_prompt || game.finished {
+    if !use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || !game.map_progress.survey_exit_prompt || game.finished {
         return Err("The first interaction should ask before departing".into());
     }
     game.pos.x-=1.0;
     let before=game.pos;
     game.step_player(&roots,simulation::InputFrame{forward:-1.0,..Default::default()});
-    if game.finished || game.survey_exit_prompt || game.pos==before {
+    if game.finished || game.map_progress.survey_exit_prompt || game.pos==before {
         return Err("The confirmation blocked movement or stayed open outside interaction distance".into());
     }
     use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
-    if game.finished || !game.survey_exit_prompt {return Err("The exit should ask again after walking away".into());}
+    if game.finished || !game.map_progress.survey_exit_prompt {return Err("The exit should ask again after walking away".into());}
     use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
     if !game.finished || game.next_chapter()!=Some(Chapter::SURVEY) {
         return Err("Confirming the descent did not select the secret mission".into());
@@ -923,17 +929,17 @@ fn check_survey_lock()->Result<(),String> {
     use lost_survey::{APPROACH,ARCHIVE_GATE,ENTRY,EXIT_APPROACH,MARKERS,NOTEBOOK,RETURN_GATES};
     let map=Chapter::SURVEY.layout();
     let mut game=Chapter::SURVEY.begin(None);
-    game.sector_gates=[OPEN_TIME;3];
+    game.map_progress.sector_gates=[OPEN_TIME;3];
     let gate_is_open=|game:&Game,tiles:&[(usize,usize)]| {
         let map=game.level(&map);
         tiles.iter().all(|&(x,y)|clear(&map,point(x as f32+0.5,y as f32+0.5),game.core))
     };
     for index in [2,0,0,2,1,2] {
-        let expected=game.survey_markers+u8::from(usize::from(game.survey_markers)==index);
+        let expected=game.map_progress.survey_markers+u8::from(usize::from(game.map_progress.survey_markers)==index);
         if gate_is_open(&game,ARCHIVE_GATE) || !route(&game.level(&map),ENTRY,NOTEBOOK,false).is_empty() {
             return Err("The archive was passable before the gate animation".into());
         }
-        if !use_at(&mut game,&map,APPROACH[index],MARKERS[index]) || game.survey_markers!=expected {
+        if !use_at(&mut game,&map,APPROACH[index],MARKERS[index]) || game.map_progress.survey_markers!=expected {
             return Err("The marker sequence accepted an out-of-order or duplicate tone".into());
         }
     }
@@ -1037,7 +1043,7 @@ fn check_campaign_saves() -> Result<(), String> {
         for chapter in expected {
             game.finished = true;
             game.time = 17.25;
-            game.secret_exit = secret && game.chapter == Chapter::ROOTS;
+            game.map_progress.secret_exit = secret && game.chapter == Chapter::ROOTS;
             if game.next_chapter() != Some(chapter) {
                 return Err("Unexpected campaign transition".into());
             }
@@ -1214,7 +1220,7 @@ pub(super) fn run()->Result<(),String> {
             lever.time=6.0;
             lever.view_floor=level.floor(lever.pos);
             for (file,door) in [("AmberRun-Lever-Idle.bmp",0.0),("AmberRun-Lever-Open.bmp",OPEN_TIME)] {
-                lever.door=door;
+                lever.map_progress.door=door;
                 let mut frame=vec![0;WIDTH*HEIGHT];
                 render(&lever.level(&level),&lever,&mut frame,false,true);
                 write_preview(file,frame).map_err(|e|e.to_string())?;

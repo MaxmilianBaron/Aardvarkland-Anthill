@@ -1,4 +1,4 @@
-use crate::{ancient_burrow, point, rgb, world, Game, Hit, Point, Secret};
+use crate::{ancient_burrow, point, rgb, world, Door, Game, Hit, Point, Secret};
 
 pub(crate) mod door;
 
@@ -12,7 +12,7 @@ pub(crate) const PANEL_TILE: u8 = b'1';
 const APPROACH: Point = point(1.5, 20.5);
 pub(crate) const DISCOVERY: Point = point(2.5, 30.5);
 pub(super) const SECRET: Secret = Secret {
-    name: NAME, material: PANEL_TILE, doors: &[PANEL], discovery: &[DISCOVERY],
+    name: NAME, door: Door::brickwork(&[PANEL], PANEL_TILE, door::DURATION), discovery: &[DISCOVERY],
 };
 pub(super) const LANDMARK: (i32, i32) = (4, 32);
 pub(super) const ROOM: (usize, usize, usize, usize) = (1, 29, 7, 35);
@@ -51,7 +51,7 @@ pub(super) fn carve(tiles: &mut world::Tiles) {
     for y in 21..=22 {
         tiles[y][1] = b'.';
     }
-    tiles[PANEL.1][PANEL.0] = SECRET.material;
+    tiles[PANEL.1][PANEL.0] = SECRET.door.material;
     for row in &mut tiles[top..=bottom] {
         row[left..=right].fill(b'.');
     }
@@ -71,7 +71,7 @@ pub(crate) fn contains(x: i32, y: i32) -> bool {
 }
 
 pub(crate) fn hidden_on_automap(g: &Game, x: i32, y: i32) -> bool {
-    !g.secret_progress[super::HEARTH_SECRET].1
+    !g.map_progress.secret_progress[super::HEARTH_SECRET].1
         && (contains(x, y) || ((1..=2).contains(&x) && (PANEL.1 as i32..ROOM.1 as i32).contains(&y)))
 }
 
@@ -174,7 +174,7 @@ mod tests {
         }
         game.step_player(&map, InputFrame::default());
         assert_eq!(game.secrets(), 1);
-        assert_eq!(game.secret_notice.map(|(name, _)| name), Some(NAME));
+        assert_eq!(game.map_progress.secret_notice.map(|(name, _)| name), Some(NAME));
         assert!(!hidden_on_automap(&game, LANDMARK.0, LANDMARK.1));
         assert_eq!(sectors::at(sectors::zones(chapter), SEAT.x as i32, SEAT.y as i32), 0);
         assert!(chapter.definition().spawns.iter().all(|spawn| !visible(&map, spawn.pos, SEAT, true)));

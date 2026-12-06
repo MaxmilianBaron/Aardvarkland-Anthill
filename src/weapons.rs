@@ -77,6 +77,10 @@ impl PlayerLoadout {
 
     pub fn owns(&self, tool: Tool) -> bool { self.owned[tool as usize] }
 
+    pub fn owned_tools(&self) -> impl Iterator<Item = Tool> + '_ {
+        Tool::ALL.into_iter().filter(|&tool| self.owns(tool))
+    }
+
     pub fn grant(&mut self, tool: Tool) -> bool {
         !std::mem::replace(&mut self.owned[tool as usize], true)
     }

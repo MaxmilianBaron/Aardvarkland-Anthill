@@ -20,12 +20,10 @@ pub const NOTEBOOK: Point = point(63.5,48.5);
 pub const CACHES: [Point;2] = [point(8.5,40.5),point(74.5,31.5)];
 const SECRETS: &[Secret] = &[
     Secret {
-        name:"ELARA'S FIELD CACHE",material:b'1',
-        doors:&[(9,36),(10,36),(11,36),(12,36),(13,36)],discovery:&[CACHES[0]],
+        name:"ELARA'S FIELD CACHE",door: Door::secret(&[(9,36),(10,36),(11,36),(12,36),(13,36)], b'1'), discovery:&[CACHES[0]],
     },
     Secret {
-        name:"ROOTKEEPER'S NICHE",material:b'2',
-        doors:&[(69,29),(69,30),(69,31)],discovery:&[CACHES[1]],
+        name:"ROOTKEEPER'S NICHE",door: Door::secret(&[(69,29),(69,30),(69,31)], b'2'), discovery:&[CACHES[1]],
     },
 ];
 
@@ -158,7 +156,7 @@ pub const DEFINITION:MapDefinition=MapDefinition {
     entry:ENTRY,angle:-0.68,loadout,
     carry_min_cells:0,radio:Some(radio),enemy_tactics:EnemyTactics::Tactical,
     spawns:SPAWNS,waves:WAVES,pickups:SUPPLIES,
-    exit:Exit {control:EXIT_CONTROL,tiles:EXIT,lever:true,requires:Objective,
+    exit:Exit {door: Door::sliding(EXIT_CONTROL, EXIT, b'F'), lever:true,requires:Objective,
 
         required_label:"ELARA'S NOTEBOOK REQUIRED",status:"RETURN PATH",results:"SURVEY RECOVERED"},
     update:None,secret_total:SECRETS.len(),secrets:SECRETS,burrow_mechanisms:false,
@@ -176,12 +174,12 @@ fn loadout(game:&mut Game) {
 const MARKER_NAMES: [&str;3] = ["I ECHO MARK", "II VENT MARK", "III DRIP MARK"];
 pub fn control_hint(game:&Game,tile:(usize,usize))->Option<(&'static str,&'static str)> {
     if game.chapter==Chapter::ROOTS && tile==roots::LOST_SURVEY_PANEL
-        && game.secret_progress[roots::LOST_SURVEY_SECRET].1 {
+        && game.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1 {
         return Some(("SECRET EXIT",if game.core {"SPACE TO REVIEW"} else {"ROOT SEED REQUIRED"}));
     }
     if game.chapter!=Chapter::SURVEY {return None;}
     let index=MARKERS.iter().position(|&marker|marker==tile)?;
-    let next=usize::from(game.survey_markers);
+    let next=usize::from(game.map_progress.survey_markers);
     let status=if index<next {"TONE RECORDED"} else if index==next {"SPACE TO SOUND MARKER"} else {
         match next {0=>"SOUND THE ECHO MARK FIRST",_=>"SOUND THE VENT MARK NEXT"}
     };
@@ -193,7 +191,7 @@ fn radio(g:&Game)->Option<RadioCue> {
         return transmission(g.time-t,&[("ELARA'S NOTEBOOK","I HEARD THE COUNCIL TREE THROUGH A SINGLE ROOT."),
             ("ELARA'S NOTEBOOK","THE RETURN ARCH FOLLOWS THAT ROOT TO THE RELAY.")]);
     }
-    if let Some(t)=g.archive_opened_at {
+    if let Some(t)=g.map_progress.archive_opened_at {
         return transmission(g.time-t,&[("SURVEY ARCHIVE","THREE TONES MATCH. ELARA'S NOTEBOOK IS INSIDE.")]);
     }
     transmission(g.time,&[("ELARA'S FIELD NOTE","I CAME TO THE DEEP TUNNELS TO HEAR FOR MYSELF."),

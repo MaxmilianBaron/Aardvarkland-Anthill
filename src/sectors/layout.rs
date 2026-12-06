@@ -17,7 +17,7 @@ const BURROW: Plan = Plan {
     links: [
         Link { destination: "Service Intake", panel: (6, 21), stand: point(6.5, 20.5), gate_groups: &[&[(2, 12), (3, 12), (4, 12), (5, 12), (6, 12), (7, 12), (10, 17), (10, 18), (10, 19)]] },
         Link { destination: "Amber Workshop", panel: (13, 9), stand: point(12.5, 9.5), gate_groups: &[&[(22, 8), (22, 9), (22, 10), (22, 11), (22, 12), (22, 13), (22, 14), (22, 15), (22, 16), (22, 17), (22, 18), (22, 19)]] },
-        Link { destination: "Shaft Passage", panel: (30, 5), stand: point(29.5, 5.5), gate_groups: &[burrow::DEFINITION.exit.tiles] },
+        Link { destination: "Shaft Passage", panel: (30, 5), stand: point(29.5, 5.5), gate_groups: &[burrow::DEFINITION.exit.door.tiles] },
     ],
     exit: Terminal::new((29, 56), (0, 1)),
     room: Room {
@@ -45,7 +45,7 @@ const ROOTS: Plan = Plan {
     links: [
         Link { destination: "Resin Spring", panel: (55, 45), stand: point(54.5, 45.5), gate_groups: &[&[(54, 36), (55, 36), (56, 36), (45, 40), (45, 41), (45, 43), (45, 44), (45, 45), (45, 46), (45, 47)]] },
         Link { destination: "Root Crown", panel: (34, 50), stand: point(33.5, 50.5), gate_groups: &[&[(20, 26), (21, 26), (22, 26)], roots::SHORTCUT_GATES] },
-        Link { destination: "Root Seal", panel: (55, 13), stand: point(54.5, 13.5), gate_groups: &[roots::DEFINITION.exit.tiles] },
+        Link { destination: "Root Seal", panel: (55, 13), stand: point(54.5, 13.5), gate_groups: &[roots::DEFINITION.exit.door.tiles] },
     ],
     exit: Terminal::new((29, 97), (0, 1)),
     room: Room {
@@ -59,7 +59,7 @@ const RELAY: Plan = Plan {
     links: [
         Link { destination: "Listening Gallery", panel: (23, 38), stand: point(23.5, 39.5), gate_groups: &[&[(22, 32), (23, 32), (24, 32), (25, 32), (35, 45), (35, 46), (35, 47)]] },
         Link { destination: "Antenna Hall", panel: (18, 17), stand: point(19.5, 17.5), gate_groups: &[&[(32, 20), (32, 21), (32, 22), (32, 23), (43, 35), (44, 35), (45, 35), (46, 35), (53, 44), (53, 45), (53, 46), (53, 47), (53, 49), (53, 50), (53, 51)]] },
-        Link { destination: "Relay Outflow", panel: (65, 11), stand: point(65.5, 12.5), gate_groups: &[relay::DEFINITION.exit.tiles] },
+        Link { destination: "Relay Outflow", panel: (65, 11), stand: point(65.5, 12.5), gate_groups: &[relay::DEFINITION.exit.door.tiles] },
     ],
     exit: Terminal::new((36, 100), (0, 1)),
     room: Room {
@@ -73,7 +73,7 @@ const VAULT: Plan = Plan {
     links: [
         Link { destination: "Service Ring", panel: (82, 95), stand: point(82.5, 96.5), gate_groups: &[&[(99, 94), (99, 95), (61, 96), (99, 96), (61, 97), (99, 97), (61, 98), (99, 99), (61, 100), (99, 100), (61, 101), (99, 101), (61, 102), (99, 102), (61, 103)]] },
         Link { destination: "Pressure Galleries", panel: (27, 48), stand: point(26.5, 48.5), gate_groups: &[&[(21, 43), (22, 43), (23, 43), (24, 43), (25, 43), (28, 43), (29, 43), (30, 43), (32, 43), (35, 43), (36, 43), (37, 43), (38, 43), (39, 43), (42, 43), (43, 43), (44, 43), (45, 43), (48, 43), (49, 43), (50, 43), (65, 58), (65, 59), (65, 60), (65, 61), (65, 62), (65, 63), (65, 64), (65, 65), (65, 66), (65, 67), (65, 68), (65, 69), (102, 94), (102, 95), (102, 96), (102, 97), (102, 98), (102, 99), (102, 100), (102, 101), (102, 102)]] },
-        Link { destination: "Vault Outflow", panel: (135, 30), stand: point(134.5, 30.5), gate_groups: &[signal_vault::DEFINITION.exit.tiles] },
+        Link { destination: "Vault Outflow", panel: (135, 30), stand: point(134.5, 30.5), gate_groups: &[signal_vault::DEFINITION.exit.door.tiles] },
     ],
     exit: Terminal::new((208, 131), (0, 1)),
     room: Room {
@@ -87,7 +87,7 @@ const SPILLWAY: Plan = Plan {
     links: [
         Link { destination: "Sluice Basin", panel: (53, 58), stand: point(52.5, 58.5), gate_groups: &[&[(37, 45), (37, 46), (72, 47), (37, 51), (37, 52), (37, 54), (67, 54), (37, 55), (67, 55), (37, 57), (37, 58)]] },
         Link { destination: "Spillway Crossings", panel: (27, 49), stand: point(27.5, 48.5), gate_groups: &[spillway::CROSSINGS[1].tiles, spillway::CROSSINGS[0].tiles] },
-        Link { destination: "Lower Spillway", panel: (65, 22), stand: point(65.5, 21.5), gate_groups: &[spillway::DEFINITION.exit.tiles] },
+        Link { destination: "Lower Spillway", panel: (65, 22), stand: point(65.5, 21.5), gate_groups: &[spillway::DEFINITION.exit.door.tiles] },
     ],
     exit: Terminal::new((140, 58), (0, 1)),
     room: Room {

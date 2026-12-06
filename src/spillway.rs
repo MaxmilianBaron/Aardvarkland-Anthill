@@ -39,9 +39,9 @@ const SECRET_DOORS: [&[(usize, usize)]; 3] = [
 ];
 pub const CACHES: [Point; 3] = [point(15.5, 65.5), point(7.5, 21.5), point(81.5, 36.5)];
 const SECRETS: &[Secret] = &[
-    Secret { name: "WINCH TOOL LOCKER", material: b'1', doors: SECRET_DOORS[0], discovery: &[CACHES[0]] },
-    Secret { name: "INSPECTION ALCOVE", material: b'2', doors: SECRET_DOORS[1], discovery: &[CACHES[1]] },
-    Secret { name: "CISTERN MEDICAL POST", material: b'3', doors: SECRET_DOORS[2], discovery: &[CACHES[2]] },
+    Secret { name: "WINCH TOOL LOCKER", door: Door::secret(SECRET_DOORS[0], b'1'), discovery: &[CACHES[0]] },
+    Secret { name: "INSPECTION ALCOVE", door: Door::secret(SECRET_DOORS[1], b'2'), discovery: &[CACHES[1]] },
+    Secret { name: "CISTERN MEDICAL POST", door: Door::secret(SECRET_DOORS[2], b'3'), discovery: &[CACHES[2]] },
 ];
 
 pub const SUPPLIES: &[Pickup] = &[
@@ -239,7 +239,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     tiles: TileSource::Text { source: include_str!("spillway.tiles"), fill: b'R' },
     entry: ENTRY, angle: -FRAC_PI_2, loadout, carry_min_cells: 0,
     radio: Some(radio), enemy_tactics: EnemyTactics::Tactical, spawns: SPAWNS, waves: WAVES, pickups: SUPPLIES,
-    exit: Exit { control: EXIT_CONTROL, tiles: EXIT, lever: true, requires: LockkeeperDown,
+    exit: Exit { door: Door::sliding(EXIT_CONTROL, EXIT, b'F'), lever: true, requires: LockkeeperDown,
 
         required_label: "DEFEAT THE FLOOD REGENT",
         status: "SPILLWAY", results: "LIBERTARIA SAFE" },
@@ -256,7 +256,7 @@ fn loadout(game: &mut Game) {
 }
 
 fn radio(g:&Game)->Option<RadioCue> {
-    if let Some(t)=g.exit_opened_at {
+    if let Some(t)=g.map_progress.exit_opened_at {
         return transmission(g.time-t,&[("CELINE","THE WATER IS FALLING BELOW THE COUNCIL TREE."),
             ("SABLE","THE WALL HAS SPLIT. THE COLONY GOES DEEPER.")]);
     }

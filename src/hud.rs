@@ -432,7 +432,7 @@ pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
     ui_rect(frame,factor,x,top,462,330,0x603c2b);
     ui_rect(frame,factor,x+3,top+3,456,324,0x251a19);
     ui_center(frame,factor,cx,top+26,g.chapter.title(),4,0xffca87);
-    let status=if g.secret_exit {"SECRET ROUTE FOUND"}
+    let status=if g.map_progress.secret_exit {"SECRET ROUTE FOUND"}
         else if g.complete_clear() {"100% CLEAR"}
         else {g.chapter.definition().exit.results};
     ui_center(frame,factor,cx,top+68,status,3,0x9fe0bb);

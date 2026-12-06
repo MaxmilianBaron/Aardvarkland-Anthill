@@ -3,6 +3,16 @@ use crate::weapons::PlayerLoadout;
 use std::io;
 use std::path::{Path,PathBuf};
 
+const LEGACY_WEAPONS: [Tool; 3] = [Tool::Resonator, Tool::Riveter, Tool::Repeater];
+
+fn completion(status: &str) -> Option<bool> {
+    match status {
+        "active" => Some(false),
+        "complete" => Some(true),
+        _ => None,
+    }
+}
+
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Checkpoint {
     chapter: Chapter,
@@ -41,26 +51,45 @@ impl Checkpoint {
     }
     fn parse(text: &str) -> Option<Self> {
         let parts=text.split_ascii_whitespace().collect::<Vec<_>>();
-        let [version,chapter,hp,armor,owned,riveter,ammo,rivets,tool,time,extra @ ..]=parts.as_slice() else { return None; };
-        let small=|value:&str|value.parse::<u8>().ok();
-        let flag=|value:&str|match value {"0"=>Some(false),"1"=>Some(true),_=>None};
-        let (repeater,complete)=match (*version,extra) {
-            ("aardvarkland-1",[]) => (false,false),
-            ("aardvarkland-1",[repeater]) => (flag(repeater)?,false),
-            ("aardvarkland-2",[repeater,"active"]) => (flag(repeater)?,false),
-            ("aardvarkland-2",[repeater,"complete"]) => (flag(repeater)?,true),
-            _ => return None,
-        };
-        let chapter=Chapter::from_save_id(chapter)?;
-        let mut loadout=PlayerLoadout::new();
-        loadout.hp=small(hp)?;
-        loadout.armor=small(armor)?;
-        loadout.ammo=small(ammo)?;
-        loadout.rivets=small(rivets)?;
-        loadout.tool=Tool::from_save_id(small(tool)?)?;
-        for (weapon, owned) in [(Tool::Resonator, flag(owned)?), (Tool::Riveter, flag(riveter)?), (Tool::Repeater, repeater)] {
-            if owned { loadout.grant(weapon); }
+        match parts.as_slice() {
+            ["aardvarkland-3", chapter, hp, armor, ammo, rivets, tool, time, status, owned] => {
+                let mut loadout = PlayerLoadout::new();
+                if *owned != "-" {
+                    for id in owned.split(',') {
+                        if !loadout.grant(Tool::from_save_id(id.parse().ok()?)?) { return None; }
+                    }
+                }
+                Self::from_fields([chapter, hp, armor, ammo, rivets, tool, time], loadout, completion(status)?)
+            }
+            [version, chapter, hp, armor, resonator, riveter, ammo, rivets, tool, time, extra @ ..] => {
+                let (repeater, complete) = match (*version, extra) {
+                    ("aardvarkland-1", []) => ("0", false),
+                    ("aardvarkland-1", [repeater]) => (*repeater, false),
+                    ("aardvarkland-2", [repeater, status]) => (*repeater, completion(status)?),
+                    _ => return None,
+                };
+                let mut loadout = PlayerLoadout::new();
+                for (weapon, flag) in LEGACY_WEAPONS.into_iter().zip([*resonator, *riveter, repeater]) {
+                    match flag {
+                        "1" => { loadout.grant(weapon); }
+                        "0" => {}
+                        _ => return None,
+                    }
+                }
+                Self::from_fields([chapter, hp, armor, ammo, rivets, tool, time], loadout, complete)
+            }
+            _ => None,
         }
+    }
+
+    fn from_fields([chapter, hp, armor, ammo, rivets, tool, time]: [&str; 7],
+        mut loadout: PlayerLoadout, complete: bool) -> Option<Self> {
+        let chapter=Chapter::from_save_id(chapter)?;
+        loadout.hp = hp.parse().ok()?;
+        loadout.armor = armor.parse().ok()?;
+        loadout.ammo = ammo.parse().ok()?;
+        loadout.rivets = rivets.parse().ok()?;
+        loadout.tool = Tool::from_save_id(tool.parse().ok()?)?;
         let time: f32 = time.parse().ok()?;
         if loadout.hp==0 || loadout.hp>PLAYER_HP || loadout.armor>100 || !loadout.owns(loadout.tool)
             || !time.is_finite() || time<0.0 {
@@ -69,13 +98,31 @@ impl Checkpoint {
         Some(Self { chapter, loadout, time, complete })
     }
     pub fn write(self,path:&Path)->io::Result<()> {
-        let progress=if self.complete {"complete"} else {"active"};
+        crate::profile_store::save(path, self.encode().as_bytes(), Self::parse)
+    }
+
+    fn status(self) -> &'static str { if self.complete { "complete" } else { "active" } }
+
+    fn encode(self) -> String {
         let loadout = self.loadout;
-        let text=format!("aardvarkland-2 {} {} {} {} {} {} {} {} {} {} {progress}\n",
-            self.chapter.save_id(),loadout.hp,loadout.armor,
-            u8::from(loadout.owns(Tool::Resonator)),u8::from(loadout.owns(Tool::Riveter)),
-            loadout.ammo,loadout.rivets,loadout.tool.save_id(),self.time,u8::from(loadout.owns(Tool::Repeater)));
-        crate::profile_store::save(path, text.as_bytes(), Self::parse)
+        // Keep saves usable by released builds until an acquired weapon needs the ID list.
+        if loadout.owned_tools().any(|tool| tool != Tool::Tongue && !LEGACY_WEAPONS.contains(&tool)) {
+            return self.encode_ids();
+        }
+        let [resonator, riveter, repeater] = LEGACY_WEAPONS.map(|tool| u8::from(loadout.owns(tool)));
+        format!("aardvarkland-2 {} {} {} {resonator} {riveter} {} {} {} {} {repeater} {}\n",
+            self.chapter.save_id(), loadout.hp, loadout.armor, loadout.ammo, loadout.rivets,
+            loadout.tool.save_id(), self.time, self.status())
+    }
+
+    fn encode_ids(self) -> String {
+        let loadout = self.loadout;
+        let ids = loadout.owned_tools().filter(|&tool| tool != Tool::Tongue)
+            .map(|tool| tool.save_id().to_string()).collect::<Vec<_>>().join(",");
+        let owned = if ids.is_empty() { "-" } else { &ids };
+        format!("aardvarkland-3 {} {} {} {} {} {} {} {} {owned}\n",
+            self.chapter.save_id(), loadout.hp, loadout.armor, loadout.ammo, loadout.rivets,
+            loadout.tool.save_id(), self.time, self.status())
     }
 }
 
@@ -152,5 +199,21 @@ mod tests {
         assert_eq!(data.time(),120.5);
         assert!(data.resume().is_none());
         assert!(Checkpoint::parse("aardvarkland-2 last-spillway 85 10 1 1 40 6 3 120.5 1 unknown").is_none());
+    }
+
+    #[test]
+    fn stable_weapon_id_saves_and_released_save_format_agree() {
+        let legacy = "aardvarkland-2 last-spillway 85 10 1 1 40 6 3 120.5 1 complete\n";
+        let checkpoint = Checkpoint::parse(legacy).unwrap();
+        assert_eq!(checkpoint.encode(), legacy);
+        let ids = "aardvarkland-3 last-spillway 85 10 40 6 3 120.5 complete 1,2,3\n";
+        assert_eq!(checkpoint.encode_ids(), ids);
+        assert_eq!(Checkpoint::parse(ids), Some(checkpoint));
+
+        let start = Checkpoint::from_entry(&Chapter::BURROW.begin(None));
+        assert_eq!(Checkpoint::parse(&start.encode_ids()), Some(start));
+        for invalid in ["1,2", "1,2,3,3", "1,2,3,255", "1,2,3,0", "1,2,3,"] {
+            assert!(Checkpoint::parse(&ids.replace("1,2,3", invalid)).is_none(), "{invalid}");
+        }
     }
 }

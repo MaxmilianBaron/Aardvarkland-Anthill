@@ -28,7 +28,7 @@ mod sectors;
 mod burrow;
 use maps::*;
 use burrow::{
-    AMBER, ARMORY_DOOR, ARMORY_SWITCH, ARMORY_WINDOW, CACHE_DOOR, CELL, CELL_AMMO,
+    AMBER, ARMORY_DOOR, ARMORY_WINDOW, CACHE_DOOR, CELL, CELL_AMMO,
     DOOR_X, DOOR_Y, EXIT_APPROACH, EXIT_LANDING, LIFT_ENTRY, LIFT_SWITCH,
     LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, START,
     START_AMMO, VEST,
@@ -62,6 +62,7 @@ use world::{body_blocks,clear,distance,point,route,solid,tile,trace,visible,walk
     Geometry,Hit,Map,Point,H,PLAYER_RADIUS,W};
 
 mod game;
+mod map_progress;
 mod rest;
 mod hud;
 mod render;
@@ -174,7 +175,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             if !g.is_resting() && win.pressed(config.key(Action::Map)) {
                 automap_open=!automap_open;
                 queued_wheel=0;
-                g.survey_exit_prompt=false;
+                g.map_progress.survey_exit_prompt=false;
             }
             if win.pressed(config.key(Action::Music)) { audio::toggle_music(); }
             let primary=win.held(1);
@@ -223,7 +224,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             } else {
                 clock=SimClock::default();
                 pending=InputFrame::default();
-                if !win.focused() {queued_wheel=0;g.survey_exit_prompt=false;}
+                if !win.focused() {queued_wheel=0;g.map_progress.survey_exit_prompt=false;}
             }
             audio::set_resting(g.is_resting());
             if !was_finished && g.finished {

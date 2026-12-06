@@ -1,3 +1,4 @@
+pub(super) use crate::map_progress::Door;
 use super::*;
 use super::enemy_ai::EnemyTactics;
 
@@ -57,7 +58,7 @@ impl Chapter {
     }
     pub fn lever(self) -> Option<(usize, usize)> {
         let exit = self.definition().exit;
-        exit.lever.then_some(exit.control)
+        exit.door.panel.filter(|_| exit.lever)
     }
 
     pub fn begin(self, previous: Option<&Game>) -> Game {
@@ -117,12 +118,12 @@ mod radio_tests {
             let started=120.0;
             game.time=started+12.0;
             if chapter==Chapter::SPILLWAY {
-                game.exit_opened_at=Some(started);
-                game.door=OPEN_TIME;
+                game.map_progress.exit_opened_at=Some(started);
+                game.map_progress.door=OPEN_TIME;
             } else {
-                game.archive_opened_at=Some(started);
-                game.survey_markers=3;
-                game.survey_gate=OPEN_TIME;
+                game.map_progress.archive_opened_at=Some(started);
+                game.map_progress.survey_markers=3;
+                game.map_progress.survey_gate=OPEN_TIME;
             }
             assert!(chapter.radio(&game).is_some());
             game.time=started+2.0*RADIO_LINE_SECONDS;
@@ -201,8 +202,7 @@ pub(super) struct Landmark {
 
 pub(super) struct Secret {
     pub name: &'static str,
-    pub material: u8,
-    pub doors: &'static [(usize,usize)],
+    pub door: Door,
     pub discovery: &'static [Point],
 }
 
@@ -211,7 +211,7 @@ impl Secret {
         let mut index = 0;
         let mut found = None;
         while index < secrets.len() {
-            if secrets[index].material == material {
+            if secrets[index].door.material == material {
                 assert!(found.is_none(), "Secret material must identify one secret");
                 found = Some(index);
             }
@@ -223,8 +223,7 @@ impl Secret {
 
 #[derive(Clone, Copy)]
 pub(super) struct Exit {
-    pub control: (usize,usize),
-    pub tiles: &'static [(usize,usize)],
+    pub door: Door,
     pub lever: bool,
     pub requires: Activation,
     pub required_label: &'static str,
@@ -367,7 +366,7 @@ impl PickupKind {
             Self::Cells(amount)|Self::Cache(amount)|Self::Resonator(amount) => {
                 let amount=if matches!(self,Self::Resonator(_)) {amount} else {amount.saturating_mul(2)};
                 game.loadout.ammo=game.loadout.ammo.saturating_add(amount);
-                if matches!(self,Self::Cache(_)) { game.cache=true; }
+                if matches!(self,Self::Cache(_)) { game.map_progress.cache=true; }
                 if matches!(self,Self::Resonator(_)) {
                     game.loadout.grant(Tool::Resonator);
                     game.equip(Tool::Resonator);

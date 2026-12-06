@@ -33,9 +33,9 @@ pub const BYPASS_CACHE: Point = point(77.5, 47.5);
 const GALLERY_COVER: Point = point(49.5, 15.5);
 
 const SECRETS: &[Secret] = &[
-    Secret { name: "FOREMAN'S VAULT", material: b'1', doors: &[GALLERY_PANEL], discovery: &[GALLERY_CACHE] },
-    Secret { name: "MAINTENANCE LOCKER", material: b'2', doors: &[STORE_PANEL], discovery: &[STORE_RIVETS] },
-    Secret { name: "THERMAL BYPASS", material: b'3', doors: &[BYPASS_PANEL, (76, 43)], discovery: &[BYPASS_CACHE] },
+    Secret { name: "FOREMAN'S VAULT", door: Door::secret(&[GALLERY_PANEL], b'1'), discovery: &[GALLERY_CACHE] },
+    Secret { name: "MAINTENANCE LOCKER", door: Door::secret(&[STORE_PANEL], b'2'), discovery: &[STORE_RIVETS] },
+    Secret { name: "THERMAL BYPASS", door: Door::secret(&[BYPASS_PANEL, (76, 43)], b'3'), discovery: &[BYPASS_CACHE] },
 ];
 const FOES: usize = SPAWNS.len();
 
@@ -177,7 +177,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     tiles: TileSource::Text { source: include_str!("foundry.tiles"), fill: b'#' },
     entry: ENTRY, angle: 0.0, loadout, carry_min_cells: 9, radio: Some(radio),
     enemy_tactics: EnemyTactics::Tactical, spawns: SPAWNS, waves: &[], pickups: SUPPLIES,
-    exit: Exit { control: LEVER, tiles: GATES, lever: true, requires: Always,
+    exit: Exit { door: Door::sliding(LEVER, GATES, b'F'), lever: true, requires: Always,
 
         required_label: "",
         status: "SHAFT GATE", results: "SHAFT REACHED" },
@@ -248,13 +248,13 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
             "A moving secret door admits the player too early")?;
         secret_game.tick_world(&map,OPEN_TIME/2.0);
         secret_game.objective();
-        require(!secret_game.secret_progress[index].1,"A secret counts before entering the room")?;
+        require(!secret_game.map_progress.secret_progress[index].1,"A secret counts before entering the room")?;
         require(!route(&secret_game.level(&map), stand, entry, false).is_empty(),
             "Opening the secret has not exposed its reward")?;
         secret_game.pos=entry;
         secret_game.objective();
         secret_game.objective();
-        require(secret_game.secret_progress[index].1 && secret_game.secrets()==1,
+        require(secret_game.map_progress.secret_progress[index].1 && secret_game.secrets()==1,
             "Entering a secret does not count exactly once")?;
     }
     let (lever_stand,shaft)=(LEVER_APPROACH,SHAFT_LANDING);
@@ -271,7 +271,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
     for x in 24..=26 {gallery_only[20][x]=b'#';}
     require(route(&gallery_only,ENTRY,lever_stand,false).is_empty(),"Both marked approaches are bypassed")?;
     let mut bypass=begin(None);
-    bypass.secret_progress[2].0=OPEN_TIME;
+    bypass.map_progress.secret_progress[2].0=OPEN_TIME;
     let bypass_map=bypass.level(&map);
     require(!route(&bypass_map,BYPASS_CACHE,point(76.5,41.5),false).is_empty()
         && !solid(&bypass_map,76,43,false),"The furnace bypass fails to open its return door")?;
@@ -409,7 +409,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
 
     g.pos=lever_stand;
     g.angle=0.0;
-    g.sector_gates=[OPEN_TIME;3];
+    g.map_progress.sector_gates=[OPEN_TIME;3];
     g.ants[4]=SPAWNS[4].create();
     g.ants[5]=SPAWNS[5].create();
     require(!g.enemy_active(5) && g.use_control(&map),"The service lever or ambush is unavailable")?;
@@ -444,7 +444,7 @@ pub fn check()->Result<(Map,Game,Game,Game),String> {
 }
 
 fn radio(g:&Game)->Option<RadioCue> {
-    if let Some(t)=g.exit_opened_at {
+    if let Some(t)=g.map_progress.exit_opened_at {
         return transmission(g.time-t,&[("CELINE","THE SHAFT IS OPEN. I CAN HEAR ROOTS BELOW IT.")]);
     }
     let mut cue=transmission(g.time,&[

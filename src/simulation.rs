@@ -1,4 +1,4 @@
-use super::{automap, audio::Sound, burrow, combat::Tool, world::Map, Chapter, Game, OPEN_TIME};
+use super::{automap, audio::Sound, combat::Tool, world::Map, Game};
 use std::time::Duration;
 
 pub(super) const TICK:Duration=Duration::from_nanos(16_666_667);
@@ -79,14 +79,7 @@ impl Game {
         let standing=self.tick_movers(map,dt);
         // Move existing projectiles before enemies can launch new ones.
         self.tick_combat_effects(map,dt,standing);
-        for (index,(motion,_)) in self.secret_progress.iter_mut().enumerate() {
-            if *motion>0.0 {
-                let step=if self.chapter==Chapter::BURROW && index==burrow::HEARTH_SECRET {
-                    dt*OPEN_TIME/burrow::hearth::door::DURATION
-                } else { dt };
-                *motion=(*motion+step).min(OPEN_TIME);
-            }
-        }
+        self.map_progress.tick_secrets(self.chapter.definition(), dt);
         self.tick_enemies(map,dt);
         if self.loadout.hp<hp_before {
             self.player_sound=Some(Sound::Aardvark(self.loadout.hp==0));
@@ -94,21 +87,11 @@ impl Game {
     }
 
     fn tick_movers(&mut self,map:&Map,dt:f32)->f32 {
-        for phase in [&mut self.door,&mut self.armory_door,&mut self.cache_door] {
-            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
-        }
-        for phase in &mut self.spillway_gate {
-            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
-        }
-        for phase in &mut self.sector_gates {
-            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
-        }
-        if self.survey_markers==3 { self.survey_gate=(self.survey_gate+dt).min(OPEN_TIME); }
-        if self.core { self.core_gate=(self.core_gate+dt).min(OPEN_TIME); }
+        self.map_progress.tick_doors(self.chapter.definition(), self.core, dt);
         let aboard=self.on_lift();
         let centered=self.centered_on_lift();
         let occupied=self.occupies_lift();
-        if self.lift.tick(dt,occupied,centered) { self.sound.get_or_insert(Sound::Mechanism); }
+        if self.map_progress.lift.tick(dt,occupied,centered) { self.sound.get_or_insert(Sound::Mechanism); }
         let standing=if aboard {self.platform_height()} else {map.floor(self.pos)};
         self.view_floor+=(standing-self.view_floor)*(dt*12.0).min(1.0);
         standing
@@ -120,6 +103,7 @@ mod tests {
     use super::*;
     use crate::{checkpoint::Checkpoint, combat::Acid, point, sectors};
     use crate::maps::Chapter;
+    use crate::map_progress::OPEN_TIME;
     #[test]
     fn twenty_hz_and_sixty_hz_drive_the_same_simulation() {
         let map=Chapter::BURROW.layout();
@@ -161,9 +145,9 @@ mod tests {
         game.pos = sectors::plan(chapter).exit.stand;
         game.angle = std::f32::consts::FRAC_PI_2;
         game.core = true;
-        game.core_gate = OPEN_TIME;
-        game.door = OPEN_TIME;
-        game.sector_gates = [OPEN_TIME; 3];
+        game.map_progress.core_gate = OPEN_TIME;
+        game.map_progress.door = OPEN_TIME;
+        game.map_progress.sector_gates = [OPEN_TIME; 3];
         game.loadout.hp = 1;
         for ant in &mut game.ants { ant.hp = 0; }
         let from = point(game.pos.x - 0.1, game.pos.y);

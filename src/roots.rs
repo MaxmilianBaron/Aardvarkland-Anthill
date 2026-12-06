@@ -37,27 +37,19 @@ const EXIT_GATES: &[(usize, usize)] = &[(28, 55), (28, 56), (28, 57), (28, 58)];
 const SECRETS: &[Secret] = &[
     Secret {
         name: "BARK HOLLOW",
-        material: b'1',
-        doors: &[(12, 31), HOLLOW_PANEL, (12, 33)],
-        discovery: &[HOLLOW_ARMOR],
+        door: Door::secret(&[(12, 31), HOLLOW_PANEL, (12, 33)], b'1'), discovery: &[HOLLOW_ARMOR],
     },
     Secret {
         name: "SAP RESERVOIR",
-        material: b'2',
-        doors: &[(23, 15), SAP_PANEL, (23, 17)],
-        discovery: &[SAP_CELLS],
+        door: Door::secret(&[(23, 15), SAP_PANEL, (23, 17)], b'2'), discovery: &[SAP_CELLS],
     },
     Secret {
         name: "SURVEYOR CACHE",
-        material: b'3',
-        doors: &[(39, 58), SURVEY_PANEL, (39, 60)],
-        discovery: &[SURVEY_RIVETS],
+        door: Door::secret(&[(39, 58), SURVEY_PANEL, (39, 60)], b'3'), discovery: &[SURVEY_RIVETS],
     },
     Secret {
         name: "GLOWHEART VAULT",
-        material: GLOWHEART_VAULT_MATERIAL,
-        doors: &[(71, 27), BONUS_PANEL, (71, 29)],
-        discovery: &[BONUS_ARMOR],
+        door: Door::secret(&[(71, 27), BONUS_PANEL, (71, 29)], GLOWHEART_VAULT_MATERIAL), discovery: &[BONUS_ARMOR],
     },
 ];
 
@@ -300,9 +292,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     waves: &[],
     pickups: SUPPLIES,
     exit: Exit {
-        control: LEVER,
-        tiles: EXIT_GATES,
-        lever: true,
+        door: Door::sliding(LEVER, EXIT_GATES, b'F'), lever: true,
         requires: Objective,
 
 

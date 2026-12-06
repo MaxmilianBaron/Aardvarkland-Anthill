@@ -16,9 +16,9 @@ pub fn survey(level:&Map,seen:&mut world::TileSet,pos:Point,angle:f32,core:bool)
 
 fn hidden(g:&Game,x:i32,y:i32)->bool {
     if !g.chapter.definition().burrow_mechanisms { return false; }
-    (!g.armory_found && y<=10 && (2..=4).contains(&x))
-        || (!g.cache && y<=3 && x==18)
-        || (!g.lift_found && y>=21 && (20..=22).contains(&x))
+    (!g.map_progress.armory_found && y<=10 && (2..=4).contains(&x))
+        || (!g.map_progress.cache && y<=3 && x==18)
+        || (!g.map_progress.lift_found && y>=21 && (20..=22).contains(&x))
         || burrow::hearth::hidden_on_automap(g,x,y)
 }
 
@@ -93,14 +93,14 @@ fn draw_landmarks(g:&Game,frame:&mut [u32],factor:usize,at:impl Fn(i32,i32)->(i3
     });
     let survey=roots::SURVEY_ENTRANCE;
     let hidden_exit=(g.chapter==Chapter::ROOTS
-        && g.secret_progress.get(roots::LOST_SURVEY_SECRET).is_some_and(|&(_,found)|found)
+        && g.map_progress.secret_progress.get(roots::LOST_SURVEY_SECRET).is_some_and(|&(_,found)|found)
         && known(g,survey.x as i32,survey.y as i32))
         .then_some(((survey.x as i32,survey.y as i32),"Secret Exit",0xe2c0fa));
     let from_seed=(roots::SHORTCUT_APPROACH.x as i32,roots::SHORTCUT_APPROACH.y as i32);
     let from_entrance=(roots::SHORTCUT_RETURN.x as i32,roots::SHORTCUT_RETURN.y as i32);
     let shortcut=if known(g,from_seed.0,from_seed.1) {from_seed} else {from_entrance};
     let root_shortcut=(g.chapter==Chapter::ROOTS && known(g,shortcut.0,shortcut.1))
-        .then_some((shortcut,if g.core_gate>=OPEN_TIME {"Seed Shortcut Open"} else {"Seed Shortcut Locked"},0xb2d9be));
+        .then_some((shortcut,if g.map_progress.core_gate>=OPEN_TIME {"Seed Shortcut Open"} else {"Seed Shortcut Locked"},0xb2d9be));
     let coordinates=|mark:&Landmark| (mark.tile,mark.label,0xdec9ab);
     for (mark_tile,mark_label,color) in hidden_exit.into_iter().chain(root_shortcut).chain(levers)
         .chain(additions.map(coordinates)).chain(discovered_landmarks(g).map(coordinates)) {
@@ -108,7 +108,7 @@ fn draw_landmarks(g:&Game,frame:&mut [u32],factor:usize,at:impl Fn(i32,i32)->(i3
         let cx=(x+tile_size/2)/factor as i32;
         let cy=(y+tile_size/2)/factor as i32;
         if !(0..WIDTH as i32).contains(&cx) || !(HEADER_HEIGHT..HEIGHT as i32).contains(&cy) {continue;}
-        let sent=g.chapter==Chapter::RELAY && mark_tile==relay::TRANSMITTER_MARK && g.relay_sent_at.is_some();
+        let sent=g.chapter==Chapter::RELAY && mark_tile==relay::TRANSMITTER_MARK && g.map_progress.relay_sent_at.is_some();
         let text=if sent {"Signal sent"} else {mark_label};
         let width=text.len() as i32*6*text_scale;
         let height=8*text_scale;
@@ -193,10 +193,10 @@ pub fn render_view(level:&Map,g:&Game,frame:&mut [u32],factor:usize,view:View,ma
                 let next=tile(&base,nx,ny);
                 let sector=sectors::gate_index(tile(level,nx,ny));
                 let door=sector.is_some() || match next {
-                    b'A'=>g.armory_found,
+                    b'A'=>g.map_progress.armory_found,
                     b'C'=>g.cache_open(),
                     b'G'|b'D'|b'F'|b'5'|b'6'|b'd'=>true,
-                    b'L'|b'U'=>g.lift_found,
+                    b'L'|b'U'=>g.map_progress.lift_found,
                     _=>false,
                 };
                 if door {
@@ -214,7 +214,7 @@ pub fn render_view(level:&Map,g:&Game,frame:&mut [u32],factor:usize,view:View,ma
         }
     }
     for (index,link) in sectors::plan(g.chapter).links.iter().enumerate() {
-        if g.sector_gates[index]<OPEN_TIME { continue; }
+        if g.map_progress.sector_gates[index]<OPEN_TIME { continue; }
         for (x,y) in link.gate_tiles() {
             if known(g,x as i32,y as i32) && !solid(level,x as i32,y as i32,g.core) {
                 let (left,top)=at(x as i32,y as i32);
@@ -257,8 +257,8 @@ pub fn render_view(level:&Map,g:&Game,frame:&mut [u32],factor:usize,view:View,ma
         } else {
             for row in 0..5 { ui_rect(frame,factor,left+9-row,47+row*2,row*2+1,2,color); }
         }
-        let status=if active {"Here"} else if index==0 || g.sector_gates[index-1]>=OPEN_TIME {"Open"}
-            else if g.sector_gates[index-1]>0.0 {"Opening"} else {"Locked"};
+        let status=if active {"Here"} else if index==0 || g.map_progress.sector_gates[index-1]>=OPEN_TIME {"Open"}
+            else if g.map_progress.sector_gates[index-1]>0.0 {"Opening"} else {"Locked"};
         ui_label(frame,factor,left+19,48,&format!("{name}  {status}"),1,if active {0xffefd0} else {0xceb5a4});
     }
 }

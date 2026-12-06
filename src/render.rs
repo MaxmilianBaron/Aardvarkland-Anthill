@@ -333,11 +333,11 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             .find(|(_,crossing)|crossing.panel==(edge.x as usize,edge.y as usize)) {
             ui_rect(frame,factor,cx-174,cy+18,348,47,0x38241e);
             ui_center(frame,factor,cx,cy+22,crossing.name,2,0xffd3a4);
-            let label=if g.spillway_gate[index]==0.0 {"SPACE TO OPEN"} else {"CROSSING RELEASED"};
+            let label=if g.map_progress.spillway_gate[index]==0.0 {"SPACE TO OPEN"} else {"CROSSING RELEASED"};
             ui_center(frame,factor,cx,cy+44,&control_hint(label),2,0xe2d6c3);
         }
     }
-    if let Some(lever)=g.chapter.lever().filter(|_|!g.finished && g.door==0.0) {
+    if let Some(lever)=g.chapter.lever().filter(|_|!g.finished && g.map_progress.door==0.0) {
         let control=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
         if control.distance<=1.40 && (control.x as usize,control.y as usize)==lever {
             ui_rect(frame,factor,cx-131,cy+18,262,24,0x38241e);
@@ -367,7 +367,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             ui_center(frame,factor,cx,HUD-99,&control_hint(hint),2,0xfac8b5);
         } else if let Some(index)=sectors::panel_index(material)
             .filter(|&index|center_wall<=1.40 && plan.links[index].faces_panel(edge,dx,dy)) {
-            let hint=match sectors::gate_state(g.sector_gates,index) {
+            let hint=match sectors::gate_state(g.map_progress.sector_gates,index) {
                 sectors::GateState::Locked=>format!("Open gate {} first",sectors::IDENTIFIERS[index-1]),
                 sectors::GateState::Ready=>format!("{interact} - Open gate"),
                 sectors::GateState::Opening=>"Gate opening".to_owned(),
@@ -375,7 +375,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             };
             render_gate_hint(frame,factor,index,plan.links[index].destination,&hint);
         } else if let Some(index)=sectors::gate_index(material) {
-            let hint=if sectors::gate_state(g.sector_gates,index)==sectors::GateState::Opening {"Gate opening"}
+            let hint=if sectors::gate_state(g.map_progress.sector_gates,index)==sectors::GateState::Opening {"Gate opening"}
                 else {"Find the matching lever"};
             render_gate_hint(frame,factor,index,plan.links[index].destination,hint);
         } else if g.chapter==Chapter::ROOTS && roots::SHORTCUT_GATES.contains(&(edge.x as usize,edge.y as usize)) {
@@ -385,9 +385,9 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             ui_label(frame,factor,40,HUD-92,hint,2,0xe2d6c3);
         }
     }
-    if let Some((index,_))=g.sector_notice.filter(|(_,until)|g.time<*until && !g.finished && g.loadout.hp>0) {
+    if let Some((index,_))=g.map_progress.sector_notice.filter(|(_,until)|g.time<*until && !g.finished && g.loadout.hp>0) {
         let destination=sectors::plan(g.chapter).links[index].destination;
-        let motion=if g.sector_gates[index]>=OPEN_TIME {"open"} else {"opening"};
+        let motion=if g.map_progress.sector_gates[index]>=OPEN_TIME {"open"} else {"opening"};
         let notice=format!("Gate {} {motion}",sectors::IDENTIFIERS[index]);
         ui_rect(frame,factor,20,50,(destination.len().max(notice.len()) as i32*12+24).max(194),43,0x272326);
         ui_label(frame,factor,32,55,destination,2,sectors::COLORS[index+1]);
@@ -400,7 +400,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         ui_center(frame,factor,cx,top+5,cue.speaker,2,0xecc88d);
         ui_center(frame,factor,cx,top+25,cue.message,2,0xe0ded2);
     }
-    if let Some((name,_))=g.secret_notice.filter(|(_,until)|g.time<*until) {
+    if let Some((name,_))=g.map_progress.secret_notice.filter(|(_,until)|g.time<*until) {
         ui_rect(frame,factor,cx-151,52,302,47,0x38241e);
         ui_center(frame,factor,cx,59,"SECRET FOUND",2,0xffd3a4);
         ui_center(frame,factor,cx,78,name,2,0xe2d6c3);
@@ -409,7 +409,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         ui_rect(frame,factor,cx-93,HUD-193,186,26,0x38241e);
         ui_center(frame,factor,cx,HUD-187,&format!("{interact} - Sit"),2,0xffd3a4);
     }
-    if g.survey_exit_prompt && g.loadout.hp>0 {
+    if g.map_progress.survey_exit_prompt && g.loadout.hp>0 {
         ui_rect(frame,factor,cx-255,cy-77,510,154,0x563f52);
         ui_rect(frame,factor,cx-252,cy-74,504,148,0x211c29);
         ui_center(frame,factor,cx,cy-58,"SECRET EXIT",3,0xe2c0fa);

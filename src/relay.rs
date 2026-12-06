@@ -25,21 +25,15 @@ pub const DROP_ARMOR: Point = point(76.5, 15.5);
 const SECRETS: &[Secret] = &[
     Secret {
         name: "ELARAS LISTENING POST",
-        material: b'1',
-        doors: &[(14, 18), LISTENING_PANEL, (14, 20)],
-        discovery: &[LISTENING_AID],
+        door: Door::secret(&[(14, 18), LISTENING_PANEL, (14, 20)], b'1'), discovery: &[LISTENING_AID],
     },
     Secret {
         name: "INSULATOR CACHE",
-        material: b'2',
-        doors: &[(47, 54), INSULATOR_PANEL, (49, 54)],
-        discovery: &[CACHE_ARMOR],
+        door: Door::secret(&[(47, 54), INSULATOR_PANEL, (49, 54)], b'2'), discovery: &[CACHE_ARMOR],
     },
     Secret {
         name: "BUREAU DEAD DROP",
-        material: b'3',
-        doors: &[(70, 14), DEAD_DROP_PANEL, (70, 16)],
-        discovery: &[DROP_RIVETS],
+        door: Door::secret(&[(70, 14), DEAD_DROP_PANEL, (70, 16)], b'3'), discovery: &[DROP_RIVETS],
     },
 ];
 
@@ -252,9 +246,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     waves: &[],
     pickups: SUPPLIES,
     exit: Exit {
-        control: LEVER,
-        tiles: EXIT_GATES,
-        lever: true,
+        door: Door::sliding(LEVER, EXIT_GATES, b'F'), lever: true,
         requires: Objective,
 
 
@@ -278,7 +270,7 @@ fn loadout(g: &mut Game) {
 }
 
 fn radio(g:&Game)->Option<RadioCue> {
-    if let Some(t)=g.relay_sent_at {
+    if let Some(t)=g.map_progress.relay_sent_at {
         let age=g.time-t;
         let mut cue=transmission(age,&[("CELINE","I HAVE THEIR FLOOD ORDERS. SENDING THEM ABOVE."),
             ("SABLE","THE LIFT IS LIVE. FOLLOW THE LINE TO THE VAULT.")])?;

@@ -544,7 +544,7 @@ mod tests {
         game.objective();
         assert!(game.core);
         assert_eq!(count(&game),0);
-        game.core_gate=crate::OPEN_TIME;
+        game.map_progress.core_gate=crate::OPEN_TIME;
         let map=game.level(&base);
         game.pos=definition.waves[0].stand;
         game.tick_enemies(&map,STEP);

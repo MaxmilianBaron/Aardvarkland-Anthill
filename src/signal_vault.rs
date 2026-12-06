@@ -30,14 +30,11 @@ pub const CACHES: [Point; 5] = [
 const SECRETS: &[Secret] = &[
     Secret {
         name: "PUMP SERVICE CACHE",
-        material: b'1',
-        doors: &[(38, 114), PANELS[0], (40, 114), (41, 114)],
-        discovery: &[CACHES[0]],
+        door: Door::secret(&[(38, 114), PANELS[0], (40, 114), (41, 114)], b'1'), discovery: &[CACHES[0]],
     },
     Secret {
         name: "SURVEYOR NOOK",
-        material: b'2',
-        doors: &[
+        door: Door::secret(&[
             (11, 60),
             (11, 61),
             (11, 62),
@@ -46,26 +43,19 @@ const SECRETS: &[Secret] = &[
             (11, 65),
             (11, 66),
             (11, 67),
-        ],
-        discovery: &[CACHES[1]],
+        ], b'2'), discovery: &[CACHES[1]],
     },
     Secret {
         name: "EMERGENCY SHELTER",
-        material: b'3',
-        doors: &[(38, 16), (39, 16), PANELS[2], (41, 16)],
-        discovery: &[CACHES[2]],
+        door: Door::secret(&[(38, 16), (39, 16), PANELS[2], (41, 16)], b'3'), discovery: &[CACHES[2]],
     },
     Secret {
         name: "COURIER LOCKER",
-        material: b'4',
-        doors: &[(139, 18), (139, 19), (139, 20), PANELS[3]],
-        discovery: &[CACHES[3]],
+        door: Door::secret(&[(139, 18), (139, 19), (139, 20), PANELS[3]], b'4'), discovery: &[CACHES[3]],
     },
     Secret {
         name: "SUMP MAINTENANCE BAY",
-        material: b'n',
-        doors: &[(111, 103), PANELS[4], (113, 103), (114, 103)],
-        discovery: &[CACHES[4]],
+        door: Door::secret(&[(111, 103), PANELS[4], (113, 103), (114, 103)], b'n'), discovery: &[CACHES[4]],
     },
 ];
 
@@ -355,9 +345,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     waves: REINFORCEMENTS,
     pickups: SUPPLIES,
     exit: Exit {
-        control: LEVER,
-        tiles: EXIT,
-        lever: true,
+        door: Door::sliding(LEVER, EXIT, b'F'), lever: true,
         requires: Objective,
 
 
@@ -381,7 +369,7 @@ fn loadout(game: &mut Game) {
 }
 
 fn radio(g:&Game)->Option<RadioCue> {
-    if let Some(t)=g.exit_opened_at {
+    if let Some(t)=g.map_progress.exit_opened_at {
         return transmission(g.time-t,&[("VAULT","VAULT DISCONNECTED. LOCAL SPILLWAY CONTROL ONLY.")]);
     }
     if let Some(t)=g.objective_at {

@@ -22,13 +22,15 @@ pub(super) const ARMORY_SWITCH:(usize,usize)=(8,13);
 pub(super) const ARMORY_DOOR:(usize,usize)=(3,11);
 pub(super) const ARMORY_WINDOW:(usize,usize)=(4,9);
 pub(super) const CACHE_DOOR:(usize,usize)=(18,4);
+pub(super) const ARMORY_GATE: Door = Door::sliding(ARMORY_SWITCH, &[ARMORY_DOOR], b'A');
+pub(super) const CACHE_GATE: Door = Door::sliding(CACHE_DOOR, &[CACHE_DOOR], b'C');
 pub(super) const LIFT_SWITCH:(usize,usize)=(16,20);
 pub(super) const LIFT_ENTRY:(usize,usize)=(21,20);
 pub(super) const LIFT_UPPER_GATE:(usize,usize)=(21,21);
 pub(super) const LIFT_WINDOW:(usize,usize)=(20,21);
 pub(super) const LIFT_VIEW:(usize,usize)=(20,20);
 const SECRETS: &[Secret] = &[hearth::SECRET];
-pub(super) const HEARTH_SECRET: usize = Secret::index_of_material(SECRETS, hearth::SECRET.material);
+pub(super) const HEARTH_SECRET: usize = Secret::index_of_material(SECRETS, hearth::SECRET.door.material);
 pub(super) const SECRET_TOTAL:usize=3+SECRETS.len();
 pub(super) const VEST_POINTS:u8=50;
 pub(super) const DOOR_X:usize=4;
@@ -55,10 +57,10 @@ fn tiles()->world::Tiles {
     for row in &mut m[8..=10] { row[2..=3].fill(b'.'); }
     m[3][17]=b'#'; m[3][19]=b'#'; m[4][17]=b'#'; m[4][19]=b'#';
     for row in &mut m[22..=23] { row[20..=22].fill(b'.'); }
-    m[ARMORY_DOOR.1][ARMORY_DOOR.0]=b'A';
+    m[ARMORY_DOOR.1][ARMORY_DOOR.0]=ARMORY_GATE.material;
     m[ARMORY_WINDOW.1][ARMORY_WINDOW.0]=b'W';
     m[ARMORY_SWITCH.1][ARMORY_SWITCH.0]=b'S';
-    m[CACHE_DOOR.1][CACHE_DOOR.0]=b'C';
+    m[CACHE_DOOR.1][CACHE_DOOR.0]=CACHE_GATE.material;
     m[LIFT_SWITCH.1][LIFT_SWITCH.0]=b'B';
     m[LIFT_ENTRY.1][LIFT_ENTRY.0]=b'L';
     m[LIFT_UPPER_GATE.1][LIFT_UPPER_GATE.0]=b'U';
@@ -66,7 +68,7 @@ fn tiles()->world::Tiles {
     m[LIFT_VIEW.1][LIFT_VIEW.0]=b'W';
     m[20][24]=b'G'; m[21][24]=b'.'; m[21][25]=b'.';
     m[20][12]=b'G'; m[21][12]=b'.'; m[21][13]=b'.';
-    m[DOOR_Y][DOOR_X]=b'D';
+    m[DOOR_Y][DOOR_X]=DEFINITION.exit.door.material;
     for (x,y) in [(9,26),(12,23)] { m[y][x]=b'/'; }
     // The tool bench opens onto a separate return trestle above the service corridor.
     for row in &mut m[8..=13] {row[33..=34].fill(b'.');}
@@ -166,7 +168,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     tiles:TileSource::Generated(tiles), entry:START, angle:-FRAC_PI_2, loadout:|_|{},carry_min_cells:0,radio:Some(radio),
     enemy_tactics:EnemyTactics::Pursuit,
     spawns:SPAWNS, waves:&[], pickups:PICKUPS,
-    exit:Exit {control:(DOOR_X,DOOR_Y),tiles:&[(DOOR_X,DOOR_Y)],lever:false,requires:Objective,
+    exit:Exit {door: Door::sliding((DOOR_X,DOOR_Y), &[(DOOR_X,DOOR_Y)], b'D'), lever:false,requires:Objective,
          required_label:"AMBER CORE REQUIRED",status:"AMBER CORE",results:"DESCENT OPEN"},
     update:Some(update), secret_total:SECRET_TOTAL, secrets:SECRETS, burrow_mechanisms:true, shade:dark_grade,
 };
@@ -181,8 +183,8 @@ fn radio(g:&Game)->Option<RadioCue> {
 }
 
 fn update(g: &mut Game) {
-    if g.armory_open() && g.pos.x<4.0 && g.pos.y<11.0 { g.armory_found=true; }
-    if g.lift.at_upper_landing() && g.pos.y>=22.0 && (20.0..23.0).contains(&g.pos.x) { g.lift_found=true; }
+    if g.armory_open() && g.pos.x<4.0 && g.pos.y<11.0 { g.map_progress.armory_found=true; }
+    if g.map_progress.lift.at_upper_landing() && g.pos.y>=22.0 && (20.0..23.0).contains(&g.pos.x) { g.map_progress.lift_found=true; }
 }
 pub(super) mod hearth;
 pub(super) mod lift;
