@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.23
 
 - Explore the seven expanded maps of Ancient Burrow, beneath Libertaria. New hall layouts include stairs, lifts, upper walkways and alternate routes.
 - Find the sector levers in order, use a clearer automap, and confirm the secret descent before leaving Whispering Roots.
@@ -7,6 +7,7 @@
 - Follow the search for Elara through longer radio transmissions, field notes, and more expressive portrait reactions.
 - Explore torchlit chambers with 20 distinct stone reliefs and take a break by the fire in a hidden room.
 - Hear a new original metal soundtrack, stronger weapon sounds and distinct enemy cues.
+- Grouped map mechanisms and rendering into clearer modules. Existing saves remain compatible.
 
 ## v0.1.22
 
