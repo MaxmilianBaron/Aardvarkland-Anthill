@@ -22,3 +22,7 @@
 /.github/ISSUE_TEMPLATE/*.yml linguist-language=YAML linguist-detectable -linguist-documentation
 /Cargo.toml linguist-language=TOML linguist-detectable -linguist-documentation
 /assets/anthill.manifest linguist-language=XML linguist-detectable -linguist-documentation
+
+# Preserve raw texture and audio bytes on every platform.
+*.bgra binary
+*.pcm binary

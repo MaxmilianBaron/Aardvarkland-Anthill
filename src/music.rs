@@ -1,253 +1,248 @@
 use crate::audio::RATE;
-use std::f32::consts::TAU;
-use std::sync::OnceLock;
+use std::{f32::consts::TAU,sync::OnceLock};
 
-const BPM:usize=132;
 const STEPS:usize=16;
-const BARS:usize=8;
-const STEP_SAMPLES:usize=RATE*60/(BPM*4);
-const LOOP_SAMPLES:usize=STEP_SAMPLES*STEPS*BARS;
-
-#[derive(Clone,Copy)]
-enum Voice { Kick, Snare, Hat, Bass(u8), Lead(u8), Iron, Drone(u8) }
+const ARRANGEMENT: [usize; 32] = [
+    0,1,0,2, 0,1,3,2,
+    4,5,4,2, 0,1,3,2,
+    6,7,6,7, 4,5,2,3,
+    0,1,0,2, 4,5,3,7,
+];
+const BARS:usize=ARRANGEMENT.len();
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Track { Burrow, Foundry, Roots, Relay, Vault, Spillway, Survey }
 
-impl Track {
-    pub const ALL: [Self; 7] = [Self::Burrow, Self::Foundry, Self::Roots, Self::Relay, Self::Vault, Self::Spillway, Self::Survey];
+struct Score {
+    bpm: usize,
+    root: u8,
+    riffs: [&'static [u8; STEPS]; 8],
+    kick: &'static [usize],
 }
 
-fn note_hz(note:u8)->f32 { 440.0*2.0_f32.powf((f32::from(note)-69.0)/12.0) }
+impl Track {
+    pub const ALL:[Self;7]=[Self::Burrow,Self::Foundry,Self::Roots,Self::Relay,Self::Vault,Self::Spillway,Self::Survey];
 
-fn add(track:&mut [f32],start:usize,seconds:f32,volume:f32,voice:Voice) {
-    let length=(seconds*RATE as f32) as usize;
-    let mut random=0x9e37_79b9 ^ start as u32;
-    let mut smooth=0.0;
-    let mut last_noise=0.0;
-    let pitch=match voice { Voice::Bass(note)|Voice::Lead(note)|Voice::Drone(note)=>note_hz(note),_=>0.0 };
-    for i in 0..length {
-        let t=i as f32/RATE as f32;
+    fn score(self) -> Score {
+        // Letters count semitones from the root. Capitals are power chords.
+        // Underscores extend a note. Dashes leave room for the rhythm section.
+        match self {
+            Self::Burrow => Score {
+                bpm: 156,
+                root: 38,
+                riffs: [
+                    b"a-aa-D--a-f-G_-f", b"a-aF_-a-K_a-G_--", b"a-a-K__-h-g-D_F-", b"A___---gF_--D_--",
+                    b"D__-d-d-h_d-F_--", b"F__-f-f-k-f-A___", b"D___--fH__gF__--", b"a---a---K__D____",
+                ],
+                kick: &[0, 6, 8, 11, 14],
+            },
+            Self::Foundry => Score {
+                bpm: 146,
+                root: 37,
+                riffs: [
+                    b"a-aB_-aa--aG__d-", b"a-a-D--aG_a-D_-f", b"A__-d-daF_--g---", b"G___--f-D__-B_--",
+                    b"D_--d-d-H___h-g-", b"F__-a---G__-A___", b"H___f-d-K__-d---", b"A___--f-G___----",
+                ],
+                kick: &[0, 3, 7, 8, 12, 14],
+            },
+            Self::Roots => Score {
+                bpm: 138,
+                root: 42,
+                riffs: [
+                    b"a---D_-a-a-K__h-", b"a-d-a--aF__-h---", b"A___--d-f-a-H_K-", b"K___--h-F___d---",
+                    b"F__-a-f-H__-a-h-", b"D_-f-a-dH__-A___", b"F___--h-K__-d---", b"D___--f-H___A___",
+                ],
+                kick: &[0, 4, 7, 8, 11, 14],
+            },
+            Self::Relay => Score {
+                bpm: 158,
+                root: 40,
+                riffs: [
+                    b"a-aa-g-aA_-fg-a-", b"a--gH_--a-aaD_--", b"G__-g-a-H__-k-h-", b"A__-a-f-G_--f-d-",
+                    b"H__-h-h-K_--f-h-", b"G__-d---H__-A___", b"G___-h-kM__-H_--", b"H___---gD___A___",
+                ],
+                kick: &[0, 5, 8, 12, 14],
+            },
+            Self::Vault => Score {
+                bpm: 151,
+                root: 36,
+                riffs: [
+                    b"a--aB_--abaaD_--", b"a-a-g-a-F__-a--d", b"A_-ad-daG__-B_--", b"D___b-a-F__-B_--",
+                    b"D__-d-d-K__-d-h-", b"G__-f---D__-A___", b"D___-f-hK__-G_--", b"a---b---D___F___",
+                ],
+                kick: &[0, 3, 6, 8, 11, 14],
+            },
+            Self::Spillway => Score {
+                bpm: 164,
+                root: 35,
+                riffs: [
+                    b"aaa-a-daA_df-a--", b"a-a-g-gaH_--d-a-", b"A_-ad-afK_-hg-f-", b"H___g-f-D__-B_--",
+                    b"D_-dd-a-F_-ff-a-", b"G__-g-f-H_-dA___", b"D___-f-gK__-M_--", b"A___--a-H___A___",
+                ],
+                kick: &[0, 2, 5, 7, 8, 10, 14],
+            },
+            Self::Survey => Score {
+                bpm: 132,
+                root: 45,
+                riffs: [
+                    b"a-d-a--aF__-k---", b"a-aa-d-fI_--f-d-", b"D__-d-a-H__-f-d-", b"K___--i-H_--d-a-",
+                    b"F__-f-f-I__-f-d-", b"D__-f---H__-A___", b"I___--f-K__-F_--", b"D___--d-F___A___",
+                ],
+                kick: &[0, 3, 6, 8, 11, 15],
+            },
+        }
+    }
+}
+
+fn pitch(note:u8)->f32 {440.0*2.0_f32.powf((f32::from(note)-69.0)/12.0)}
+
+const WAVE:usize=2048;
+struct Tables { sine:[f32;WAVE], string:[f32;WAVE] }
+impl Tables {
+    fn get()->&'static Self {
+        static TABLES:OnceLock<Tables>=OnceLock::new();
+        TABLES.get_or_init(||Self {
+            sine:std::array::from_fn(|i|(TAU*i as f32/WAVE as f32).sin()),
+            string:std::array::from_fn(|i|{
+                let p=TAU*i as f32/WAVE as f32;
+                (p.sin()+0.55*(2.0*p).sin()+0.35*(3.0*p).sin()+0.20*(4.0*p).sin()
+                    +0.12*(5.0*p).sin()+0.09*(7.0*p).sin())/1.55
+            }),
+        })
+    }
+}
+
+struct Osc { phase:u32, increment:u32 }
+impl Osc {
+    fn new(hz:f32)->Self {Self{phase:0,increment:(hz*(u32::MAX as f32+1.0)/RATE as f32) as u32}}
+    fn sample(&mut self,table:&[f32;WAVE])->f32 {
+        let value=table[(self.phase>>(32-WAVE.ilog2())) as usize];
+        self.phase=self.phase.wrapping_add(self.increment);
+        value
+    }
+}
+
+#[derive(Clone,Copy)]
+enum Hit { Kick,Snare,Hat,Crash,Tom(u8),Bass(u8),Guitar { note: u8, power: bool } }
+
+fn add(samples:&mut [f32],start:usize,seconds:f32,gain:f32,voice:Hit) {
+    let tables=Tables::get();
+    let (hz,decay)=match voice {
+        Hit::Kick=>(48.0,15.0),Hit::Snare=>(181.0,13.0),Hit::Tom(note)=>(pitch(note),10.0),
+        Hit::Hat=>(2730.0,34.0),Hit::Crash=>(2997.0,8.0),Hit::Bass(n)=>(pitch(n),5.0),
+        Hit::Guitar { note, power }=>(pitch(note),if power {3.8} else {10.5}),
+    };
+    let count=(seconds*RATE as f32).ceil() as usize;
+    let fade=(0.009*RATE as f32) as usize;
+    let inv_rate=1.0/RATE as f32;
+    let fall=(-decay*inv_rate).exp();
+    let transient_fall=(-72.0*inv_rate).exp();
+    let pitched=matches!(voice,Hit::Kick|Hit::Tom(_));
+    let mut fundamental=Osc::new(hz);
+    let tracker=fundamental.increment;
+    let mut fifth=Osc::new(hz*1.501);
+    let mut overtone=Osc::new(hz*2.007);
+    let mut random=0xa52b_919du32^(start as u32);
+    let (mut noise_body,mut cabinet,mut resonance,mut envelope,mut pick)=(0.0,0.0,0.0,1.0,1.0);
+    let mut cursor=start%samples.len();
+    for i in 0..count {
         random=random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let noise=(random>>16) as f32/32768.0-1.0;
-        smooth+=(noise-smooth)*0.18;
-        let high=(noise-last_noise)*0.5;
-        last_noise=noise;
-        let phase=t*pitch*TAU;
-        let sample=match voice {
-            Voice::Kick=>{
-                let phase=TAU*(47.0*t+2.55*(1.0-(-36.0*t).exp()));
-                phase.sin()*(-17.0*t).exp()+0.16*high*(-250.0*t).exp()
+        noise_body+=0.23*(noise-noise_body);
+        let bright=noise-noise_body;
+        if pitched { fundamental.increment=(tracker as f32*(1.0+pick*2.9)) as u32; }
+        let value=match voice {
+            Hit::Kick=>0.91*fundamental.sample(&tables.sine)+0.42*pick*bright,
+            Hit::Snare=>0.30*fundamental.sample(&tables.sine)+0.16*overtone.sample(&tables.sine)
+                +0.81*bright+0.35*noise_body,
+            Hit::Tom(_)=>0.73*fundamental.sample(&tables.sine)+0.19*overtone.sample(&tables.sine)+0.22*pick*bright,
+            Hit::Hat|Hit::Crash=>{
+                let ring=fundamental.sample(&tables.sine)*fifth.sample(&tables.sine);
+                0.73*bright+0.24*ring+0.12*ring*overtone.sample(&tables.sine)
             }
-            Voice::Snare=>{
-                let body=(TAU*171.0*t).sin()*(-41.0*t).exp();
-                (0.25*body+0.9*(noise-smooth*0.75)*(-24.0*t).exp())
-                    *(1.0+0.14*(t*TAU*69.0).sin())
-            }
-            Voice::Hat=>(high+0.19*(TAU*t*4130.0).sin())*(-44.0*t).exp(),
-            Voice::Bass(_)=>{
-                let grit=(phase*2.0).sin()*0.22+(phase*3.0).sin()*0.08;
-                (0.84*phase.sin()+grit*(-8.0*t).exp())*(-4.5*t).exp()
-            }
-            Voice::Lead(_)=>{
-                let pluck=(phase+0.84*(phase*2.0).sin()*(-13.0*t).exp()).sin();
-                (pluck*0.80+0.20*(phase*2.006).sin())*(-8.5*t).exp()
-            }
-            Voice::Iron=>{
-                let ring=(t*TAU*382.0).sin()*0.43+(t*TAU*647.0).sin()*0.23
-                    +(t*TAU*1052.0).sin()*0.13;
-                ring*(-14.0*t).exp()+high*0.26*(-64.0*t).exp()
-            }
-            Voice::Drone(_)=>{
-                let envelope=(t*5.0).min(1.0)*((seconds-t)*3.0).clamp(0.0,1.0);
-                (phase.sin()*0.56+(phase*1.004).sin()*0.26+(phase*2.0).sin()*0.18)*envelope
+            Hit::Bass(_)=>0.81*fundamental.sample(&tables.sine)+0.28*overtone.sample(&tables.string),
+            Hit::Guitar { power, .. }=>{
+                let string=fundamental.sample(&tables.string);
+                let fifth=if power {0.50*fifth.sample(&tables.string)} else {0.0};
+                let pick_noise=0.075*bright*pick;
+                let input=(string+fifth+pick_noise)*(2.9+2.7*pick);
+                let saturated=input/(1.0+input.abs());
+                cabinet+=0.34*(saturated-cabinet);
+                resonance+=0.040*(cabinet-resonance);
+                cabinet-0.64*resonance
             }
         };
-        let attack=(t*750.0).min(1.0);
-        let release=((seconds-t)*135.0).clamp(0.0,1.0);
-        track[(start+i)%track.len()]+=sample*volume*attack*release;
+        let attack=(i as f32*0.022).min(1.0);
+        let release=((count-i) as f32/fade as f32).min(1.0);
+        samples[cursor]+=value*gain*envelope*attack*release;
+        cursor+=1;
+        if cursor==samples.len() {cursor=0;}
+        envelope*=fall;
+        pick*=transient_fall;
     }
+}
+
+fn synthesize(score:Score)->Vec<i16> {
+    let step=RATE*60/(score.bpm*4);
+    let seconds=step as f32/RATE as f32;
+    let mut song=vec![0.0;step*STEPS*BARS];
+    for (bar, phrase) in ARRANGEMENT.into_iter().enumerate() {
+        let at=|beat:usize|(bar*STEPS+beat)*step;
+        let riff=score.riffs[phrase];
+        let breakdown=(16..20).contains(&bar);
+        let fill=bar%8==7 || bar==19;
+        let kick=if breakdown { &[0,6,10,14][..] } else { score.kick };
+        for &beat in kick.iter().filter(|&&beat| !fill || beat<12) {
+            let accent=riff[beat].is_ascii_uppercase() || beat==0 || beat==8;
+            add(&mut song,at(beat),0.19,if accent {0.41} else {0.28},Hit::Kick);
+        }
+        let snares=if breakdown { &[8][..] } else { &[4,12][..] };
+        for &beat in snares {
+            add(&mut song,at(beat),0.18,if breakdown {0.36} else {0.31},Hit::Snare);
+        }
+        for beat in (0..STEPS).step_by(if breakdown {4} else {2}).filter(|&beat|!fill || beat<12) {
+            add(&mut song,at(beat),0.075,if beat%4==0 {0.065} else {0.040},Hit::Hat);
+        }
+        if matches!(bar,0|8|16|20|24) {add(&mut song,at(0),0.48,0.10,Hit::Crash);}
+        if fill {
+            add(&mut song,at(12),0.096,0.10,Hit::Tom(55));
+            add(&mut song,at(13),0.106,0.16,Hit::Tom(51));
+            add(&mut song,at(14),0.095,0.11,Hit::Tom(51));
+            add(&mut song,at(15),0.13,0.20,Hit::Tom(46));
+        }
+
+        for (beat,&symbol) in riff.iter().enumerate().filter(|(_,symbol)|symbol.is_ascii_alphabetic()) {
+            let note=score.root+(symbol.to_ascii_lowercase()-b'a');
+            let held=riff[beat+1..].iter().take_while(|&&step|step==b'_').count() as f32;
+            let power=symbol.is_ascii_uppercase();
+            let duration=seconds*(held+if power {0.95} else {0.77});
+            let gain=if power {0.38} else if beat%4==0 {0.32} else {0.24};
+            add(&mut song,at(beat),duration,gain,Hit::Guitar {note:note+12,power});
+            add(&mut song,at(beat),duration,if power {0.16} else {0.13},Hit::Bass(note));
+        }
+    }
+    song.into_iter().map(|value| (value*29_000.0).clamp(-30_000.0,30_000.0) as i16).collect()
 }
 
 pub fn samples(track:Track)->&'static [i16] {
-    match track {
-        Track::Foundry=>return foundry(),
-        Track::Roots=>return roots(),
-        Track::Relay=>return relay(),
-        Track::Vault=>return vault(),
-        Track::Spillway=>return spillway(),
-        Track::Survey=>return survey(),
-        Track::Burrow=>{},
+    static TRACKS:[OnceLock<Vec<i16>>;Track::ALL.len()]=[const {OnceLock::new()};Track::ALL.len()];
+    TRACKS[track as usize].get_or_init(||synthesize(track.score()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_score_has_its_own_loop_and_fits_the_effects_mix() {
+        let mut fingerprints=Vec::new();
+        for track in Track::ALL {
+            let pcm=samples(track);
+            assert_eq!(pcm.len(),RATE*60/(track.score().bpm*4)*STEPS*BARS);
+            let peak=pcm.iter().map(|&x|i32::from(x).abs()).max().unwrap();
+            assert!((9000..30000).contains(&peak));
+            let fingerprint=pcm.iter().take(RATE*4).step_by(23).fold(0u64,|h,&x|h.wrapping_mul(31).wrapping_add(x as u64));
+            assert!(!fingerprints.contains(&fingerprint));
+            fingerprints.push(fingerprint);
+        }
     }
-    static LOOP:OnceLock<Vec<i16>>=OnceLock::new();
-    LOOP.get_or_init(|| {
-        let mut track=vec![0.0;LOOP_SAMPLES];
-        let roots=[38,38,34,36,38,38,34,33];
-        for (bar,root) in roots.into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP_SAMPLES;
-            let kicks=if bar%2==0 {[0,6,8,11]} else {[0,3,8,14]};
-            for step in kicks { add(&mut track,at(step),0.19,0.085,Voice::Kick); }
-            for step in [4,12] { add(&mut track,at(step),0.15,0.060,Voice::Snare); }
-            for step in (0..STEPS).step_by(2) {
-                let open=step%4==2;
-                add(&mut track,at(step),if open {0.09} else {0.044},if open {0.030} else {0.017},Voice::Hat);
-            }
-            for (step,interval,duration) in [(0,0,0.19),(3,0,0.095),(6,7,0.17),(9,0,0.19),(12,12,0.10),(14,7,0.17)] {
-                add(&mut track,at(step),duration,0.076,Voice::Bass(root+interval));
-            }
-            let hook=match bar%4 {
-                0=>[(2,62),(5,65),(10,67),(13,65)],
-                1=>[(2,62),(7,60),(11,57),(15,60)],
-                2=>[(2,62),(5,65),(10,70),(13,67)],
-                _=>[(2,60),(7,57),(11,if bar==7 {61} else {65}),(15,62)],
-            };
-            for (step,note) in hook {
-                let start=at(step);
-                add(&mut track,start,0.24,0.044,Voice::Lead(note));
-                add(&mut track,start+STEP_SAMPLES*3,0.20,0.012,Voice::Lead(note));
-            }
-            if bar%4==3 {
-                for step in [13,15] { add(&mut track,at(step),0.080,0.022,Voice::Snare); }
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn foundry()->&'static [i16] {
-    static LOOP:OnceLock<Vec<i16>>=OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP:usize=RATE*60/(114*4);
-        let mut track=vec![0.0;STEP*STEPS*BARS];
-        let roots=[33,33,36,31,33,33,36,34];
-        for (bar,root) in roots.into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP;
-            add(&mut track,at(0),1.90,0.058,Voice::Drone(root));
-            for step in [0,5,10] { add(&mut track,at(step),0.23,0.081,Voice::Kick); }
-            for step in [6,14] { add(&mut track,at(step),0.22,0.046,Voice::Iron); }
-            for step in [2,8,11,15] { add(&mut track,at(step),0.055,0.016,Voice::Hat); }
-            for (step,interval,duration) in [(0,0,0.26),(3,0,0.14),(7,7,0.20),(11,12,0.19)] {
-                add(&mut track,at(step),duration,0.076,Voice::Bass(root+interval));
-            }
-            let phrase=if bar%2==0 {[(3,57),(9,64),(15,60)]} else {[(1,60),(7,58),(12,57)]};
-            for (step,note) in phrase {
-                let begin=at(step);
-                add(&mut track,begin,0.31,0.056,Voice::Lead(note));
-                add(&mut track,begin+STEP*3,0.22,0.016,Voice::Lead(note));
-            }
-            if bar%4==3 { add(&mut track,at(15),0.35,0.036,Voice::Iron); }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn roots()->&'static [i16] {
-    static LOOP:OnceLock<Vec<i16>>=OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP:usize=RATE*60/(92*4);
-        let mut track=vec![0.0;STEP*STEPS*BARS];
-        for (bar,root) in [36,36,39,34,36,41,39,35].into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP;
-            add(&mut track,at(0),3.12,0.071,Voice::Drone(root));
-            add(&mut track,at(1),2.10,0.036,Voice::Drone(root+7));
-            add(&mut track,at(0),0.29,0.064,Voice::Kick);
-            add(&mut track,at(9),0.21,0.036,Voice::Kick);
-            for step in [4,10,14] { add(&mut track,at(step),0.095,0.016,Voice::Hat); }
-            let notes=if bar%2==0 {[72,67,69]} else {[70,65,67]};
-            for (step,note) in [2,7,13].into_iter().zip(notes) {
-                let start=at(step);
-                add(&mut track,start,0.41,0.036,Voice::Lead(note));
-                add(&mut track,start+STEP*3,0.42,0.015,Voice::Lead(note));
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn relay()->&'static [i16] {
-    static LOOP:OnceLock<Vec<i16>>=OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP:usize=RATE*60/(126*4);
-        let mut track=vec![0.0;STEP*STEPS*BARS];
-        for (bar,root) in [38,38,34,41,38,38,34,36].into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP;
-            add(&mut track,at(0),1.85,0.055,Voice::Drone(root));
-            for step in [0,7,10] { add(&mut track,at(step),0.19,0.075,Voice::Kick); }
-            for step in [4,12] { add(&mut track,at(step),0.15,0.038,Voice::Snare); }
-            for step in [2,6,9,14] { add(&mut track,at(step),0.09,0.022,Voice::Iron); }
-            for (step,interval) in [(0,0),(3,7),(6,12),(8,0),(11,3),(14,7)] {
-                add(&mut track,at(step),0.16,0.055,Voice::Bass(root+interval));
-            }
-            let phrase=if bar%2==0 {[69,72,65,67]} else {[69,74,72,62]};
-            for (step,note) in [1,5,9,13].into_iter().zip(phrase) {
-                add(&mut track,at(step),0.28,0.043,Voice::Lead(note));
-                add(&mut track,at(step)+STEP*2,0.24,0.014,Voice::Lead(note));
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn vault() -> &'static [i16] {
-    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP: usize = RATE*60/(118*4);
-        let mut track = vec![0.0; STEP*STEPS*BARS];
-        for (bar, root) in [36,36,37,34,36,39,37,35].into_iter().enumerate() {
-            let at = |step| (bar*STEPS + step)*STEP;
-            add(&mut track, at(0), 1.85, 0.06, Voice::Drone(root));
-            for step in [0,5,8,11] { add(&mut track, at(step), 0.18, 0.073, Voice::Kick); }
-            for step in [4,12] { add(&mut track, at(step), 0.14, 0.032, Voice::Snare); }
-            for (step,interval) in [(0,0),(3,12),(6,7),(8,0),(10,1),(14,7)] {
-                add(&mut track, at(step), 0.22, 0.052, Voice::Bass(root+interval));
-            }
-            for (step,interval) in [(2,24),(7,31),(13,25)] {
-                add(&mut track, at(step), 0.34, 0.042, Voice::Lead(root+interval));
-                add(&mut track, at(step)+STEP*2, 0.29, 0.014, Voice::Lead(root+interval));
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn spillway() -> &'static [i16] {
-    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP: usize = RATE*60/(136*4);
-        let mut track=vec![0.0;STEP*STEPS*BARS];
-        for (bar,root) in [35,35,38,33,35,40,38,30].into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP;
-            add(&mut track,at(0),1.65,0.077,Voice::Drone(root));
-            for step in [0,6,8,11,14] {add(&mut track,at(step),0.16,0.081,Voice::Kick);}
-            for step in [4,12] {add(&mut track,at(step),0.18,0.045,Voice::Snare);}
-            for step in [3,7,11,15] {add(&mut track,at(step),0.16,0.035,Voice::Iron);}
-            for (step,interval) in [(0,0),(2,0),(5,7),(8,0),(10,12),(13,3)] {
-                add(&mut track,at(step),0.18,0.062,Voice::Bass(root+interval));
-            }
-            for (step,interval) in [(1,24),(5,27),(9,31),(14,30)] {
-                add(&mut track,at(step),0.30,0.041,Voice::Lead(root+interval));
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
-}
-
-fn survey() -> &'static [i16] {
-    static LOOP: OnceLock<Vec<i16>> = OnceLock::new();
-    LOOP.get_or_init(|| {
-        const STEP: usize = RATE*60/(84*4);
-        let mut track=vec![0.0;STEP*STEPS*BARS];
-        for (bar,root) in [43,43,47,45,43,40,47,42].into_iter().enumerate() {
-            let at=|step| (bar*STEPS+step)*STEP;
-            add(&mut track,at(0),3.12,0.055,Voice::Drone(root));
-            add(&mut track,at(2),2.3,0.031,Voice::Drone(root+12));
-            add(&mut track,at(0),0.24,0.044,Voice::Kick);
-            for (step,interval) in [(2,19),(6,23),(11,28)] {
-                let start=at(step);
-                add(&mut track,start,0.63,0.037,Voice::Lead(root+interval));
-                add(&mut track,start+STEP*2,0.48,0.011,Voice::Lead(root+interval));
-            }
-        }
-        track.into_iter().map(|sample|(sample*30_000.0) as i16).collect()
-    })
 }

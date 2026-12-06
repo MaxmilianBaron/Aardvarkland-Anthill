@@ -68,6 +68,8 @@ pub fn load<T>(path: &Path, parse: Parse<T>) -> io::Result<Option<T>> {
 }
 
 pub fn save<T>(path: &Path, bytes: &[u8], parse: Parse<T>) -> io::Result<()> {
+    if bytes.len() as u64 > LIMIT { return Err(invalid()); }
+    decode(bytes, parse)?;
     match file_store::read(path, LIMIT) {
         Ok(previous) if previous == bytes => return Ok(()),
         Ok(previous) if decode(&previous, parse).is_ok() => file_store::write(&path.with_extension("bak"), &previous)?,
@@ -91,6 +93,9 @@ mod tests {
         let parse = |text: &str| text.parse::<u32>().ok();
         save(&path, b"1", parse)?;
         save(&path, b"2", parse)?;
+        assert_eq!(save(&path, b"broken", parse).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(load(&path, parse)?, Some(2));
+        assert_eq!(fs::read(path.with_extension("bak"))?, b"1");
         fs::write(&path, "broken")?;
         assert_eq!(load(&path, parse)?, Some(1));
         save(&path, b"3", parse)?;

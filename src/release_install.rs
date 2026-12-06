@@ -29,12 +29,17 @@ channels!("-arm64", "-arm64");
 pub const FILES: [&str; 5] = [GAME, LAUNCHER, MARKER, "LICENSE.txt", "START-HERE.txt"];
 const ACTIVE: &str = "ACTIVE-VERSION.txt";
 const BACKUP: &str = "ACTIVE-VERSION.bak";
+const LEGACY_STAGE_PREFIX: &str = ".anthill-stage-";
+const INCOMING_PREFIX: &str = ".anthill-incoming-";
 
 type Handle = *mut c_void;
 
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateMutexW(attributes: Handle, initial_owner: i32, name: *const u16) -> Handle;
+    fn CreateEventW(attributes: Handle, manual_reset: i32, initial_state: i32, name: *const u16) -> Handle;
+    fn SetLastError(code: u32);
+    fn GetLastError() -> u32;
     fn WaitForSingleObject(handle: Handle, timeout_ms: u32) -> u32;
     fn ReleaseMutex(handle: Handle) -> i32;
     fn CloseHandle(handle: Handle) -> i32;
@@ -145,14 +150,47 @@ pub fn log(root: &Path, message: impl std::fmt::Display) {
     if !exists(&path) || plain(&path, false) { let _ = file_store::write(&path, format!("{message}\n").as_bytes()); }
 }
 
-pub struct Stage { pub dir: PathBuf }
+struct StageLease(Handle);
+
+impl StageLease {
+    // The presence of the Windows event marks a live owner. The kernel drops
+    // it after the last handle closes, even if the updater is interrupted.
+    fn claim(id: &str) -> io::Result<Option<Self>> {
+        const ALREADY_EXISTS: u32 = 183;
+        // The PowerShell uninstaller uses the same event name.
+        let name: Vec<_> = format!("Local\\Aardvarkland.Anthill.Stage.1.{id}").encode_utf16().chain([0]).collect();
+        let (handle, result) = unsafe {
+            SetLastError(0);
+            let handle = CreateEventW(std::ptr::null_mut(), 1, 0, name.as_ptr());
+            (handle, GetLastError())
+        };
+        if handle.is_null() { return Err(io::Error::from_raw_os_error(result as i32)); }
+        let lease = Self(handle);
+        Ok((result != ALREADY_EXISTS).then_some(lease))
+    }
+}
+
+impl Drop for StageLease {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0); }
+    }
+}
+
+pub struct Stage {
+    pub dir: PathBuf,
+    _lease: StageLease,
+}
 
 impl Stage {
     pub fn new(root: &Path) -> io::Result<Self> {
         directory(root)?;
-        let dir = root.join(format!(".anthill-stage-{}", file_store::nonce()));
+        // Older launchers delete .anthill-stage-* while holding the global
+        // lock. Keep concurrent preparation outside their cleanup namespace.
+        let id = file_store::nonce();
+        let lease = StageLease::claim(&id)?.ok_or_else(|| io::Error::other("Update staging is already in use"))?;
+        let dir = root.join(format!("{INCOMING_PREFIX}{id}"));
         fs::create_dir(&dir)?;
-        Ok(Self { dir })
+        Ok(Self { dir, _lease: lease })
     }
 }
 
@@ -169,18 +207,29 @@ fn remove_managed_dir(dir: &Path, stage: bool) {
     let _ = fs::remove_dir(dir);
 }
 
+/// Call under InstallLock because older launchers rely on it to protect their stages.
 pub fn cleanup(root: &Path) {
     if !plain(root, true) { return; }
     let Ok(entries) = fs::read_dir(root) else { return; };
     for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(|name| {
-            let Some(suffix) = name.strip_prefix(".anthill-stage-") else { return false; };
-            let sequence: Vec<_> = suffix.split('-').collect();
-            sequence.len() == 3 && sequence.iter().all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-        }) {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue; };
+        if stage_id(name, LEGACY_STAGE_PREFIX).is_some() {
             remove_managed_dir(&entry.path(), true);
+        } else if let Some(id) = stage_id(name, INCOMING_PREFIX) {
+            if let Ok(Some(_lease)) = StageLease::claim(id) {
+                remove_managed_dir(&entry.path(), true);
+            }
         }
     }
+}
+
+fn stage_id<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    let id = name.strip_prefix(prefix)?;
+    let mut parts = id.split('-');
+    let valid = (0..3).all(|_| parts.next().is_some_and(|part|
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())));
+    (valid && parts.next().is_none()).then_some(id)
 }
 
 fn clean_versions(releases: &Path, tag: &str, previous: &str) {
@@ -224,7 +273,7 @@ pub fn publish(root: &Path, stage: &Stage, tag: &str, refresh_bootstrap: bool) -
             // This version is incomplete. Keep the intact fallback available while
             // moving the damaged copy aside, preserving any unrelated files it holds.
             directory(&target)?;
-            let quarantine = root.join(format!(".anthill-stage-{}", file_store::nonce()));
+            let quarantine = root.join(format!("{LEGACY_STAGE_PREFIX}{}", file_store::nonce()));
             file_store::move_file(&target, &quarantine, false)?;
             if let Err(failure) = file_store::move_file(&stage.dir, &target, false) {
                 let _ = file_store::move_file(&quarantine, &target, false);
@@ -340,6 +389,33 @@ mod tests {
             InstallLock::acquire(0), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
         assert!(blocked.join().unwrap());
         Ok(())
+    }
+
+    #[test]
+    fn cleanup_preserves_live_preparation_and_removes_abandoned_stages() -> io::Result<()> {
+        let _serial = SERIAL.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("anthill-incoming-{}", file_store::nonce()));
+        fs::create_dir(&root)?;
+        let live = stage(&root, "v1.0.0")?;
+        let orphan = root.join(format!("{INCOMING_PREFIX}{}", file_store::nonce()));
+        fs::create_dir(&orphan)?;
+        fs::write(orphan.join(PACKAGE), b"partial download")?;
+        let legacy = root.join(format!("{LEGACY_STAGE_PREFIX}{}", file_store::nonce()));
+        fs::create_dir(&legacy)?;
+        fs::write(legacy.join(PACKAGE), b"previous updater download")?;
+        let cleanup_root = root.clone();
+        std::thread::spawn(move || {
+            let _lock = InstallLock::acquire(10_000)?;
+            cleanup(&cleanup_root);
+            Ok::<_, io::Error>(())
+        }).join().unwrap()?;
+        assert!(live.dir.join(MARKER).is_file());
+        assert!(!orphan.exists());
+        assert!(!legacy.exists());
+        let dir = live.dir.clone();
+        drop(live);
+        assert!(!dir.exists());
+        fs::remove_dir(&root)
     }
 
     #[test]

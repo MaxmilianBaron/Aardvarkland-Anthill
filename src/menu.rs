@@ -15,6 +15,7 @@ pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:
     let status=if path.is_none() {"SAVE FOLDER UNAVAILABLE".to_owned()}
         else if save.is_err() {"SAVE COULD NOT BE READ".to_owned()}
         else {checkpoint_status(checkpoint)};
+    let status=format!("{}  |  {status}",ancient_burrow::TITLE);
     loop {
         match choose(win,frame,"Aardvarkland",&status,&options,usize::from(active.is_none()))? {
             0=>return active.map(Start::Continue),
@@ -60,7 +61,8 @@ pub fn preview(path:Option<&Path>)->Result<(),String> {
     let checkpoint=path.map(Checkpoint::load).transpose().map_err(|error|error.to_string())?.flatten();
     let active=checkpoint.is_some_and(|saved|!saved.is_complete());
     let mut frame=vec![0;WIDTH*HEIGHT];
-    draw(&mut frame,"Aardvarkland",&checkpoint_status(checkpoint),&main_options(active),usize::from(!active));
+    let status=format!("{}  |  {}",ancient_burrow::TITLE,checkpoint_status(checkpoint));
+    draw(&mut frame,"Aardvarkland",&status,&main_options(active),usize::from(!active));
     write_preview("Aardvarkland-Main-Menu.bmp",frame).map_err(|error|error.to_string())
 }
 

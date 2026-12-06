@@ -130,13 +130,13 @@ impl StatusSurface<'_> {
         self.label_sized(x,y,text,size,color);
     }
 
-    fn portrait(&mut self,g:&Game) {
-        let dead=g.hp==0;
+    fn portrait(&mut self,g:&Game,left:i32) {
+        let dead=g.loadout.hp==0;
         let hurt=(g.hurt/0.22).clamp(0.0,1.0);
         let reacting=g.portrait_hurt>0.0;
-        let tier=portrait_index(g.hp);
-        let neutral=portrait_expression(tier,reacting,g.time);
-        let (pose,drawing)=if !dead && !reacting {
+        let tier=portrait_index(g.loadout.hp);
+        let neutral=portrait_expression(tier,reacting,g.hearth_time());
+        let (pose,drawing)=if !dead && !reacting && !g.is_resting() {
             let first=LIVING_PORTRAITS+1+tier*4;
             match g.chapter.radio(g).map(|cue|cue.portrait) {
                 Some(maps::PortraitCue::Concern)=>(first,false),
@@ -146,16 +146,17 @@ impl StatusSurface<'_> {
         } else { neutral };
         let sprite=&PORTRAITS[pose*PORTRAIT_BYTES..(pose+1)*PORTRAIT_BYTES];
         let bleeding=(dead || tier==LIVING_PORTRAITS-1).then(|| {
-            let phase=if dead { 3 } else { (g.time*4.0) as usize%3 };
+            let phase=if dead { 3 } else { (g.hearth_time()*4.0) as usize%3 };
             &BLEEDING[phase*PORTRAIT_BYTES..(phase+1)*PORTRAIT_BYTES]
         });
-        self.rect(468,STATUS_Y,120,88,0x261815);
-        self.rect(469,STATUS_Y+1,118,86,if dead || reacting {0xa34b46} else {0x9a6346});
-        self.rect(470,STATUS_Y+2,116,84,if dead {0x21151d} else {0x342322});
+        self.rect(left,STATUS_Y,120,88,0x261815);
+        self.rect(left+1,STATUS_Y+1,118,86,if dead || reacting {0xa34b46} else {0x9a6346});
+        self.rect(left+2,STATUS_Y+2,116,84,if dead {0x21151d} else {0x342322});
         let stride=self.width();
-        let left=self.x(470);
+        let right=self.x(left+118);
+        let left=self.x(left+2);
         let top=self.y(STATUS_Y+2);
-        let width=self.x(586)-left;
+        let width=right-left;
         let height=self.y(STATUS_Y+86)-top;
         let shift_x=if dead {0.0} else {3.0*g.hurt_side*hurt};
         let shift_y=if dead {
@@ -191,7 +192,7 @@ impl StatusSurface<'_> {
             let (ember_x,ember_y)=PORTRAIT_EMBER;
             let tip_x=(ember_x+shift_x)/scale_x;
             let tip_y=(ember_y+shift_y)/scale_y;
-            self.cigar_smoke(left,top,width,height,tip_x,tip_y,g.time,drawing);
+            self.cigar_smoke(left,top,width,height,tip_x,tip_y,g.hearth_time(),drawing);
         }
     }
 
@@ -278,7 +279,7 @@ pub(super) fn hud_center_at(frame:&mut [u32],stride:usize,rows:usize,center:i32,
     draw_label_at(frame,stride,rows,x,y,text,scale,color);
 }
 
-pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
+pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,settings:&settings::Settings) {
     static PLATES:[std::sync::OnceLock<Vec<u32>>;4]=[const { std::sync::OnceLock::new() };4];
     let start=HUD as usize*WIDTH*factor*factor;
     let base=PLATES[usize::from(factor==3)*2+usize::from(dark)].get_or_init(|| {
@@ -291,46 +292,69 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize) {
     });
     frame[start..].copy_from_slice(base);
     let mut surface=StatusSurface { frame, factor };
-    let count=if g.tool==Tool::Riveter {g.rivets} else {g.ammo}.to_string();
-    let hp=format!("{}%",g.hp);
+    let weapon = g.loadout.tool.definition();
+    let (ammo, ammo_label) = if weapon.ammo == crate::weapons::Ammo::Rivets {
+        (g.loadout.rivets, "Rivets")
+    } else {
+        (g.loadout.ammo, "Cells")
+    };
+    let count=ammo.to_string();
+    let hp=format!("{}%",g.loadout.hp);
     surface.center_sized(73,STATUS_Y+14,&count,(33,44),0xffde69);
-    surface.center_sized(225,STATUS_Y+14,&hp,(33,44),if g.hp<=25 {0x8dd16b} else {0xa8f28c});
-    surface.center(73,STATUS_Y+65,if g.tool==Tool::Riveter {"Rivets"} else {"Cells"},2,0xe2d6c3);
+    surface.center_sized(225,STATUS_Y+14,&hp,(33,44),if g.loadout.hp<=25 {0x8dd16b} else {0xa8f28c});
+    surface.center(73,STATUS_Y+65,ammo_label,2,0xe2d6c3);
     surface.center(225,STATUS_Y+65,"Health",2,0xe2d6c3);
 
-    let (slots,width,height,scale):(&[(i32,i32)],_,_,_)=if g.repeater {
-        (&[(338,5),(390,5),(338,33),(390,33)],44,25,2)
-    } else if g.chapter.definition().burrow_mechanisms {
-        (&[(340,16),(396,16)],36,37,3)
-    } else {
-        (&[(323,16),(368,16),(413,16)],36,37,3)
+    let minimum = if g.chapter.definition().burrow_mechanisms { 2 } else { 3 };
+    let unlocked_slots = Tool::ALL.iter().rposition(|&tool| g.owns_tool(tool)).map_or(0, |index| index + 1);
+    let slots = minimum.max(unlocked_slots);
+    let (columns, width, height, gap, top, scale) = match slots {
+        2 => (2, 36, 37, 20, 16, 3),
+        3 => (3, 36, 37, 9, 16, 3),
+        _ => {
+            let columns = slots.div_ceil(2) as i32;
+            (columns, (152 / columns - 8).min(44), 25, 8, 5, 2)
+        }
     };
-    let gear=[("1",Tool::Tongue,true),("2",Tool::Resonator,g.owned),
-        ("3",Tool::Riveter,g.riveter),("4",Tool::Repeater,g.repeater)];
-    for (&(x,y),(id,tool,unlocked)) in slots.iter().zip(gear) {
+    let left = 386 - (columns * (width + gap) - gap) / 2;
+    for (index, tool) in Tool::ALL.into_iter().take(slots).enumerate() {
+        let x = left + (index as i32 % columns) * (width + gap);
+        let y = top + (index as i32 / columns) * (height + 3);
+        let unlocked=g.owns_tool(tool);
+        let empty=unlocked && !g.has_ammo(tool);
+        let key=settings::gear_key_name(settings.key(tool.definition().binding));
         let top=STATUS_Y+y;
-        let selected=g.tool==tool;
+        let selected=g.loadout.tool==tool;
         surface.rect(x,top,width,height,0x35211d);
-        surface.rect(x+2,top+2,width-4,height-4,if selected {0xa16242} else {0x65402f});
-        surface.center(x+width/2,top+(height-8*scale)/2,id,scale,
+        surface.rect(x+2,top+2,width-4,height-4,if empty {0xa52d30} else if selected {0xa16242} else {0x65402f});
+        let cell_width=(6*scale).min((width-6)/key.len() as i32);
+        surface.center_sized(x+width/2,top+(height-8*scale)/2,&key,(cell_width,8*scale),
             if selected {0xffdf8b} else if unlocked {0xdad1c0} else {0x8c827b});
     }
     surface.center(386,STATUS_Y+65,"Gear",2,0xe2d6c3);
 
-    surface.portrait(g);
-    if g.hp==0 { surface.falling_cigar(g.death_age); }
+    surface.portrait(g,468);
+    if g.loadout.hp==0 { surface.falling_cigar(g.death_age); }
 
-    let active=match g.tool {Tool::Tongue=>"TONGUE",Tool::Resonator=>"RESONATOR",Tool::Riveter=>"RIVETER",Tool::Repeater=>"REPEATER"};
-    surface.center(823,STATUS_Y+36,active,2,0xffd797);
+    surface.center(823,STATUS_Y+36,weapon.name,2,0xffd797);
     surface.center(981,STATUS_Y+19,g.chapter.definition().exit.status,2,0xe6d6c4);
     let state=if !g.chapter.definition().burrow_mechanisms {if g.door_open() {"OPEN"} else {"SEALED"}} else if g.core {"SECURED"} else {"MISSING"};
     let signal=if g.core || (!g.chapter.definition().burrow_mechanisms && g.door_open()) {0x90dcb2} else {0xffc478};
     surface.rect(928,STATUS_Y+48,8,8,signal);
     surface.label(942,STATUS_Y+44,state,2,signal);
-    let armor=format!("{}%",g.armor);
+    let armor=format!("{}%",g.loadout.armor);
     surface.center_sized(664,STATUS_Y+14,&armor,(28,37),0x83bbff);
     surface.center(664,STATUS_Y+65,"Armor",2,0xe2d6c3);
 
+}
+
+pub(super) fn render_rest_status(frame:&mut [u32],g:&Game,factor:usize,key:&str) {
+    let mut surface=StatusSurface { frame, factor };
+    let prompt=format!("Continue - {key}");
+    let x=(1056-(120+16+prompt.len() as i32*12))/2;
+    surface.portrait(g,x);
+    surface.label(x+137,STATUS_Y+39,&prompt,2,0x201713);
+    surface.label(x+136,STATUS_Y+37,&prompt,2,0xf2d5ae);
 }
 
 #[cfg(test)]
@@ -342,9 +366,9 @@ mod tests {
         let mut game=Chapter::SPILLWAY.begin(None);
         let mut before=vec![0;WIDTH*HEIGHT];
         let mut after=vec![0;WIDTH*HEIGHT];
-        render_status(&mut before,&game,true,1);
-        game.repeater=true;
-        render_status(&mut after,&game,true,1);
+        render_status(&mut before,&game,true,1,&settings::Settings::default());
+        game.loadout.grant(Tool::Repeater);
+        render_status(&mut after,&game,true,1,&settings::Settings::default());
         for y in STATUS_Y as usize..HEIGHT {
             let row=y*WIDTH;
             assert_eq!(before[row..row+305],after[row..row+305]);
@@ -353,6 +377,26 @@ mod tests {
         for (x,y) in [(338,5),(390,5),(338,33),(390,33)] {
             assert_eq!(after[(STATUS_Y as usize+y)*WIDTH+x],0x35211d);
         }
+    }
+
+    #[test]
+    fn rebound_slots_show_the_selected_key_and_empty_shared_ammo() {
+        let mut game=Chapter::BURROW.begin(None);
+        game.loadout.grant(Tool::Resonator);
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.grant(Tool::Riveter);
+        game.loadout.rivets=4;
+        let mut before=vec![0;WIDTH*HEIGHT];
+        let mut after=vec![0;WIDTH*HEIGHT];
+        let mut config=settings::Settings::default();
+        render_status(&mut before,&game,true,1,&config);
+        config.rebind(settings::Action::Resonator,b'Q');
+        render_status(&mut after,&game,true,1,&config);
+        let pixel=|x:usize,y:usize|(STATUS_Y as usize+y)*WIDTH+x;
+        assert_eq!(after[pixel(392,7)],0xa52d30);
+        assert_eq!(after[pixel(392,35)],0xa52d30);
+        assert_eq!(after[pixel(340,35)],0x65402f);
+        assert!((10..24).any(|y|(402..421).any(|x|before[pixel(x,y)]!=after[pixel(x,y)])));
     }
 }
 pub(super) fn ui_rect(frame:&mut [u32],factor:usize,x:i32,y:i32,w:i32,h:i32,color:u32) {
@@ -414,7 +458,6 @@ pub(super) fn render_results(frame:&mut [u32],g:&Game,factor:usize) {
         ui_center(frame,factor,middle,top+222,label,2,0xdfbb98);
         ui_center(frame,factor,middle,top+242,&format!("{:02}:{:02}",elapsed/60,elapsed%60),3,0xffd5a5);
     }
-    let footer=if g.next_chapter().is_some() {"ENTER  CONTINUE    ESC  PAUSE"} else {"ENTER  MAP MENU    ESC  PAUSE"};
-    ui_center(frame,factor,cx,top+294,footer,2,0xc3a88d);
+    ui_center(frame,factor,cx,top+294,"Space - Continue",2,0xc3a88d);
 
 }

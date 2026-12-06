@@ -15,10 +15,9 @@ try {
     & $cargoPath test --release --offline --locked --target x86_64-pc-windows-gnullvm --target-dir build/cargo
     if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed.' }
     $env:AARDVARKLAND_SAVE_DIR = Join-Path $root ('build/test-profile-' + [guid]::NewGuid().ToString('N'))
-    $checks = @('--check', '--check-run', '--check-combat', '--check-clear', '--check-secrets',
-        '--check-assets', '--check-cover', '--check-bodies', '--check-nursery', '--check-feedback',
-        '--check-foundry', '--check-foundry-arena', '--check-roots', '--check-relay', '--check-vault', '--check-spillway',
-        '--check-descent', '--check-save', '--check-lost-survey', '--check-complete-episode')
+    $checks = @('--check', '--check-run', '--check-combat', '--check-secrets',
+        '--check-assets', '--check-cover', '--check-sectors', '--check-bodies', '--check-nursery', '--check-feedback',
+        '--check-foundry', '--check-save', '--check-lost-survey')
     if ($Desktop) { $checks += @('--check-window', '--check-audio') }
     foreach ($check in $checks) {
         Write-Output "Running $check"

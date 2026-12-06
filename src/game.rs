@@ -1,31 +1,41 @@
 use super::*;
+use crate::burrow::lift::Lift;
+use crate::weapons::PlayerLoadout;
 
 pub(super) const OPEN_TIME:f32=0.85;
-pub(super) const LIFT_BOARD_TIME:f32=3.10;
-pub(super) const LIFT_ASCENT:f32=0.95;
 #[derive(Clone)]
 pub(super) struct Game {
-    pub(super) pos:Point, pub(super) angle:f32, pub(super) core:bool, pub(super) objective_at:Option<f32>, pub(super) relay_sent_at:Option<f32>, pub(super) spillway_gate:[f32;2], pub(super) secret_exit:bool, pub(super) survey_markers:u8, pub(super) survey_gate:f32, pub(super) finished:bool, pub(super) chapter:Chapter, pub(super) episode_time:f32, pub(super) results_age:f32, pub(super) death_age:f32, pub(super) hurt_side:f32, pub(super) pickup_flash:Option<(u32,f32)>, pub(super) spit_cd:f32, pub(super) survey:automap::Survey,
-    pub(super) wave_delay:f32, pub(super) encounter_delay:f32, pub(super) ants:Vec<Ant>, pub(super) active_ants:Vec<bool>, pub(super) hp:u8, pub(super) armor:u8, pub(super) blood:Vec<Blood>, pub(super) acid:Vec<Acid>, pub(super) tongue:f32, pub(super) pulse:f32, pub(super) pulse_cd:f32, pub(super) hurt:f32,
-    pub(super) view_floor:f32, pub(super) velocity:Point, pub(super) gait:f32, pub(super) stride:f32, pub(super) lean:f32, pub(super) sound:Option<Sound>, pub(super) ant_sound:Option<Sound>, pub(super) tool:Tool, pub(super) next_tool:Option<Tool>, pub(super) swap:f32, pub(super) owned:bool, pub(super) ammo:u8, pub(super) riveter:bool, pub(super) repeater:bool, pub(super) repeat_cd:f32, pub(super) rivets:u8,  pub(super) rivet_reload:f32, pub(super) cache:bool, pub(super) time:f32, pub(super) door:f32,
-    pub(super) collected:Vec<bool>, pub(super) secret_progress:Vec<(f32,bool)>, pub(super) secret_notice:Option<(&'static str,f32)>, pub(super) armory_door:f32, pub(super) cache_door:f32, pub(super) core_gate:f32, pub(super) lift_gate:f32, pub(super) lift_timer:f32,
-    pub(super) lift_ride:f32, pub(super) lift_found:bool, pub(super) armory_found:bool,
+    pub(super) loadout: PlayerLoadout,
+    pub(super) chair_rest: Option<rest::ChairRest>,
+    pub(super) rest_elapsed: f32,
+    pub(super) survey_exit_prompt:bool,
+    pub(super) sector_notice:Option<(usize,f32)>,
+    pub(super) pos:Point, pub(super) angle:f32, pub(super) core:bool, pub(super) objective_at:Option<f32>, pub(super) relay_sent_at:Option<f32>, pub(super) exit_opened_at:Option<f32>, pub(super) archive_opened_at:Option<f32>, pub(super) spillway_gate:[f32;2], pub(super) sector_gates:[f32;3], pub(super) secret_exit:bool, pub(super) survey_markers:u8, pub(super) survey_gate:f32, pub(super) finished:bool, pub(super) chapter:Chapter, pub(super) episode_time:f32, pub(super) results_age:f32, pub(super) death_age:f32, pub(super) hurt_side:f32, pub(super) pickup_flash:Option<(u32,f32)>, pub(super) spit_cd:f32, pub(super) survey:world::TileSet,
+    pub(super) wave_delay:f32, pub(super) encounter_delay:f32, pub(super) ants:Vec<Ant>, pub(super) active_ants:Vec<bool>, pub(super) blood:Vec<Blood>, pub(super) acid:Vec<Acid>, pub(super) tongue:f32, pub(super) pulse:f32, pub(super) pulse_cd:f32, pub(super) hurt:f32,
+    pub(super) view_floor:f32, pub(super) velocity:Point, pub(super) gait:f32, pub(super) stride:f32, pub(super) lean:f32, pub(super) sound:Option<Sound>, pub(super) ant_sound:Option<Sound>, pub(super) alert_sound:Option<Sound>, pub(super) impact_sound:Option<Sound>, pub(super) player_sound:Option<Sound>, pub(super) next_tool:Option<Tool>, pub(super) swap:f32, pub(super) repeat_cd:f32, pub(super) rivet_reload:f32, pub(super) cache:bool, pub(super) time:f32, pub(super) door:f32,
+    pub(super) collected:Vec<bool>, pub(super) secret_progress:Vec<(f32,bool)>, pub(super) secret_notice:Option<(&'static str,f32)>, pub(super) armory_door:f32, pub(super) cache_door:f32, pub(super) core_gate:f32,
+    pub(super) lift:Lift, pub(super) lift_found:bool, pub(super) armory_found:bool,
     pub(super) portrait_hurt:f32,
+    pub(super) burrow_sound:Option<Sound>,
 }
 impl Game {
     pub(super) fn new()->Self { Chapter::BURROW.begin(None) }
     pub(super) fn at_entry(chapter:Chapter)->Self {
         let map=chapter.definition();
-        Self{pos:map.entry,angle:map.angle,core:false,objective_at:None,relay_sent_at:None,spillway_gate:[0.0;2],secret_exit:false,survey_markers:0,survey_gate:0.0,finished:false,chapter,episode_time:0.0,results_age:0.0,death_age:0.0,hurt_side:0.0,pickup_flash:None,spit_cd:0.0,survey:[0;H],
+        Self{chair_rest:None,rest_elapsed:0.0,survey_exit_prompt:false,sector_notice:None,pos:map.entry,angle:map.angle,core:false,objective_at:None,relay_sent_at:None,exit_opened_at:None,archive_opened_at:None,spillway_gate:[0.0;2],sector_gates:[0.0;3],secret_exit:false,survey_markers:0,survey_gate:0.0,finished:false,chapter,episode_time:0.0,results_age:0.0,death_age:0.0,hurt_side:0.0,pickup_flash:None,spit_cd:0.0,survey:world::TileSet::empty(),
              wave_delay:0.0, encounter_delay:0.0, ants:map.spawns.iter().map(|spawn|spawn.create())
                  .chain(map.waves.iter().flat_map(|wave|(0..wave.count).map(|index|wave.spawn(index)))).collect(),
              active_ants:map.spawns.iter().map(|spawn|matches!(spawn.when,Activation::Always | Activation::Nearby))
                  .chain(std::iter::repeat_n(false,chapter.foes()-map.spawns.len())).collect(),
-             hp:PLAYER_HP,armor:0,blood:Vec::new(),acid:Vec::new(),tongue:0.0,pulse:0.0,pulse_cd:0.0,hurt:0.0,
-             view_floor:map.geometry.floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,
-             tool:Tool::Tongue,next_tool:None,swap:0.0,owned:false,ammo:0,riveter:false,repeater:false,repeat_cd:0.0,rivets:0,rivet_reload:0.0,cache:false,time:0.0,door:0.0,
-             collected:vec![false;map.pickups.len()],secret_progress:vec![(0.0,false);map.secrets.len()],secret_notice:None,armory_door:0.0,cache_door:0.0,core_gate:0.0,lift_gate:0.0,lift_timer:0.0,
-             lift_ride:0.0,lift_found:false,armory_found:false,portrait_hurt:0.0}
+             loadout:PlayerLoadout::new(),blood:Vec::new(),acid:Vec::new(),tongue:0.0,pulse:0.0,pulse_cd:0.0,hurt:0.0,
+             view_floor:map.geometry.floor(map.entry),velocity:point(0.0,0.0),gait:0.0,stride:0.0,lean:0.0,sound:None,ant_sound:None,alert_sound:None,impact_sound:None,player_sound:None,
+             next_tool:None,swap:0.0,repeat_cd:0.0,rivet_reload:0.0,cache:false,time:0.0,door:0.0,
+             collected:vec![false;map.pickups.len()],secret_progress:vec![(0.0,false);map.secrets.len()],secret_notice:None,armory_door:0.0,cache_door:0.0,core_gate:0.0,
+             lift:Lift::default(),lift_found:false,armory_found:false,portrait_hurt:0.0,burrow_sound:None}
+    }
+    pub(super) fn take_sounds(&mut self)->[Option<Sound>;6] {
+        [self.sound.take(),self.alert_sound.take(),self.impact_sound.take(),
+         self.ant_sound.take(),self.burrow_sound.take(),self.player_sound.take()]
     }
     pub(super) fn secrets(&self)->usize {
         [self.armory_found,self.cache,self.lift_found].into_iter().filter(|found|*found).count()
@@ -35,7 +45,7 @@ impl Game {
         let map=self.chapter.definition();
         if let Some(update)=map.update { update(self); }
         for (index,pickup) in map.pickups.iter().enumerate() {
-            if self.collected[index] || !pickup.when.met(self) || distance(self.pos,pickup.pos)>=pickup.radius { continue; }
+            if self.collected[index] || distance(self.pos,pickup.pos)>=pickup.radius { continue; }
             if pickup.kind.collect(self) {
                 self.collected[index]=true;
                 self.sound.get_or_insert(Sound::Click);
@@ -48,7 +58,6 @@ impl Game {
             }
         }
         self.activate_ants(false);
-        if self.door_open() && (map.exit.reached)(self.pos) { self.finished=true; }
     }
     pub(super) fn armory_open(&self)->bool { self.armory_door>=OPEN_TIME }
     pub(super) fn cache_open(&self)->bool { self.cache_door>=OPEN_TIME }
@@ -72,13 +81,12 @@ impl Game {
             }
         }
         if self.chapter==Chapter::SURVEY && self.survey_gate>=OPEN_TIME {
-            let (x,y)=lost_survey::ARCHIVE_GATE;
-            current[y][x]=b'.';
+            for &(x,y) in lost_survey::ARCHIVE_GATE { current[y][x]=b'.'; }
         }
         if self.chapter==Chapter::SPILLWAY {
-            for tile in current.iter_mut().flatten() {
-                if spillway::CROSSINGS.iter().zip(self.spillway_gate).any(|(crossing,phase)| *tile==crossing.gate && phase>=OPEN_TIME) {
-                    *tile=b'.';
+            for (crossing, phase) in spillway::CROSSINGS.iter().zip(self.spillway_gate) {
+                if phase>=OPEN_TIME {
+                    for &(x,y) in crossing.tiles { current[y][x]=b'.'; }
                 }
             }
         }
@@ -87,21 +95,36 @@ impl Game {
                 if *tile==b'G' { *tile=b'Q'; }
             }
         }
+        sectors::close(self.chapter,&mut current,self.sector_gates);
         if !definition.burrow_mechanisms { return current; }
         for ((x,y),open) in [
             (ARMORY_DOOR,self.armory_open()),(CACHE_DOOR,self.cache_open()),
-            (LIFT_ENTRY,self.lift_gate>=OPEN_TIME && (self.lift_boarding() || self.lift_ride>0.0)),
-            (LIFT_UPPER_GATE,self.lift_ride>=LIFT_ASCENT),
+            (LIFT_ENTRY,self.lift.platform_accessible()),
+            (LIFT_UPPER_GATE,self.lift.at_upper_landing()),
         ] { if open { current[y][x]=b'.'; } }
+        current.set_moving_floor(LIFT_ENTRY, self.platform_height());
         current
     }
-    pub(super) fn lift_boarding(&self)->bool { self.lift_timer>0.0 && self.lift_ride==0.0 }
     pub(super) fn on_lift(&self)->bool {
         self.chapter.definition().burrow_mechanisms
             && self.pos.x.floor() as usize==LIFT_ENTRY.0 && self.pos.y.floor() as usize==LIFT_ENTRY.1
     }
+    pub(super) fn centered_on_lift(&self)->bool {
+        self.on_lift()
+            && (PLAYER_RADIUS..=1.0-PLAYER_RADIUS).contains(&self.pos.x.fract())
+            && (PLAYER_RADIUS..=1.0-PLAYER_RADIUS).contains(&self.pos.y.fract())
+    }
+    pub(super) fn occupies_lift(&self)->bool {
+        let (x,y)=(LIFT_ENTRY.0 as f32,LIFT_ENTRY.1 as f32);
+        (x-PLAYER_RADIUS..=x+1.0+PLAYER_RADIUS).contains(&self.pos.x)
+            && (y-PLAYER_RADIUS..=y+1.0+PLAYER_RADIUS).contains(&self.pos.y)
+    }
     pub(super) fn door_motion(&self,material:u8)->Option<f32> {
+        if self.chapter==Chapter::BURROW && material==burrow::hearth::PANEL_TILE {
+            return Some((self.secret_progress[burrow::HEARTH_SECRET].0/OPEN_TIME).clamp(0.0,1.0));
+        }
         let phase=match material {
+            b'@'|b'%'|b'&'=>self.sector_gates[sectors::gate_index(material)?],
             b'D'|b'F'=>self.door,
             b'd' if self.chapter==Chapter::SURVEY=>self.survey_gate,
             b'5' if self.chapter==Chapter::SPILLWAY=>self.spillway_gate[0],
@@ -109,31 +132,58 @@ impl Game {
             b'A'=>self.armory_door,
             b'C'=>self.cache_door,
             b'G'|b'Q'=>self.core_gate,
-            b'L'=>self.lift_gate,
-            b'U'=>((self.lift_ride-0.18)/(LIFT_ASCENT-0.18)).clamp(0.0,1.0)*OPEN_TIME,
+            b'L'=>self.lift.lower_opening(),
+            b'U'=>self.lift.upper_opening(),
             _=>{
                 let index=self.chapter.definition().secrets.iter().position(|secret|secret.material==material)?;
                 self.secret_progress[index].0
             }
         };
+        Some(Self::gate_motion(phase))
+    }
+    fn gate_motion(phase:f32)->f32 {
         let t=(phase/OPEN_TIME).clamp(0.0,1.0);
-        Some(t*t*(3.0-2.0*t))
+        t*t*(3.0-2.0*t)
     }
     pub(super) fn platform_height(&self)->f32 {
-        if self.lift_ride==0.0 { return 0.22; }
-        let t=(self.lift_ride/LIFT_ASCENT).clamp(0.0,1.0);
-        0.22+0.22*t*t*(3.0-2.0*t)
+        self.lift.height()
     }
     pub(super) fn use_control(&mut self,map:&Map)->bool {
         if self.use_exit(map) { return true; }
-        let edge=trace(map,self.pos,self.angle.cos(),self.angle.sin(),self.core,|_,_,_|{});
+        let (sin,cos)=self.angle.sin_cos();
+        let edge=trace(map,self.pos,cos,sin,self.core,|_,_,_|{});
         if edge.distance>1.40 { return false; }
         let tile=(edge.x as usize,edge.y as usize);
-        if self.chapter==Chapter::ROOTS && tile==roots::LOST_SURVEY_PANEL && self.secret_progress[3].1 {
-            self.sound=Some(if self.core { Sound::Mechanism } else { Sound::Click });
-            if self.core {
+        let plan=sectors::plan(self.chapter);
+        if plan.exit.faces_panel(edge,cos,sin) {
+            if self.can_depart() {
+                self.finished=true;
+                self.sound=Some(Sound::Mechanism);
+            } else {
+                self.sound=Some(Sound::Click);
+            }
+            return true;
+        }
+        if let Some(index)=plan.links.iter().position(|link|link.faces_panel(edge,cos,sin)) {
+            let state=sectors::gate_state(self.sector_gates,index);
+            if state==sectors::GateState::Ready {
+                self.sector_gates[index]=0.0001;
+                self.sound=Some(Sound::Mechanism);
+                self.sector_notice=Some((index,self.time+3.0));
+            } else if state==sectors::GateState::Locked {
+                self.sound=Some(Sound::Click);
+            }
+            return true;
+        }
+        if self.chapter==Chapter::ROOTS && tile==roots::LOST_SURVEY_PANEL && self.secret_progress[roots::LOST_SURVEY_SECRET].1 {
+            if self.core && self.survey_exit_prompt {
+                self.survey_exit_prompt=false;
                 self.secret_exit=true;
                 self.finished=true;
+                self.sound=Some(Sound::Mechanism);
+            } else {
+                self.survey_exit_prompt=self.core;
+                self.sound=Some(Sound::Click);
             }
             return true;
         }
@@ -141,6 +191,7 @@ impl Game {
             if let Some(index)=lost_survey::MARKERS.iter().position(|&marker|marker==tile) {
                 if index==usize::from(self.survey_markers) {
                     self.survey_markers+=1;
+                    if self.survey_markers==3 { self.archive_opened_at=Some(self.time); }
                     self.sound=Some(Sound::SurveyTone(index as u8));
                 } else {
                     self.sound=Some(Sound::Click);
@@ -151,7 +202,9 @@ impl Game {
         if let Some(index)=self.chapter.definition().secrets.iter().position(|secret|secret.doors.contains(&tile)) {
             if self.secret_progress[index].0==0.0 {
                 self.secret_progress[index].0=0.0001;
-                self.sound=Some(Sound::Mechanism);
+                self.sound=Some(if self.chapter==Chapter::BURROW && index==burrow::HEARTH_SECRET {
+                    Sound::HearthStoneDoor
+                } else { Sound::Mechanism });
                 return true;
             }
         }
@@ -172,6 +225,7 @@ impl Game {
             }
             if self.door==0.0 {
                 self.door=0.0001;
+                self.exit_opened_at=Some(self.time);
                 self.sound=Some(Sound::Mechanism);
                 if self.chapter == Chapter::RELAY {
                     self.relay_sent_at=Some(self.time);
@@ -183,16 +237,29 @@ impl Game {
         match (edge.x as usize,edge.y as usize) {
             ARMORY_SWITCH if self.armory_door==0.0=>self.armory_door=0.0001,
             CACHE_DOOR if self.cache_door==0.0=>self.cache_door=0.0001,
-            LIFT_SWITCH if self.core && self.lift_ride==0.0 && self.lift_timer==0.0=>self.lift_timer=LIFT_BOARD_TIME,
-            LIFT_SWITCH if !self.core=> {
-                self.sound.get_or_insert(Sound::Click);
+            LIFT_SWITCH=> {
+                if !self.core {
+                    self.sound.get_or_insert(Sound::Click);
+                } else if self.lift.call() {
+                    self.sound=Some(Sound::Mechanism);
+                }
                 return true;
             }
-            ARMORY_SWITCH|CACHE_DOOR|LIFT_SWITCH=>return true,
+            ARMORY_SWITCH|CACHE_DOOR=>return true,
             _=>return false,
         }
         self.sound=Some(Sound::Mechanism);
         true
+    }
+    pub(super) fn dismiss_survey_exit_if_out_of_range(&mut self,map:&Map) {
+        if self.survey_exit_prompt {
+            let edge=trace(map,self.pos,self.angle.cos(),self.angle.sin(),self.core,|_,_,_| {});
+            self.survey_exit_prompt=self.loadout.hp>0 && edge.distance<=1.40
+                && (edge.x as usize,edge.y as usize)==roots::LOST_SURVEY_PANEL;
+        }
+    }
+    pub(super) fn can_depart(&self)->bool {
+        self.door_open() && self.sector_gates[2]>=OPEN_TIME && self.chapter.definition().exit.ready(self)
     }
     pub(super) fn facing_exit(&self,map:&Map)->bool {
         let exit=self.chapter.definition().exit;
@@ -204,6 +271,7 @@ impl Game {
         if !self.facing_exit(map) { return false; }
         if self.chapter.definition().exit.ready(self) {
             self.door=0.0001;
+            self.exit_opened_at=Some(self.time);
             self.sound=Some(Sound::Mechanism);
         } else {
             self.sound=Some(Sound::Click);
@@ -213,17 +281,19 @@ impl Game {
     pub(super) fn kills(&self)->usize { self.ants[..self.chapter.foes()].iter().filter(|ant|ant.hp==0).count() }
     pub(super) fn items(&self)->usize { self.collected.iter().filter(|&&taken|taken).count() }
     pub(super) fn complete_clear(&self)->bool {
-        self.finished && self.hp>0 && self.kills()==self.ants.len()
+        self.finished && self.loadout.hp>0 && self.kills()==self.ants.len()
             && self.items()==self.chapter.item_total() && self.secrets()==self.chapter.definition().secret_total
     }
     pub(super) fn walk_player(&mut self,map:&Map,dx:f32,dy:f32) {
+        if self.lift.moving() && self.on_lift() { return; }
         let ants=&self.ants;
         walk_blocked(map,&mut self.pos,dx,dy,self.core,&|from,next|
-            ants.iter().zip(&self.active_ants).any(|(ant,active)|*active && ant.hp>0
-                && body_blocks(from,next,ant.pos,PLAYER_RADIUS+ant.radius())));
+            (self.chapter==Chapter::BURROW && body_blocks(from,next,burrow::hearth::SEAT,PLAYER_RADIUS+0.29))
+                || ants.iter().zip(&self.active_ants).any(|(ant,active)|*active && ant.hp>0
+                    && body_blocks(from,next,ant.pos,PLAYER_RADIUS+ant.radius())));
     }
     pub(super) fn move_player(&mut self,map:&Map,forward:f32,side:f32,sprint:bool,dt:f32) {
-        if self.lift_ride>0.0 && self.lift_ride<LIFT_ASCENT && self.on_lift() {
+        if self.lift.moving() && self.on_lift() {
             self.velocity=point(0.0,0.0);
             self.update_gait(self.pos,dt);
             return;

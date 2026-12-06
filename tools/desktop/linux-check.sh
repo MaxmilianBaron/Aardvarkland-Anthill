@@ -40,7 +40,7 @@ game="$PWD/target/$target/release/aardvarkland"
 export AARDVARKLAND_SAVE_DIR="$(mktemp -d)/profile"
 run=()
 if [[ "$arch" == armhf ]]; then run=(qemu-arm); fi
-for check in check check-run check-clear check-combat; do "${run[@]}" "$game" "--$check"; done
+for check in check check-run check-combat check-sectors; do "${run[@]}" "$game" "--$check"; done
 if [[ "$arch" != armhf ]]; then "$game" --check-save; fi
 xvfb-run -a "${run[@]}" "$game" --check-window
 echo 'pcm.!default { type null }' > "$HOME/.asoundrc"

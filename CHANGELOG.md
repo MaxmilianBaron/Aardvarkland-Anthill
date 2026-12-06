@@ -1,3 +1,13 @@
+## Unreleased
+
+- Explore the seven expanded maps of Ancient Burrow, beneath Libertaria. New hall layouts include stairs, lifts, upper walkways and alternate routes.
+- Find the sector levers in order, use a clearer automap, and confirm the secret descent before leaving Whispering Roots.
+- Fight faster, more varied ants that react to nearby combat. Reinforcements arrive from separate burrows with visible emergence stages.
+- Pick up the Riveter earlier, find more ammunition in supply rooms, switch automatically when a weapon runs dry, and fight a tougher Flood Regent.
+- Follow the search for Elara through longer radio transmissions, field notes, and more expressive portrait reactions.
+- Explore torchlit chambers with 20 distinct stone reliefs and take a break by the fire in a hidden room.
+- Hear a new original metal soundtrack, stronger weapon sounds and distinct enemy cues.
+
 ## v0.1.22
 
 - Patrols are present from the start, so sprinting through a room no longer makes a group of ants appear around you. Nearby patrols engage one at a time when they see you and react immediately if hit.

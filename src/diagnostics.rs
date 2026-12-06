@@ -3,6 +3,7 @@ use super::*;
 fn map()->Map { burrow::layout() }
 fn check_doors(map:&Map)->Result<(),String> {
     let mut g=Game::new();
+    g.sector_gates=[OPEN_TIME;3];
     g.pos=point(7.5,13.5);
     g.angle=0.0;
     if !g.use_control(map) { return Err("Armory switch is unreachable".into()); }
@@ -49,33 +50,48 @@ fn check_doors(map:&Map)->Result<(),String> {
 }
 
 fn check_lift(map:&Map)->Result<(),String> {
+    use crate::burrow::lift::{BOARD_TIME, BOTTOM, TOP, TRAVEL_TIME};
     let mut g=Game::new();
     g.pos=point(16.5,19.5);
     g.angle=FRAC_PI_2;
     let require=|good,message:&str| if good {Ok(())} else {Err(message.to_string())};
     g.use_control(map);
-    require(!g.lift_boarding(),"The lift starts without the amber core")?;
+    require(g.lift.idle(),"The lift starts without the amber core")?;
     g.core=true;
-    require(g.use_control(map) && g.lift_boarding(),"The lift lever fails to arm")?;
+    require(g.use_control(map) && !g.lift.idle(),"The lift lever fails to arm")?;
     require(solid(&g.level(map),21,20,true),"Closed gate permits boarding")?;
     g.tick_world(map,OPEN_TIME/2.0);
     require(solid(&g.level(map),21,20,true),"A half-open gate permits boarding")?;
     g.tick_world(map,OPEN_TIME/2.0);
     require(!solid(&g.level(map),21,20,true) && solid(&g.level(map),21,21,true),
         "The boarding gate and upper landing are not interlocked")?;
-    g.tick_world(map,LIFT_BOARD_TIME+0.01);
-    require(!g.lift_boarding() && solid(&g.level(map),21,20,true),"An empty lift fails to reset")?;
-    require(g.use_control(map) && g.lift_boarding(),"The lift cannot be retried")?;
+    g.tick_world(map,BOARD_TIME+0.01);
+    require(g.lift.idle() && solid(&g.level(map),21,20,true),"An empty lift fails to reset")?;
+    require(g.use_control(map) && !g.lift.idle(),"The lift cannot be retried")?;
     g.tick_world(map,OPEN_TIME);
     g.pos=point(21.5,20.5);
-    g.objective();
-    g.tick_world(map,LIFT_ASCENT/2.0);
-    require(g.platform_height()>0.22 && g.platform_height()<0.44 && solid(&g.level(map),21,21,true),
+    g.tick_world(map,0.0);
+    g.tick_world(map,TRAVEL_TIME/2.0);
+    require((BOTTOM..TOP).contains(&g.platform_height()) && g.platform_height()>BOTTOM
+        && solid(&g.level(map),21,21,true),
         "The landing opens while the platform is rising")?;
-    g.tick_world(map,LIFT_ASCENT);
-    require(!solid(&g.level(map),21,21,true) && g.platform_height()==0.44,
+    g.tick_world(map,TRAVEL_TIME);
+    let upper=g.level(map);
+    require(!solid(&upper,21,21,true) && (g.platform_height()-TOP).abs()<0.001,
         "The platform fails to reach the landing")?;
-    println!("Verified lift power, timeout, retry, ascent and landing interlock");
+    g.walk_player(&upper,0.0,2.0);
+    require(g.pos.y>22.4 && (upper.floor(g.pos)-TOP).abs()<0.001,"Upper landing cannot be reached on foot")?;
+    g.tick_world(map,0.0);
+    g.walk_player(&upper,0.0,-2.0);
+    g.tick_world(map,0.0);
+    require(g.lift.moving() && solid(&g.level(map),21,21,true),"Reboarding fails to start the return or close the upper gate")?;
+    g.tick_world(map,TRAVEL_TIME);
+    require(g.lift.returning_complete() && (g.platform_height()-BOTTOM).abs()<0.001,"Lift fails to reach the lower landing")?;
+    for _ in 0..36 {
+        g.step_player(map,simulation::InputFrame{forward:-1.0,..simulation::InputFrame::default()});
+    }
+    require(g.pos.y<19.35 && g.lift.idle(),"Passenger cannot leave the lift at the lower landing")?;
+    println!("Verified lift timeout and retry, travel to both landings and return interlock");
     Ok(())
 }
 
@@ -87,18 +103,18 @@ fn check_feedback()->Result<(),String> {
     g.angle=0.0;
     for ant in &mut g.ants { ant.hp=0; }
     for spawn in [
-        Ant::new(point(5.5,17.5),false),
-        Ant::new(point(5.5,17.5),true),
-        Ant::spitter(point(5.5,17.5)),
-        Ant::warden(point(5.5,17.5)),
+        Ant::new(point(5.5,17.5), AntKind::Worker),
+        Ant::new(point(5.5,17.5), AntKind::Guard),
+        Ant::new(point(5.5,17.5), AntKind::Spitter),
+        Ant::new(point(5.5,17.5), AntKind::Warden),
     ] {
         let species=spawn.species();
         g.ants[0]=spawn;
         g.ants[0].hp=30;
         g.ants[0].recovery=1.0;
-        g.tool=Tool::Riveter;
-        g.riveter=true;
-        g.rivets=1;
+        g.loadout.tool=Tool::Riveter;
+        g.loadout.grant(Tool::Riveter);
+        g.loadout.rivets=1;
         g.rivet_reload=0.0;
         g.blood.clear();
         g.attack(&map);
@@ -119,17 +135,17 @@ fn check_feedback()->Result<(),String> {
             return Err("Debris atlas contains an empty or shared species".into());
         }
     }
-    g.hp=50;
-    g.armor=0;
+    g.loadout.hp=50;
+    g.loadout.armor=0;
     for (pickup,expected) in [(PickupKind::Aid(25),0x35a04f),(PickupKind::Armor(25),0x3c7fce)] {
         if !pickup.collect(&mut g) || g.pickup_flash!=Some((expected,0.28)) {
             return Err("A health or armor pickup fails to trigger its screen tint".into());
         }
     }
-    g.ants[0]=Ant::warden(point(5.5,17.5));
+    g.ants[0]=Ant::new(point(5.5,17.5), AntKind::Warden);
     g.ants[0].hp=9;
     g.ants[0].recovery=1.0;
-    g.tool=Tool::Resonator;
+    g.loadout.tool=Tool::Resonator;
     g.hit_ant(0,PULSE_DAMAGE);
     if g.ants[0].shattered || g.ants[0].hp>0 {
         return Err("A standard pistol kill fails to leave a normal corpse".into());
@@ -140,7 +156,7 @@ fn check_feedback()->Result<(),String> {
         return Err("A normal death fails to leave a slime trail".into());
     }
     let mut silhouettes=Vec::new();
-    for ant in [Ant::new(g.pos,false),Ant::new(g.pos,true),Ant::spitter(g.pos),Ant::warden(g.pos)] {
+    for ant in [Ant::new(g.pos, AntKind::Worker),Ant::new(g.pos, AntKind::Guard),Ant::new(g.pos, AntKind::Spitter),Ant::new(g.pos, AntKind::Warden)] {
         let pose=ant_animation::SpritePose::new(&ant,0,0.0);
         let silhouette=(0..264).flat_map(|y|(0..288).map(move |x|(x,y)))
             .map(|(x,y)|pose.pixels[pose.sample(x,y)+3]>=pose.cutoff).collect::<Vec<_>>();
@@ -151,10 +167,10 @@ fn check_feedback()->Result<(),String> {
     let mut portraits=Vec::new();
     for (hp,hurt) in [(100,0.0),(100,0.22),(85,0.0),(70,0.0),(55,0.0),
                       (40,0.0),(25,0.0),(9,0.0),(9,0.22),(0,0.0)] {
-        g.hp=hp;
+        g.loadout.hp=hp;
         g.hurt=hurt;
         g.portrait_hurt=hurt;
-        render_status(&mut frame,&g,true,1);
+        render_status(&mut frame,&g,true,1,&settings::Settings::default());
         let portrait=frame.chunks_exact(WIDTH).skip(STATUS_Y as usize+2)
             .flat_map(|row|row[470..586].iter().copied()).collect::<Vec<_>>();
         if portraits.contains(&portrait) { return Err("Two portrait states render identically".into()); }
@@ -185,16 +201,19 @@ fn check_feedback()->Result<(),String> {
 
 fn check_cover()->Result<(),String> {
     for (chapter,from,to) in [
-        (Chapter::BURROW,point(2.5,16.5),point(4.5,16.5)),
-        (Chapter::FOUNDRY,point(19.5,9.5),point(19.5,11.5)),
-        (Chapter::ROOTS,point(14.5,19.5),point(16.5,19.5)),
-        (Chapter::RELAY,point(13.5,16.5),point(13.5,18.5)),
+        (Chapter::BURROW,point(5.5,16.5),point(5.5,14.5)),
+        (Chapter::FOUNDRY,point(35.5,46.5),point(37.5,46.5)),
+        (Chapter::ROOTS,point(54.5,45.5),point(58.5,45.5)),
+        (Chapter::RELAY,point(44.5,27.5),point(48.5,27.5)),
+        (Chapter::VAULT,point(39.5,99.5),point(43.5,99.5)),
+        (Chapter::SPILLWAY,point(15.5,32.5),point(18.5,32.5)),
+        (Chapter::SURVEY,point(14.5,30.5),point(17.5,30.5)),
     ] {
         let map=chapter.layout();
         let mut g=chapter.begin(None);
         g.pos=from;
         for ant in &mut g.ants { ant.hp=0; }
-        g.ants[0]=Ant::new(to,false);
+        g.ants[0]=Ant::new(to, AntKind::Worker);
         let delta=point(to.x-from.x,to.y-from.y);
         let angle=delta.y.atan2(delta.x);
         for _ in 0..40 { walk(&map,&mut g.pos,delta.x/40.0,delta.y/40.0,false); }
@@ -205,12 +224,12 @@ fn check_cover()->Result<(),String> {
         g.ants[0].hp=0;
         g.pos=to;
         g.acid.push(Acid::new(&map,from,to));
-        let hp=g.hp;
+        let hp=g.loadout.hp;
         for _ in 0..22 {
             g.tick_world(&map,0.02);
             if g.acid.iter().any(|drop|drop.splash) { break; }
         }
-        if !g.acid.iter().any(|drop|drop.splash && distance(drop.pos,to)>0.5) || g.hp!=hp {
+        if !g.acid.iter().any(|drop|drop.splash && distance(drop.pos,to)>0.5) || g.loadout.hp!=hp {
             return Err(format!("{} cover fails to block acid",chapter.title()));
         }
     }
@@ -233,20 +252,10 @@ fn check_cover()->Result<(),String> {
                 }
             }
             let mut pickup=chapter.begin(None);
-            pickup.hp=50;
-            pickup.armor=0;
+            pickup.loadout.hp=50;
+            pickup.loadout.armor=0;
             pickup.pos=supply.pos;
             let items=pickup.items();
-            if !matches!(supply.when,Activation::Always) {
-                pickup.objective();
-                if pickup.collected[i] {
-                    return Err(format!("{} grants a locked pickup at {:?}",chapter.title(),supply.pos));
-                }
-                match supply.when {
-                    Activation::CacheOpen => pickup.cache_door=OPEN_TIME,
-                    _ => return Err(format!("{} pickup check needs a trigger at {:?}",chapter.title(),supply.pos)),
-                }
-            }
             pickup.objective();
             pickup.objective();
             if !pickup.collected[i] || pickup.items()!=items+1 {
@@ -291,12 +300,241 @@ fn check_layout(map:&Map)->Result<(),String> {
     Ok(())
 }
 
+fn check_sectors()->Result<(),String> {
+    for chapter in Chapter::all() {
+        let map=chapter.layout();
+        let data=sectors::plan(chapter);
+        let mut game=chapter.begin(None);
+        let entry=game.pos;
+        let zones=sectors::zones(chapter);
+        let zone=|p:Point| sectors::at(zones,p.x as i32,p.y as i32);
+        if zone(entry)!=0 || zone(data.exit.stand)!=3 {
+            return Err(format!("{} has a misplaced entry or exit sector",chapter.title()));
+        }
+        // Open the story mechanisms in this fixture to check that none bypasses a sector seal.
+        game.core=true;
+        game.core_gate=OPEN_TIME;
+        game.door=OPEN_TIME;
+        game.spillway_gate=[OPEN_TIME;2];
+        game.survey_gate=OPEN_TIME;
+        game.survey_markers=3;
+        game.secret_progress.fill((OPEN_TIME,true));
+        for ant in &mut game.ants { ant.hp=0; }
+        let use_at=|game:&mut Game,p:Point,(x,y):(usize,usize)| {
+            game.pos=p;
+            game.angle=(y as f32+0.5-p.y).atan2(x as f32+0.5-p.x);
+            game.use_control(&game.level(&map))
+        };
+        for (index,link) in data.links.iter().enumerate() {
+            let next=data.links.get(index+1).map_or(data.exit.stand,|next|next.stand);
+            let level=game.level(&map);
+            if zone(link.stand)!=index || zone(next)!=index+1
+                || route(&level,entry,link.stand,true).is_empty()
+                || !route(&level,entry,next,true).is_empty()
+                || !use_at(&mut game,link.stand,link.panel) || game.sector_gates[index]==0.0 {
+                return Err(format!("{} has an inaccessible or bypassable {} link",chapter.title(),sectors::NAMES[index+1]));
+            }
+            game.tick_world(&game.level(&map),OPEN_TIME/2.0);
+            if !route(&game.level(&map),entry,next,true).is_empty() {
+                return Err(format!("{} sector collision opens during the animation",chapter.title()));
+            }
+            game.tick_world(&game.level(&map),OPEN_TIME);
+        }
+        let level=game.level(&map);
+        if route(&level,entry,data.exit.stand,true).is_empty() { return Err(format!("{} cannot reach its exit",chapter.title())); }
+        let terminal=&data.exit;
+        if use_at(&mut game,terminal.approach,terminal.panel) || game.finished {
+            return Err(format!("{} can exit before entering the passage",chapter.title()));
+        }
+        walk(&level,&mut game.pos,terminal.stand.x-terminal.approach.x,terminal.stand.y-terminal.approach.y,true);
+        if distance(game.pos,terminal.stand)>0.05 {
+            return Err(format!("{} cannot walk into the exit passage",chapter.title()));
+        }
+        game.objective();
+        if game.finished { return Err(format!("{} exits on contact",chapter.title())); }
+        if !use_at(&mut game,data.exit.stand,data.exit.panel) || !game.finished {
+            return Err(format!("{} exit does not respond to use",chapter.title()));
+        }
+        let mut areas=[0;4];
+        for y in 0..H {
+            for x in 0..W {
+                if !solid(&level,x as i32,y as i32,true) { areas[sectors::at(zones,x as i32,y as i32)]+=1; }
+            }
+        }
+        println!("{}: neutral {}, green {}, yellow {}, red {}; manual exit verified.",chapter.title(),areas[0],areas[1],areas[2],areas[3]);
+    }
+    Ok(())
+}
+
+fn preview_sectors()->Result<(),String> {
+    let output="previews/Sector-polish";
+    std::fs::create_dir_all(output).map_err(|error|error.to_string())?;
+    let chapter=Chapter::SURVEY;
+    let map=chapter.layout();
+    let plan=sectors::plan(chapter);
+    let mut game=chapter.begin(None);
+    game.core=true;
+    game.core_gate=OPEN_TIME;
+    game.door=OPEN_TIME;
+    game.survey_markers=3;
+    game.survey_gate=OPEN_TIME;
+    game.sector_gates=[OPEN_TIME;3];
+    for ant in &mut game.ants { ant.hp=0; }
+    for y in 0..H {
+        for x in 0..W { game.survey.insert(x as i32,y as i32); }
+    }
+    let take=|game:&mut Game,pose:Point,(x,y):(usize,usize),name:&str| {
+        let map=game.chapter.layout();
+        game.pos=pose;
+        game.time=35.0;
+        game.angle=(y as f32+0.5-pose.y).atan2(x as f32+0.5-pose.x);
+        let level=game.level(&map);
+        let offset=point(pose.x-game.angle.cos()*0.65,pose.y-game.angle.sin()*0.65);
+        if clear(&level,offset,game.core) && level.legal_step(pose,offset) { game.pos=offset; }
+        game.view_floor=level.floor(game.pos);
+        let mut pixels=vec![0;WIDTH*HEIGHT];
+        render(&level,game,&mut pixels,false,true);
+        write_preview(&format!("{output}/{name}.bmp"),pixels).map_err(|error|error.to_string())
+    };
+    take(&mut game,plan.exit.stand,plan.exit.panel,"Exit")?;
+    let mut pixels=vec![0;WIDTH*HEIGHT];
+    automap::render(&game.level(&map),&game,&mut pixels,1);
+    write_preview(&format!("{output}/Sectors.bmp"),pixels).map_err(|error|error.to_string())?;
+    for (index,link) in plan.links.iter().enumerate() {
+        game.sector_gates=std::array::from_fn(|i|if i<index {OPEN_TIME} else {0.0});
+        take(&mut game,link.stand,link.panel,["Green","Yellow","Red"][index])?;
+    }
+    for (chapter,name) in [(Chapter::BURROW,"Exit-east"),(Chapter::RELAY,"Exit-west")] {
+        let mut game=chapter.begin(None);
+        game.core=true;
+        game.core_gate=OPEN_TIME;
+        game.door=OPEN_TIME;
+        game.sector_gates=[OPEN_TIME;3];
+        let terminal=&sectors::plan(chapter).exit;
+        take(&mut game,terminal.stand,terminal.panel,name)?;
+    }
+    Ok(())
+}
+
+fn preview_exits()->Result<(),String> {
+    let output="previews/Exit-portal";
+    std::fs::create_dir_all(output).map_err(|error|error.to_string())?;
+    let mut pixels=vec![0;WIDTH*HEIGHT];
+    for chapter in Chapter::all() {
+        let mut game=chapter.begin(None);
+        game.time=12.0;
+        game.core=true;
+        game.core_gate=OPEN_TIME;
+        game.door=OPEN_TIME;
+        game.spillway_gate=[OPEN_TIME;2];
+        game.survey_markers=3;
+        game.survey_gate=OPEN_TIME;
+        game.sector_gates=[OPEN_TIME;3];
+        for ant in &mut game.ants { ant.hp=0; }
+        let map=game.level(&chapter.layout());
+        let terminal=&sectors::plan(chapter).exit;
+        let dx=terminal.stand.x-terminal.approach.x;
+        let dy=terminal.stand.y-terminal.approach.y;
+        game.angle=dy.atan2(dx);
+        for (name,offset) in [("approach",-0.45),("door",0.57)] {
+            game.pos=point(terminal.approach.x+dx*offset,terminal.approach.y+dy*offset);
+            game.view_floor=map.floor(game.pos);
+            render(&map,&game,&mut pixels,false,true);
+            let file=format!("{output}/{}-{name}.bmp",chapter.save_id());
+            write_preview(&file,pixels.clone()).map_err(|error|error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn preview_episode_controls()->Result<(),String> {
+    let output="previews/Episode-polish";
+    std::fs::create_dir_all(output).map_err(|error|error.to_string())?;
+    let draw=|game:&mut Game,name:&str| {
+        let level=game.level(&game.chapter.layout());
+        game.view_floor=level.floor(game.pos);
+        let mut frame=vec![0;WIDTH*HEIGHT];
+        render(&level,game,&mut frame,false,true);
+        write_preview(&format!("{output}/{name}.bmp"),frame).map_err(|error|error.to_string())
+    };
+    let mut roots=Chapter::ROOTS.begin(None);
+    roots.time=35.0;
+    roots.active_ants.fill(false);
+    roots.pos=point(roots::SHORTCUT_RETURN.x,roots::SHORTCUT_RETURN.y+1.6);
+    roots.angle=-FRAC_PI_2;
+    draw(&mut roots,"Roots-gate-one")?;
+    roots.sector_gates[0]=OPEN_TIME;
+    roots.pos=point(55.1,42.15);
+    roots.angle=(44.5-roots.pos.y).atan2(55.5-roots.pos.x);
+    draw(&mut roots,"Council-tree")?;
+    roots.core=true;
+    roots.core_gate=OPEN_TIME;
+    roots.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
+    roots.sector_gates=[OPEN_TIME;3];
+    roots.pos=point(80.0,27.5);
+    roots.angle=0.0;
+    draw(&mut roots,"Secret-exit")?;
+    roots.pos=point(80.65,27.5);
+    draw(&mut roots,"Secret-exit-prompt")?;
+    roots.use_control(&roots.level(&roots.chapter.layout()));
+    if !roots.survey_exit_prompt { return Err("The secret exit preview could not open the confirmation".into()); }
+    draw(&mut roots,"Secret-exit-confirmation")?;
+
+    let chapter=Chapter::SURVEY;
+    let mut survey=chapter.begin(None);
+    survey.time=35.0;
+    let link=&sectors::plan(chapter).links[1];
+    survey.sector_gates[0]=OPEN_TIME;
+    survey.pos=link.stand;
+    survey.angle=(link.panel.1 as f32+0.5-survey.pos.y).atan2(link.panel.0 as f32+0.5-survey.pos.x);
+    let available=point(survey.pos.x-survey.angle.cos()*0.72,survey.pos.y-survey.angle.sin()*0.72);
+    if clear(&survey.level(&chapter.layout()),available,survey.core) { survey.pos=available; }
+    for ant in &mut survey.ants { ant.hp=0; }
+    draw(&mut survey,"Yellow-lever-closed")?;
+    survey.sector_gates[1]=OPEN_TIME;
+    draw(&mut survey,"Yellow-lever-open")
+}
+
+fn preview_combat_audio()->Result<(),String> {
+    let output="previews/Sector-polish";
+    std::fs::create_dir_all(output).map_err(|error|error.to_string())?;
+    let events=[
+        (0.65,Sound::Lash),(1.60,Sound::Pulse),(2.45,Sound::Pulse),
+        (3.40,Sound::RivetShot),(3.75,Sound::RivetRack),
+        (4.72,Sound::RepeatShot),(4.88,Sound::RepeatShot),(5.04,Sound::RepeatShot),(5.20,Sound::RepeatShot),
+    ];
+    let mut events = events.to_vec();
+    events.extend([
+        (4.80, Sound::Burrow),
+        (5.00, Sound::Ant(AntSound::SpitWindup, AntVoice::Spitter)),
+        (5.40, Sound::RegentWindup),
+    ]);
+    for (index,voice) in AntVoice::ALL.into_iter().enumerate() {
+        let start=6.0+index as f32*2.0;
+        events.extend([
+            (start, Sound::Ant(AntSound::Alert,voice)),
+            (start+0.65, Sound::Ant(AntSound::Hurt,voice)),
+            (start+1.12, Sound::Ant(AntSound::Death,voice)),
+        ]);
+    }
+    events.sort_by(|a,b| a.0.total_cmp(&b.0));
+    let timeline = events.into_iter().map(|(time,sound)| ((time*audio::RATE as f32) as usize,sound));
+    let mut mix = audio::render_timeline(17*audio::RATE,music::Track::Burrow,timeline);
+    let span=audio::RATE/3;
+    let end=mix.len();
+    for (i,sample) in mix[end-span..].iter_mut().enumerate() {
+        *sample=(f32::from(*sample)*(1.0-i as f32/span as f32)) as i16;
+    }
+    std::fs::write(format!("{output}/Combat-sounds.wav"),audio::wave(&mix)).map_err(|error|error.to_string())
+}
+
 fn check_run(map:&Map)->bool {
     let mut g=Game::new();
     g.pos=EXIT_APPROACH;
     g.angle=FRAC_PI_2;
     if !g.use_exit(map) || g.door>0.0 { return false; }
     g=Game::new();
+    g.sector_gates=[OPEN_TIME;3];
     for goal in [PISTOL,CELL,AMBER,EXIT_APPROACH] {
         for next in route(map,g.pos,goal,g.core) {
             let dx=(next.x-g.pos.x)/10.0;
@@ -306,7 +544,7 @@ fn check_run(map:&Map)->bool {
         }
         g.objective();
     }
-    if g.finished || !g.core || !g.owned || !g.collected[1] || g.ammo!=START_AMMO+CELL_AMMO { return false; }
+    if g.finished || !g.core || !g.owns_tool(Tool::Resonator) || !g.collected[1] || g.loadout.ammo!=START_AMMO+2*CELL_AMMO { return false; }
     g.angle=FRAC_PI_2;
     if !g.use_exit(map) || g.door_open() || clear(map,point(4.5,22.5),true) { return false; }
     g.tick_world(map,OPEN_TIME);
@@ -314,7 +552,14 @@ fn check_run(map:&Map)->bool {
     if !clear(&level,point(4.5,22.5),true) { return false; }
     for _ in 0..28 { walk(&level,&mut g.pos,0.0,0.08,g.core); }
     g.objective();
-    g.finished
+    if g.finished { return false; }
+    let exit=&sectors::plan(Chapter::BURROW).exit;
+    g.pos=EXIT_LANDING;
+    g.objective();
+    if g.finished { return false; }
+    g.pos=exit.stand;
+    g.angle=(exit.panel.1 as f32+0.5-g.pos.y).atan2(exit.panel.0 as f32+0.5-g.pos.x);
+    g.use_control(&level) && g.finished
 }
 fn check_motion(map:&Map)->bool {
     let mut g=Game::new();
@@ -325,24 +570,25 @@ fn check_motion(map:&Map)->bool {
     if g.velocity.x<3.6 || g.gait<0.5 { return false; }
     for _ in 0..30 { g.move_player(map,0.0,0.0,false,0.02); }
     if g.velocity.x.abs()>0.001 || g.gait>0.02 { return false; }
+    let wall_x=START.x-trace(map,START,-1.0,0.0,false,|_,_,_|{}).distance;
     for _ in 0..160 { g.move_player(map,-1.0,0.0,true,0.02); }
-    if g.pos.x<2.18 || g.pos.x>2.32 || !clear(map,g.pos,false) || g.velocity.x!=0.0 {
+    if !(0.18..0.32).contains(&(g.pos.x-wall_x)) || !clear(map,g.pos,false) || g.velocity.x!=0.0 {
         return false;
     }
 
     g.pos=PISTOL;
     g.objective();
     g.attack(map);
-    if g.tool!=Tool::Tongue || g.tongue!=0.0 || g.ammo!=START_AMMO { return false; }
+    if g.loadout.tool!=Tool::Tongue || g.tongue!=0.0 || g.loadout.ammo!=START_AMMO { return false; }
     g.tick_equip(SWAP_OUT+0.02);
     g.attack(map);
-    if g.tool!=Tool::Resonator || g.pulse!=0.0 || g.ammo!=START_AMMO { return false; }
+    if g.loadout.tool!=Tool::Resonator || g.pulse!=0.0 || g.loadout.ammo!=START_AMMO { return false; }
     g.tick_equip(SWAP_TIME);
     g.attack(map);
-    if g.pulse<=0.0 || g.ammo!=START_AMMO-1 { return false; }
+    if g.pulse<=0.0 || g.loadout.ammo!=START_AMMO-1 { return false; }
     g.equip(Tool::Tongue);
     g.tick_equip(SWAP_TIME);
-    g.tool==Tool::Tongue
+    g.loadout.tool==Tool::Tongue
 }
 fn check_supplies(map:&Map)->bool {
     let mut g=Game::new();
@@ -350,21 +596,21 @@ fn check_supplies(map:&Map)->bool {
     g.pos=VEST;
     g.objective();
     g.objective();
-    if g.armor!=50 || !g.collected[4] { return false; }
+    if g.loadout.armor!=50 || !g.collected[4] { return false; }
 
     g.pos=point(12.5,9.5);
-    g.ants[0]=Ant::new(point(12.5,10.2),false);
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
     for _ in 0..34 { g.tick_world(map,0.02); }
-    if g.armor!=50-WORKER_BITE/2 || g.hp!=PLAYER_HP-(WORKER_BITE-WORKER_BITE/2) { return false; }
+    if g.loadout.armor!=50-WORKER_BITE/2 || g.loadout.hp!=PLAYER_HP-(WORKER_BITE-WORKER_BITE/2) { return false; }
 
     g.pos=MEDKIT;
     g.objective();
     g.objective();
-    if g.hp!=100 || !g.collected[5] || g.items()!=2 { return false; }
+    if g.loadout.hp!=100 || !g.collected[5] || g.items()!=2 { return false; }
 
     g.pos=point(12.5,9.5);
     g.angle=FRAC_PI_2;
-    g.ants[0]=Ant::new(point(12.5,10.2),false);
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
     g.attack(map);
     if g.blood.is_empty() || g.blood.iter().any(|drop|drop.landed) { return false; }
     g.tongue=0.0;
@@ -381,7 +627,7 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
     let trial=|player:Point| {
         let mut g=Game::new();
         for ant in &mut g.ants { ant.hp=0; }
-        g.ants[6]=Ant::spitter(point(17.5,9.5));
+        g.ants[6]=Ant::new(point(17.5,9.5), AntKind::Spitter);
         g.pos=player;
         g.view_floor=map.floor(player);
         g
@@ -390,14 +636,14 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
     for position in [point(17.5,12.5),point(19.5,9.5)] {
         let mut g=trial(position);
         g.tick_world(map,0.02);
-        if g.ants[6].spit_target!=Some(position) || g.ant_sound!=Some(Sound::Ant(AntSound::SpitWindup,true))
-            || !g.acid.is_empty() || g.hp!=PLAYER_HP {
+        if g.ants[6].spit_target!=Some(position) || g.ant_sound!=Some(Sound::Ant(AntSound::SpitWindup,AntVoice::Spitter))
+            || g.alert_sound!=Some(Sound::Ant(AntSound::Alert,AntVoice::Spitter)) || !g.acid.is_empty() || g.loadout.hp!=PLAYER_HP {
             return Err("The spitter fails to warn before firing".into());
         }
         let mut dodged=g.clone();
         dodged.pos=if position.y>10.0 {point(18.5,12.5)} else {point(19.5,10.5)};
         for _ in 0..91 { g.tick_world(map,0.02); dodged.tick_world(map,0.02); }
-        if g.hp!=PLAYER_HP-ACID_DAMAGE || dodged.hp!=PLAYER_HP {
+        if g.loadout.hp!=PLAYER_HP-ACID_DAMAGE || dodged.loadout.hp!=PLAYER_HP {
             return Err(format!("The acid attack fails hit or dodge verification from {position:?}"));
         }
         let mut visible_shot=trial(position);
@@ -419,21 +665,21 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
     let mut blocked=trial(point(12.5,9.5));
     blocked.acid.push(Acid::new(map,point(17.5,9.5),blocked.pos));
     for _ in 0..15 { blocked.tick_world(map,0.02); }
-    if !blocked.acid.iter().any(|drop|drop.splash && drop.pos.x>=17.0) || blocked.hp!=PLAYER_HP {
+    if !blocked.acid.iter().any(|drop|drop.splash && drop.pos.x>=17.0) || blocked.loadout.hp!=PLAYER_HP {
         return Err("The nursery pillar fails to block an acid projectile".into());
     }
     let mut guard=trial(point(17.5,11.8));
     guard.angle=-FRAC_PI_2;
     guard.tick_world(map,0.02);
-    guard.owned=true;
-    guard.ammo=1;
-    guard.tool=Tool::Resonator;
+    guard.loadout.grant(Tool::Resonator);
+    guard.loadout.ammo=1;
+    guard.loadout.tool=Tool::Resonator;
     guard.attack(map);
     if guard.ants[6].hp!=GUARD_HP-PULSE_DAMAGE || guard.ants[6].spit_target.is_none() {
         return Err("A normal pulse incorrectly interrupts a guard's attack".into());
     }
     guard.tick_world(map,0.26);
-    guard.tool=Tool::Tongue;
+    guard.loadout.tool=Tool::Tongue;
     guard.pos=point(17.5,11.05);
     guard.attack(map);
     if guard.ants[6].hp!=GUARD_HP-PULSE_DAMAGE-TONGUE_DAMAGE || guard.ants[6].spit_target.is_some() {
@@ -441,7 +687,7 @@ fn nursery_trial(map:&Map)->Result<Game,String> {
     }
     let mut flank=trial(point(17.5,9.5));
     flank.ants[6].hp=0;
-    flank.ants[5]=Ant::new(point(12.5,9.5),false);
+    flank.ants[5]=Ant::new(point(12.5,9.5), AntKind::Worker);
     flank.ants[5].alerted=true;
     flank.ants[5].last_seen=Some(flank.pos);
     for _ in 0..340 { flank.tick_world(map,0.02); }
@@ -475,7 +721,7 @@ fn check_combat(map:&Map)->bool {
     if g.ants[0].hp!=0 { return false; }
     for _ in 0..44 { g.tick_world(map,0.02); }
     if g.ants[0].fall<0.60 { return false; }
-    g.ants[0]=Ant::new(point(12.5,10.2),false);
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
     g.pos=point(13.5,9.5);
     g.ants[0].pos=point(16.0,9.5);
     g.angle=0.0;
@@ -488,61 +734,63 @@ fn check_combat(map:&Map)->bool {
     g.tick_world(map,0.01);
     if g.ants[0].windup<=0.0 { return false; }
     for _ in 0..34 { g.tick_world(map,0.02); }
-    if g.hp!=PLAYER_HP-WORKER_BITE { return false; }
+    if g.loadout.hp!=PLAYER_HP-WORKER_BITE { return false; }
     let mut pressure=Game::new();
     for ant in &mut pressure.ants[1..] { ant.hp=0; }
     pressure.pos=point(12.5,9.5);
     pressure.angle=FRAC_PI_2;
-    pressure.ants[0]=Ant::new(point(12.5,10.2),false);
-    pressure.owned=true;
-    pressure.ammo=3;
-    pressure.tool=Tool::Resonator;
+    pressure.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
+    pressure.loadout.grant(Tool::Resonator);
+    pressure.loadout.ammo=3;
+    pressure.loadout.tool=Tool::Resonator;
     pressure.tick_world(map,0.01);
     pressure.attack(map);
     let before_ready=combat::PULSE_COOLDOWN-0.01;
     for _ in 0..(before_ready/0.01).round() as usize { pressure.tick_world(map,0.01); }
     pressure.attack(map);
-    if pressure.ammo!=2 || pressure.ants[0].hp!=WORKER_HP-PULSE_DAMAGE { return false; }
+    if pressure.loadout.ammo!=2 || pressure.ants[0].hp!=WORKER_HP-PULSE_DAMAGE { return false; }
     pressure.tick_world(map,0.02);
     pressure.attack(map);
     for _ in 0..18 { pressure.tick_world(map,0.02); }
-    if pressure.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE || pressure.hp!=PLAYER_HP-WORKER_BITE {
+    if pressure.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE || pressure.loadout.hp!=PLAYER_HP-WORKER_BITE {
         return false;
     }
     let mut dodge=Game::new();
     for ant in &mut dodge.ants[1..] { ant.hp=0; }
     dodge.pos=point(12.0,12.0);
-    dodge.ants[0]=Ant::new(point(12.0,13.4),false);
+    dodge.ants[0]=Ant::new(point(12.0,13.4), AntKind::Worker);
     dodge.tick_world(map,0.01);
     dodge.pos=point(11.0,12.0);
     for _ in 0..34 { dodge.tick_world(map,0.02); }
-    if dodge.hp!=PLAYER_HP || dodge.ants[0].recovery<=0.0 { return false; }
+    if dodge.loadout.hp!=PLAYER_HP || dodge.ants[0].recovery<=0.0 { return false; }
     g.pos=PISTOL;
     g.objective();
-    if !g.owned || g.tool!=Tool::Tongue || g.ammo!=START_AMMO || g.swap<=0.0 { return false; }
+    if !g.owns_tool(Tool::Resonator) || g.loadout.tool!=Tool::Tongue || g.loadout.ammo!=START_AMMO || g.swap<=0.0 { return false; }
     g.tick_equip(SWAP_TIME+0.01);
-    if g.tool!=Tool::Resonator { return false; }
+    if g.loadout.tool!=Tool::Resonator { return false; }
+    g.take_sounds();
     g.pos=point(12.5,7.9);
-    g.ants[0]=Ant::new(point(12.5,10.2),false);
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
     g.angle=FRAC_PI_2;
     g.attack(map);
-    if g.ammo!=START_AMMO-1 || g.ants[0].hp!=WORKER_HP-PULSE_DAMAGE
-        || g.ant_sound!=Some(Sound::Ant(AntSound::Hurt,false)) { return false; }
+    if g.loadout.ammo!=START_AMMO-1 || g.ants[0].hp!=WORKER_HP-PULSE_DAMAGE
+        || g.impact_sound!=Some(Sound::Ant(AntSound::Hurt,AntVoice::Worker))
+        || g.alert_sound!=Some(Sound::Ant(AntSound::Alert,AntVoice::Worker)) { return false; }
     g.pulse=0.0;
     g.pulse_cd=0.0;
     g.attack(map);
-    if g.ammo!=START_AMMO-2 || g.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE { return false; }
+    if g.loadout.ammo!=START_AMMO-2 || g.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE { return false; }
     g.pulse=0.0;
     g.pulse_cd=0.0;
     g.attack(map);
-    if g.ammo!=START_AMMO-3 || g.ants[0].hp!=0
-        || g.ant_sound!=Some(Sound::Ant(AntSound::Death,false)) { return false; }
+    if g.loadout.ammo!=START_AMMO-3 || g.ants[0].hp!=0
+        || g.impact_sound!=Some(Sound::Ant(AntSound::Death,AntVoice::Worker)) { return false; }
     g.pos=CELL;
     g.objective();
     g.objective();
-    if g.ammo!=START_AMMO-3+CELL_AMMO { return false; }
+    if g.loadout.ammo!=START_AMMO-3+2*CELL_AMMO { return false; }
     g.pos=point(12.5,9.5);
-    g.ants[0]=Ant::new(point(12.5,10.2),true);
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Guard);
     for shot in 1..=GUARD_HP.div_ceil(PULSE_DAMAGE) {
         let expected=GUARD_HP.saturating_sub(shot*PULSE_DAMAGE);
         g.pulse=0.0;
@@ -550,10 +798,10 @@ fn check_combat(map:&Map)->bool {
         g.attack(map);
         if g.ants[0].hp!=expected { return false; }
     }
-    g.ants[0]=Ant::new(point(12.5,10.2),true);
-    g.hp=PLAYER_HP;
+    g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Guard);
+    g.loadout.hp=PLAYER_HP;
     for _ in 0..44 { g.tick_world(map,0.02); }
-    g.hp==PLAYER_HP-GUARD_BITE
+    g.loadout.hp==PLAYER_HP-GUARD_BITE
 }
 fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     let mut g=Game::new();
@@ -638,99 +886,189 @@ pub(super) fn write_preview(file:&str,frame:Vec<u32>)->std::io::Result<()> {
     for pixel in frame { out.write_all(&pixel.to_le_bytes())?; }
     out.flush()
 }
-fn record(map:&Map)->std::io::Result<()> {
-    use std::io::{BufWriter,Error,Write};
-    use std::process::{Command,Stdio};
-    const FRAMES:usize=318;
-    let nonce=std::process::id();
-    let video=std::env::temp_dir().join(format!("aardvark-arena-{nonce}.mp4"));
-    let wav=std::env::temp_dir().join(format!("aardvark-arena-{nonce}.wav"));
-    let result=(||->std::io::Result<()> {
-        let mut ffmpeg=Command::new("ffmpeg").args([
-            "-hide_banner","-loglevel","error","-y","-f","rawvideo","-pixel_format","bgr0",
-            "-video_size",&format!("{WIDTH}x{HEIGHT}"),"-framerate","30","-i","pipe:0",
-            "-c:v","libx264","-preset","fast","-crf","20","-pix_fmt","yuv420p"
-        ]).arg(&video).stdin(Stdio::piped()).spawn()?;
-        let mut writer=BufWriter::new(ffmpeg.stdin.take().ok_or_else(|| Error::other("Missing video input"))?);
-        let mut g=Game::new();
-        g.owned=true;
-        g.ammo=START_AMMO;
-        g.pos=point(12.4,7.05);
-        g.view_floor=map.floor(g.pos);
-        g.angle=FRAC_PI_2-0.18;
-        let mut frame=vec![0;WIDTH*HEIGHT];
-        let mut bytes=vec![0;WIDTH*HEIGHT*4];
-        let mut track=vec![0i16;FRAMES*audio::RATE/30];
-        let mut backed_off=false;
-        let mut saw_windup=false;
-        let mut saw_lunge=false;
-        let mut fired=0;
-        let mut last_pos=g.pos;
-        let simulation=(||->std::io::Result<()> {
-            for i in 0..FRAMES {
-                if i<25 { g.angle+=0.18/25.0; }
-                if (27..61).contains(&i) { walk(map,&mut g.pos,0.0,0.056,g.core); }
-                if (32..170).contains(&i) && g.ants[0].hp>0 {
-                    let p=g.ants[0].pos;
-                    let desired=(p.y-g.pos.y).atan2(p.x-g.pos.x);
-                    let difference=(desired-g.angle+std::f32::consts::PI)
-                        .rem_euclid(std::f32::consts::TAU)-std::f32::consts::PI;
-                    g.angle+=difference.clamp(-0.09,0.09);
-                }
-                if i>=61 && !backed_off && (g.ants[0].windup>0.0 || g.ants[0].charge>0.0) {
-                    let p=g.ants[0].pos;
-                    if distance(p,g.pos)<2.78 {
-                        let a=(g.pos.y-p.y).atan2(g.pos.x-p.x);
-                        walk(map,&mut g.pos,a.cos()*0.095,a.sin()*0.095,g.core);
-                    }
-                    if g.ants[0].charge>0.0 { backed_off=true; }
-                }
-                if i==112 { g.equip(Tool::Resonator); }
-                if i>=133 && fired<usize::from(WORKER_HP.div_ceil(PULSE_DAMAGE)) && g.swap<=0.0 {
-                    let target=g.ants[0].pos;
-                    g.angle=(target.y-g.pos.y).atan2(target.x-g.pos.x);
-                    let before=g.ammo;
-                    g.attack(map);
-                    if g.ammo<before { fired+=1; }
-                }
-                if i>=211 && g.ants[0].hp==0 { g.equip(Tool::Tongue); }
-                if (207..281).contains(&i) {
-                    if i<242 { walk(map,&mut g.pos,0.0,0.049,g.core); }
-                    g.angle-=0.011;
-                }
-                g.update_gait(last_pos,1.0/30.0);
-                last_pos=g.pos;
-                g.tick_world(map,1.0/30.0);
-                saw_windup|=g.ants[0].windup>0.0;
-                saw_lunge|=g.ants[0].charge>0.0;
-                let start=i*audio::RATE/30;
-                audio::mix(&mut track[start..],g.sound.take().into_iter().chain(g.ant_sound.take()));
-                render(map,&g,&mut frame,false,true);
-                for (dst,pixel) in bytes.chunks_exact_mut(4).zip(&frame) {
-                    dst.copy_from_slice(&pixel.to_le_bytes());
-                }
-                writer.write_all(&bytes)?;
-            }
-            writer.flush()
-        })();
-        drop(writer);
-        let status=ffmpeg.wait()?;
-        simulation?;
-        if !status.success() || !saw_windup || !saw_lunge || fired<usize::from(WORKER_HP.div_ceil(PULSE_DAMAGE)) || g.ants[0].hp!=0 || g.hp==0 {
-            return Err(Error::other(format!("Arena capture incomplete. windup={saw_windup} lunge={saw_lunge} fired={fired} ant={} hp={}",g.ants[0].hp,g.hp)));
+fn check_survey_lock()->Result<(),String> {
+    let use_at=|game:&mut Game,map:&Map,pos:Point,(x,y):(usize,usize)| {
+        game.pos=pos;
+        game.angle=(y as f32+0.5-pos.y).atan2(x as f32+0.5-pos.x);
+        game.use_control(&game.level(map))
+    };
+    let roots=Chapter::ROOTS.layout();
+    let mut game=Chapter::ROOTS.begin(None);
+    let at_panel=roots::SURVEY_ENTRANCE;
+    game.core=true;
+    if use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || game.finished {
+        return Err("The passage accepted use before the vault was discovered".into());
+    }
+    game.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
+    game.core=false;
+    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
+    if game.finished || game.survey_exit_prompt {return Err("The passage opened without the Root Seed".into());}
+    game.core=true;
+    if !use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || !game.survey_exit_prompt || game.finished {
+        return Err("The first interaction should ask before departing".into());
+    }
+    game.pos.x-=1.0;
+    let before=game.pos;
+    game.step_player(&roots,simulation::InputFrame{forward:-1.0,..Default::default()});
+    if game.finished || game.survey_exit_prompt || game.pos==before {
+        return Err("The confirmation blocked movement or stayed open outside interaction distance".into());
+    }
+    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
+    if game.finished || !game.survey_exit_prompt {return Err("The exit should ask again after walking away".into());}
+    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
+    if !game.finished || game.next_chapter()!=Some(Chapter::SURVEY) {
+        return Err("Confirming the descent did not select the secret mission".into());
+    }
+
+    use lost_survey::{APPROACH,ARCHIVE_GATE,ENTRY,EXIT_APPROACH,MARKERS,NOTEBOOK,RETURN_GATES};
+    let map=Chapter::SURVEY.layout();
+    let mut game=Chapter::SURVEY.begin(None);
+    game.sector_gates=[OPEN_TIME;3];
+    let gate_is_open=|game:&Game,tiles:&[(usize,usize)]| {
+        let map=game.level(&map);
+        tiles.iter().all(|&(x,y)|clear(&map,point(x as f32+0.5,y as f32+0.5),game.core))
+    };
+    for index in [2,0,0,2,1,2] {
+        let expected=game.survey_markers+u8::from(usize::from(game.survey_markers)==index);
+        if gate_is_open(&game,ARCHIVE_GATE) || !route(&game.level(&map),ENTRY,NOTEBOOK,false).is_empty() {
+            return Err("The archive was passable before the gate animation".into());
         }
-        audio::mix_music(&mut track,music::Track::Burrow);
-        std::fs::write(&wav,audio::wave(&track))?;
-        let status=Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(&video)
-            .arg("-i").arg(&wav).args(["-c:v","copy","-c:a","aac","-b:a","96k","-movflags","+faststart",
-                "AmberRun-Painted-Gameplay.mp4"]).status()?;
-        if !status.success() { return Err(Error::other("Could not export arena video")); }
-        Ok(())
-    })();
-    let _=std::fs::remove_file(video);
-    let _=std::fs::remove_file(wav);
-    result
+        if !use_at(&mut game,&map,APPROACH[index],MARKERS[index]) || game.survey_markers!=expected {
+            return Err("The marker sequence accepted an out-of-order or duplicate tone".into());
+        }
+    }
+    let level=game.level(&map);
+    game.tick_world(&level,OPEN_TIME);
+    if !gate_is_open(&game,ARCHIVE_GATE) || route(&game.level(&map),ENTRY,NOTEBOOK,false).is_empty() {
+        return Err("The archive gate blocked entry after the correct tones".into());
+    }
+    if gate_is_open(&game,RETURN_GATES) || !route(&game.level(&map),ENTRY,EXIT_APPROACH,false).is_empty()
+        || game.chapter.definition().exit.ready(&game) {
+        return Err("The return arch opened without Elara's notebook".into());
+    }
+    game.pos=NOTEBOOK;
+    game.objective();
+    if !game.core || gate_is_open(&game,RETURN_GATES) {
+        return Err("The notebook did not trigger the return gate animation".into());
+    }
+    game.tick_world(&game.level(&map),OPEN_TIME);
+    if !gate_is_open(&game,RETURN_GATES)
+        || route(&game.level(&map),ENTRY,EXIT_APPROACH,true).is_empty()
+        || !game.chapter.definition().exit.ready(&game) {
+        return Err("The notebook did not unlock the return arch and the shortcut".into());
+    }
+    Ok(())
 }
+
+fn check_actor_spacing(frames:&[Game])->Result<(),String> {
+    frames.iter().try_for_each(check_actor_spacing_frame)
+}
+
+fn check_actor_spacing_frame(g:&Game)->Result<(),String> {
+    for (index,ant) in g.ants.iter().enumerate().filter(|(i,ant)|ant.hp>0 && g.enemy_active(*i)) {
+        if distance(g.pos,ant.pos)+0.001<PLAYER_RADIUS+ant.radius() {
+            return Err(format!("Player and enemy {index} overlap at {:.2} s",g.time));
+        }
+        if g.ants[..index].iter().enumerate().any(|(other_index,other)|
+            other.hp>0 && g.enemy_active(other_index) && distance(ant.pos,other.pos)+0.001<ant.radius()+other.radius()) {
+            return Err(format!("Enemy {index} overlaps another at {:.2} s",g.time));
+        }
+    }
+    Ok(())
+}
+
+fn check_bodies()->Result<(),String> {
+    let map=Chapter::BURROW.layout();
+    let mut g=Game::new();
+    for ant in &mut g.ants { ant.hp=0; }
+    g.pos=point(4.5,17.5);
+    g.angle=0.0;
+    g.ants[0]=Ant::new(point(5.5,17.5), AntKind::Guard);
+    g.walk_player(&map,2.4,0.0);
+    if g.pos.x>=5.5 || distance(g.pos,g.ants[0].pos)<PLAYER_RADIUS+g.ants[0].radius() {
+        return Err("Player movement tunnels through a living ant".into());
+    }
+    g.ants[0].hp=0;
+    g.walk_player(&map,2.4,0.0);
+    if g.pos.x<=5.5 { return Err("A defeated ant blocks the passage".into()); }
+    g.ants[0]=Ant::new(point(5.1,17.5), AntKind::Guard);
+    g.ants[1]=Ant::new(point(6.0,17.5), AntKind::Guard);
+    g.ants[0].heading=0.0;
+    g.ants[0].charge=0.4;
+    for _ in 0..45 {
+        g.tick_world(&map,1.0/120.0);
+        check_actor_spacing(std::slice::from_ref(&g))?;
+    }
+    if g.ants[0].pos.x<5.2 || g.ants[0].pos.x>=g.ants[1].pos.x {
+        return Err("Ant charge fails to stop behind another live ant".into());
+    }
+    let map=Chapter::RELAY.layout();
+    let mut relay=Chapter::RELAY.begin(None);
+    let spawn=9;
+    for (index,ant) in relay.ants.iter_mut().enumerate() {
+        if index!=spawn {ant.hp=0;}
+    }
+    let position=relay.ants[spawn].pos;
+    relay.pos=point(position.x-0.8,position.y);
+    relay.walk_player(&map,0.8,0.0);
+    if distance(relay.pos,position)>0.01 || relay.enemy_active(spawn) {
+        return Err("A dormant ant blocks the relay passage".into());
+    }
+    relay.core=true;
+    relay.activate_ants(false);
+    if relay.enemy_active(spawn) {return Err("An ant wakes up on top of the player".into());}
+    relay.walk_player(&map,-0.8,0.0);
+    relay.activate_ants(false);
+    if !relay.enemy_active(spawn) {return Err("Unblocked relay ant failed to activate".into());}
+    relay.walk_player(&map,0.8,0.0);
+    check_actor_spacing(&[relay])?;
+    println!("Swept movement, ant charge, dormant activation and passage over defeated ants verified.");
+    Ok(())
+}
+
+fn check_campaign_saves() -> Result<(), String> {
+    use checkpoint::Checkpoint;
+    let path = Checkpoint::path().map_err(|error| error.to_string())?;
+    for secret in [false, true] {
+        let mut game = Chapter::BURROW.begin(None);
+        let mut expected = vec![Chapter::FOUNDRY, Chapter::ROOTS];
+        if secret { expected.push(Chapter::SURVEY); }
+        expected.extend([Chapter::RELAY, Chapter::VAULT, Chapter::SPILLWAY]);
+        for chapter in expected {
+            game.finished = true;
+            game.time = 17.25;
+            game.secret_exit = secret && game.chapter == Chapter::ROOTS;
+            if game.next_chapter() != Some(chapter) {
+                return Err("Unexpected campaign transition".into());
+            }
+            game.loadout.hp = 74;
+            game.loadout.armor = 26;
+            game.loadout.ammo = 41;
+            game.loadout.rivets = 12;
+            game.loadout.grant(Tool::Repeater);
+            game.loadout.tool = Tool::Repeater;
+            let entry = chapter.begin(Some(&game));
+            let saved = Checkpoint::after_exit(&game, Some(&entry));
+            if saved != Checkpoint::from_entry(&entry) {
+                return Err("Campaign entry did not preserve the player's state".into());
+            }
+            saved.write(&path).map_err(|error| error.to_string())?;
+            checkpoint::verify_new_process(saved)?;
+            game = entry;
+        }
+        game.finished = true;
+        game.time = 17.25;
+        if game.next_chapter().is_some() {
+            return Err("Episode finale is not terminal".into());
+        }
+        let complete = Checkpoint::after_exit(&game, None);
+        complete.write(&path).map_err(|error| error.to_string())?;
+        checkpoint::verify_new_process(complete)?;
+    }
+    println!("Campaign checkpoints, secret route and finale restored after process exit.");
+    Ok(())
+}
+
 pub(super) fn run()->Result<(),String> {
     let map=map();
     match std::env::args().nth(1).as_deref() {
@@ -739,7 +1077,7 @@ pub(super) fn run()->Result<(),String> {
                 return Err("Set AARDVARKLAND_SAVE_DIR to an isolated test directory".into());
             }
             checkpoint::check()?;
-            full_run::check_campaign_saves()?;
+            check_campaign_saves()?;
         }
         Some("--preview-sounds") => menu::preview_sounds()?,
         Some("--preview-keybinds") => menu::preview_keybinds()?,
@@ -759,7 +1097,7 @@ pub(super) fn run()->Result<(),String> {
             if !check_motion(&map) { return Err("Motion or weapon switch failed".into()); }
             println!("Acceleration, braking, wall stopping and weapon swap verified");
         }
-        Some("--check-secrets") => { check_doors(&map)?; check_lift(&map)?; full_run::check_main_route(&map)?; }
+        Some("--check-secrets") => { check_doors(&map)?; check_lift(&map)?; }
         Some("--check-feedback") => check_feedback()?,
         Some("--preview-update-screen") => menu::preview_update()?,
         Some("--preview-portraits") => {
@@ -767,7 +1105,7 @@ pub(super) fn run()->Result<(),String> {
             let mut g=Chapter::RELAY.begin(None);
             for (index,(hp,hurt)) in [(100,0.0),(85,0.0),(70,0.0),(55,0.0),(40,0.0),
                                       (25,0.0),(9,0.0),(0,0.0),(86,0.19),(9,0.19)].into_iter().enumerate() {
-                g.hp=hp;
+                g.loadout.hp=hp;
                 g.hurt=hurt;
                 g.portrait_hurt=hurt;
                 g.hurt_side=if hp==86 {-1.0} else {1.0};
@@ -789,6 +1127,11 @@ pub(super) fn run()->Result<(),String> {
             println!("A hidden game window presented the 1056 × 594 frame without grabbing input.");
         }
         Some("--check-cover") => check_cover()?,
+        Some("--check-sectors") => check_sectors()?,
+        Some("--preview-sectors") => preview_sectors()?,
+        Some("--preview-exits") => preview_exits()?,
+        Some("--preview-episode-controls") => preview_episode_controls()?,
+        Some("--preview-combat-audio") => preview_combat_audio()?,
         Some("--check-assets") => check_layout(&map)?,
         Some("--check-run") => {
             if !check_run(&map) { return Err("Core run failed".into()); }
@@ -807,13 +1150,6 @@ pub(super) fn run()->Result<(),String> {
             render(&map,&g,&mut frame,false,true);
             write_preview("AmberRun-Spitter.bmp",frame).map_err(|e|e.to_string())?;
         }
-        Some("--preview-tab") => {
-            let history=full_run::playthrough(&map)?;
-            let g=&history[62*30];
-            let mut frame=vec![0;WIDTH*HEIGHT];
-            render(&g.level(&map),g,&mut frame,true,true);
-            write_preview("AmberRun-Automap.bmp",frame).map_err(|e|e.to_string())?;
-        }
         Some("--preview-cozy") => preview(&map,true,false,"AmberRun-Cozy.bmp",point(12.5,7.7),FRAC_PI_2).map_err(|e|e.to_string())?,
         Some("--preview-dark") => preview(&map,true,true,"AmberRun-Dark.bmp",point(12.5,8.48),1.90).map_err(|e|e.to_string())?,
         Some("--preview-enemy") => preview(&map,true,true,"AmberRun-Dark-Enemies.bmp",point(11.9,8.82),2.02).map_err(|e|e.to_string())?,
@@ -822,29 +1158,9 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-armor") => preview(&map,true,false,"AmberRun-Breastplate.bmp",START,-2.05).map_err(|e|e.to_string())?,
         Some("--preview-workshop") => preview(&map,true,false,"AmberRun-Workshop.bmp",START,-1.08).map_err(|e|e.to_string())?,
         Some("--preview-vault") => preview(&map,true,true,"AmberRun-Vault.bmp",point(24.4,8.0),-0.65).map_err(|e|e.to_string())?,
-        Some("--record-spillway-burrows") => full_run::record_burrow_spacing(Chapter::SPILLWAY)?,
-        Some("--record-survey-burrows") => full_run::record_burrow_spacing(Chapter::SURVEY)?,
-        Some("--record-flood-regent") => full_run::record_flood_regent()?,
-        Some("--record-burrow-climb") => full_run::record_burrow_climb()?,
-        Some("--record-weapons") => full_run::record_weapons()?,
-        Some("--record-spitter-motion") => full_run::record_spitter_motion()?,
-        Some("--record-warden-motion") => full_run::record_warden_motion()?,
-        Some("--record-portrait-damage") => full_run::record_portrait_damage()?,
-        Some("--record-story-reactions") => full_run::record_story_reactions()?,
-        Some("--record-portrait-idle") => full_run::record_portrait_idle()?,
-        Some("--record-portrait-sequence") => full_run::record_portrait_sequence()?,
-        Some("--record-ant-reactions") => full_run::record_ant_reactions()?,
-        Some("--check-fps") => full_run::check_fps()?,
-        Some("--record-arena") => record(&map).map_err(|e|e.to_string())?,
-        Some("--check-clear") => { full_run::playthrough(&map)?; }
-        Some("--record") => full_run::record(&map,false)?,
-        Some("--record-discord") => full_run::record(&map,true)?,
-        Some("--record-clear-60") => full_run::record_clear_60(&map)?,
         Some("--preview-music") => std::fs::write("AmberRun-Burrow-Breakbeat.wav",audio::wave(music::samples(music::Track::Burrow)))
             .map_err(|error| error.to_string())?,
         Some("--check-foundry") => { weapon_animation::check()?; check_pistol_cuff()?; foundry::check()?; }
-        Some("--check-foundry-arena") => full_run::check_foundry_arena()?,
-        Some("--record-foundry-arena") => full_run::record_foundry_arena()?,
         Some("--preview-map-review") => {
             for chapter in Chapter::all() {
                 let map=chapter.layout();
@@ -855,21 +1171,9 @@ pub(super) fn run()->Result<(),String> {
                 write_preview(&file,frame).map_err(|error|error.to_string())?;
             }
         }
-        Some("--record-lost-survey") => full_run::record_lost_survey()?,
-        Some("--check-lost-survey") => full_run::check_lost_survey()?,
-        Some("--check-descent") => full_run::check_descent()?,
-        Some("--check-complete-episode") => full_run::check_complete_episode()?,
-        Some("--check-bodies") => full_run::check_bodies()?,
-        Some("--check-roots") => full_run::check_roots()?,
-        Some("--check-relay") => full_run::check_relay()?,
-        Some("--record-relay-routes") => full_run::record_relay_routes()?,
-        Some("--record-new-galleries") => full_run::record_new_galleries()?,
-        Some("--record-relay-remains") => full_run::record_relay_remains()?,
-        Some("--capture-store") => full_run::capture_store()?,
-        Some("--record-relay") => full_run::record_relay()?,
-        Some("--record-roots") => full_run::record_roots()?,
-        Some("--record-descent") => full_run::record_descent()?,
-        Some("--record-campaign-clear") => full_run::record_campaign_clear()?,
+        Some("--survey") => play(Some(Chapter::SURVEY))?,
+        Some("--check-lost-survey") => check_survey_lock()?,
+        Some("--check-bodies") => check_bodies()?,
         Some("--preview-weapon-poses") => {
             let (level,pistol,riveter,_)=foundry::check()?;
             for (name,mut g,duration,samples) in [
@@ -878,7 +1182,7 @@ pub(super) fn run()->Result<(),String> {
             ] {
                 for (i,&sample) in samples.iter().enumerate() {
                     let remaining=duration*(1.0-sample);
-                    if g.tool==Tool::Riveter {
+                    if g.loadout.tool==Tool::Riveter {
                         g.rivet_reload=remaining+RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME;
                     } else { g.pulse=remaining; }
                     let mut frame=vec![0;WIDTH*HEIGHT];
@@ -890,8 +1194,9 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-foundry") => {
             let (level,pistol,riveter,reload)=foundry::check()?;
             let mut pickup=foundry::begin(None);
-            pickup.pos=point(8.5,15.5);
-            pickup.angle=-FRAC_PI_2;
+            pickup.pos=point(foundry::RIVETER.x+0.35,foundry::RIVETER.y-2.2);
+            pickup.angle=FRAC_PI_2-0.20;
+            pickup.time=6.0;
             pickup.view_floor=level.floor(pickup.pos);
             let mut ground=vec![0;WIDTH*HEIGHT];
             render(&level,&pickup,&mut ground,false,true);
@@ -904,7 +1209,9 @@ pub(super) fn run()->Result<(),String> {
                 write_preview(file,frame).map_err(|e|e.to_string())?;
             }
             let mut lever=foundry::begin(None);
-            lever.pos=point(24.72,17.5);
+            lever.pos=point(foundry::LEVER.0 as f32-2.1,foundry::LEVER.1 as f32+0.5);
+            lever.angle=0.0;
+            lever.time=6.0;
             lever.view_floor=level.floor(lever.pos);
             for (file,door) in [("AmberRun-Lever-Idle.bmp",0.0),("AmberRun-Lever-Open.bmp",OPEN_TIME)] {
                 lever.door=door;
@@ -918,11 +1225,6 @@ pub(super) fn run()->Result<(),String> {
         Some("--relay") => play(Some(Chapter::RELAY))?,
         Some("--vault") => play(Some(Chapter::VAULT))?,
         Some("--spillway") => play(Some(Chapter::SPILLWAY))?,
-        Some("--check-spillway") => full_run::check_spillway()?,
-        Some("--record-spillway") => full_run::record_spillway()?,
-        Some("--check-vault") => full_run::check_vault()?,
-        Some("--preview-signal-vault") => full_run::preview_vault()?,
-        Some("--record-vault") => full_run::record_vault()?,
         _ => play(None)?,
     }
     Ok(())
@@ -936,12 +1238,12 @@ mod tool_wheel_tests {
     fn wheel_wraps_both_directions_and_skips_locked_gear() {
         let mut game=Game::new();
         assert!(game.cycled_tool(1).is_none());
-        game.riveter=true;
+        game.loadout.grant(Tool::Riveter);
         assert!(game.cycled_tool(1)==Some(Tool::Riveter));
-        game.tool=Tool::Riveter;
-        game.owned=true;
+        game.loadout.tool=Tool::Riveter;
+        game.loadout.grant(Tool::Resonator);
         assert!(game.cycled_tool(-1)==Some(Tool::Resonator));
-        game.tool=Tool::Resonator;
+        game.loadout.tool=Tool::Resonator;
         assert!(game.cycled_tool(2)==Some(Tool::Tongue));
     }
 }

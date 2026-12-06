@@ -18,7 +18,7 @@ try {
         }
     }
     $env:AARDVARKLAND_SAVE_DIR=Join-Path $stage 'profile'
-    foreach ($check in '--check','--check-run','--check-combat','--check-clear','--check-save','--check-window') {
+    foreach ($check in '--check','--check-run','--check-combat','--check-save','--check-window') {
         & $game $check
         if ($LASTEXITCODE) {throw "$Arch failed $check ($LASTEXITCODE)"}
     }

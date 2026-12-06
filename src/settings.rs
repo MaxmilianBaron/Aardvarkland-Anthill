@@ -1,4 +1,5 @@
 use std::{io,path::{Path,PathBuf}};
+use crate::weapons::Tool;
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Action {
@@ -12,21 +13,11 @@ impl Action {
         Self::Sprint,Self::Interact,Self::Map,Self::Restart,Self::Tongue,Self::Resonator,
         Self::Riveter,Self::Music,Self::Repeater,
     ];
-    pub const WEAPONS:&[Self]=&[Self::Tongue,Self::Resonator,Self::Riveter,Self::Repeater];
-
-    pub(super) fn weapon(self)->Option<crate::Tool> {
-        match self {
-            Self::Tongue=>Some(crate::Tool::Tongue),
-            Self::Resonator=>Some(crate::Tool::Resonator),
-            Self::Riveter=>Some(crate::Tool::Riveter),
-            Self::Repeater=>Some(crate::Tool::Repeater),
-            _=>None,
-        }
-    }
+    pub const WEAPONS:&[Self]=&Tool::bindings();
 
     pub fn label(self)->&'static str {
         ["Move forward","Move backward","Strafe left","Strafe right","Turn left","Turn right",
-         "Sprint","Doors and levers","Automap","Restart map","Equip tongue","Equip Resonator",
+         "Sprint","Interact","Automap","Restart map","Equip tongue","Equip Resonator",
          "Equip Riveter","Toggle music","Equip Repeater"][self as usize]
     }
     fn id(self) -> &'static str {
@@ -139,6 +130,15 @@ pub fn key_name(code:usize)->String {
     }.to_owned()
 }
 
+pub(super) fn gear_key_name(code:usize)->String {
+    match code {
+        16=>"Shf",32=>"Spc",33=>"PgUp",34=>"PgDn",37=>"Left",39=>"Rght",
+        45=>"Ins",46=>"Del",
+        96..=105=>return format!("N{}",code-96),
+        _=>return key_name(code),
+    }.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,7 +162,6 @@ mod tests {
         }
         let decoded=Settings::parse(&settings.encode()).unwrap();
         for (&action,key) in Action::WEAPONS.iter().zip([b'J',b'K',b'L',b'M']) {
-            assert!(action.weapon().is_some());
             assert_eq!(decoded.key(action),usize::from(key));
         }
     }

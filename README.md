@@ -6,7 +6,7 @@
 
 <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
 
-A single-player retro FPS set beneath Aardvarkland. Follow the missing signals through six campaign maps, find the hidden passage to Elara’s Lost Survey, and face the Flood Regent in The Last Spillway. Your health, armor, and gear carry into the next map.
+A single-player retro FPS set beneath Aardvarkland. Follow the missing signals through six campaign maps, find the hidden passage to Elara’s Lost Survey, and face the Flood Regent in The Last Spillway. Your health, armor, and gear carry into the next map. The current source adds the torchlit stone halls of `Ancient Burrow`, climbable stairs, lifts, and a new metal soundtrack.
 
 [Gameplay](#gameplay) · [Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
 
@@ -14,7 +14,7 @@ A single-player retro FPS set beneath Aardvarkland. Follow the missing signals t
 
 <h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
 
-Ants dig out of the floor in Elara’s Lost Survey. The Riveter hits hard up close, and the Repeater keeps pressure on the Flood Regent between acid volleys. The video and screenshots use the current `main` build.
+Ants dig out of the floor in Elara’s Lost Survey. The Riveter hits hard up close, and the Repeater keeps pressure on the Flood Regent between acid volleys. The video and screenshots below show an earlier release.
 
 https://github.com/user-attachments/assets/7001068f-30a9-42c8-9ff2-0c709bed2458
 
@@ -44,7 +44,7 @@ The game contains stylized insect violence and gore.
 
 <h2><img src="media/readme/controls.svg" alt="Controls" width="960"></h2>
 
-Start with `New Campaign`. Use `WASD` to move and the mouse to aim. Hold the left mouse button to keep firing, press `Space` to use doors and levers, and press `Tab` to open the automap. Switch between unlocked weapons with the mouse wheel or `1`–`4`. Customize the controls in `Keybinds`.
+Start with `New Campaign`. Use `WASD` to move and the mouse to aim. Hold the left mouse button to keep firing and press `Space` to use doors and levers. Switch between unlocked weapons with the mouse wheel or `1`–`4`. Press `Tab` to open the automap. While it is open, scroll up for a closer view around you or down for the whole level. Use the green, yellow, and red switches in order. At the marked `EXIT`, press `Space` to finish the map. Press `Space` on the results screen to continue. Customize the gameplay controls in `Keybinds`.
 
 <a name="updates"></a>
 

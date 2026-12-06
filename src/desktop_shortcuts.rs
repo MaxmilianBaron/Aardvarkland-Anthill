@@ -174,10 +174,19 @@ try {
         if (!$entry.PSIsContainer -and $entry.Name -match '^\.(launcher-[0-9]+|anthill-write-[0-9]+-[0-9]+-[0-9]+)\.tmp$') {
             Remove-Item -LiteralPath $entry.FullName -Force
         }
-        if ($entry.PSIsContainer -and $entry.Name -match '^\.(setup-[0-9]+|aardvark-update-[0-9]+-[0-9]+|anthill-stage-[0-9]+-[0-9]+-[0-9]+)$') {
+        if (!$entry.PSIsContainer) { continue }
+        $lease = $null
+        if ($entry.Name -match '^\.anthill-incoming-([0-9]+-[0-9]+-[0-9]+)$') {
+            # Match the ownership event used by the launcher.
+            $created = $false
+            $name = 'Local\Aardvarkland.Anthill.Stage.1.' + $Matches[1]
+            $lease = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::ManualReset, $name, [ref]$created)
+            if (!$created) { $lease.Dispose(); continue }
+        } elseif ($entry.Name -notmatch '^\.(setup-[0-9]+|aardvark-update-[0-9]+-[0-9]+|anthill-stage-[0-9]+-[0-9]+-[0-9]+)$') { continue }
+        try {
             Remove-ManagedFiles $entry.FullName ($payload + $legacy + @('.update-notes.md'))
             Remove-EmptyDir $entry.FullName
-        }
+        } finally { if ($lease) { $lease.Dispose() } }
     }
     Remove-ManagedFiles $homePath ($payload + $legacy + @('ACTIVE-VERSION.txt','ACTIVE-VERSION.bak','LAUNCHER-STATUS.txt'))
     foreach ($link in $ownedLinks) { Remove-Item -LiteralPath $link -Force }
@@ -230,6 +239,9 @@ mod tests {
         let install = root.join("Programs").join(INSTALL_DIR);
         let release = install.join(".anthill-releases/v1.0.0");
         fs::create_dir_all(&release)?;
+        let orphan = install.join(format!(".anthill-incoming-{}", crate::file_store::nonce()));
+        fs::create_dir(&orphan)?;
+        fs::write(orphan.join(".update-notes.md"), b"unfinished download")?;
         for (dir, names) in [(&install, &["Aardvarkland-Launcher.exe", "ACTIVE-VERSION.txt"][..]),
             (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "VERSION.txt"][..])] {
             for name in names { fs::write(dir.join(name), b"game")?; }
@@ -244,6 +256,7 @@ mod tests {
             return Err(io::Error::other(String::from_utf8_lossy(&result.stderr).into_owned()));
         }
         assert!(!install.join(".anthill-releases").exists());
+        assert!(!orphan.exists());
         assert!(!install.join("ACTIVE-VERSION.txt").exists());
         assert!(!install.join("Aardvarkland-Launcher.exe").exists());
         assert!(!root.join("Desktop").join(link).exists());

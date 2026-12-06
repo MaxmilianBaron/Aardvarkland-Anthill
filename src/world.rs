@@ -1,8 +1,36 @@
 use std::collections::VecDeque;
 use std::ops::{Deref,DerefMut};
 
-pub(super) const W: usize = 64;
-pub(super) const H: usize = 48;
+pub(super) const W: usize = 256;
+pub(super) const H: usize = 135;
+
+fn tile_index(x:i32,y:i32)->Option<usize> {
+    if (0..W as i32).contains(&x) && (0..H as i32).contains(&y) {
+        Some(y as usize*W+x as usize)
+    } else { None }
+}
+
+#[derive(Clone)]
+pub(super) struct TileSet {
+    bits: [u64;(W*H).div_ceil(64)],
+}
+
+impl TileSet {
+    pub const fn empty()->Self { Self { bits:[0;(W*H).div_ceil(64)] } }
+
+    pub fn insert(&mut self,x:i32,y:i32)->bool {
+        let Some(index)=tile_index(x,y) else { return false; };
+        let word=&mut self.bits[index/64];
+        let mask=1u64<<(index%64);
+        let new=*word&mask==0;
+        *word|=mask;
+        new
+    }
+
+    pub fn contains(&self,x:i32,y:i32)->bool {
+        tile_index(x,y).is_some_and(|index|self.bits[index/64]&(1u64<<(index%64))!=0)
+    }
+}
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(super) struct Point { pub x: f32, pub y: f32 }
@@ -10,6 +38,21 @@ pub(super) const fn point(x:f32,y:f32)->Point { Point{x,y} }
 
 pub(super) type Tiles=[[u8;W];H];
 type Heights=[[f32;W];H];
+
+pub(super) fn load_tiles(name: &str, source: &str, (width, height): (usize, usize), fill: u8) -> Tiles {
+    let mut tiles = [[fill; W]; H];
+    let mut lines = source.lines();
+    for (index, row) in tiles[..height].iter_mut().enumerate() {
+        let line = lines.next().unwrap_or_else(|| {
+            panic!("{name}: expected {height} tile rows, found {index}")
+        });
+        assert_eq!(line.len(), width, "{name}: wrong width for tile row {}", index + 1);
+        assert!(line.bytes().all(|tile| tile.is_ascii_graphic()), "{name}: invalid tile on row {}", index + 1);
+        row[..width].copy_from_slice(line.as_bytes());
+    }
+    assert!(lines.next().is_none(), "{name}: expected {height} tile rows, found extra rows");
+    tiles
+}
 
 pub(super) struct Geometry {
     floor:Heights,
@@ -54,13 +97,22 @@ impl Geometry {
 pub(super) struct Map {
     tiles:Tiles,
     geometry:&'static Geometry,
+    moving_floor:Option<((i32,i32),f32)>,
 }
 
 impl Map {
-    pub const fn new(tiles:Tiles,geometry:&'static Geometry)->Self {Self{tiles,geometry}}
-    pub fn floor_at(&self,x:i32,y:i32)->f32 {height_at(&self.geometry.floor,x,y).unwrap_or(0.0)}
+    pub const fn new(tiles:Tiles,geometry:&'static Geometry)->Self {Self{tiles,geometry,moving_floor:None}}
+    pub fn set_moving_floor(&mut self, (x,y):(usize,usize), height:f32) {
+        self.moving_floor=Some(((x as i32,y as i32),height));
+    }
+    pub fn floor_at(&self,x:i32,y:i32)->f32 {
+        if let Some((cell,height))=self.moving_floor {
+            if cell==(x,y) { return height; }
+        }
+        height_at(&self.geometry.floor,x,y).unwrap_or(0.0)
+    }
     pub fn ceiling_at(&self,x:i32,y:i32)->f32 {height_at(&self.geometry.ceiling,x,y).unwrap_or(1.12)}
-    pub fn floor(&self,point:Point)->f32 {self.geometry.floor(point)}
+    pub fn floor(&self,point:Point)->f32 {self.floor_at(point.x.floor() as i32,point.y.floor() as i32)}
     pub fn legal_step(&self,from:Point,to:Point)->bool {(self.floor(from)-self.floor(to)).abs()<=0.235}
 }
 
@@ -133,10 +185,12 @@ pub(super) fn trace(map:&Map,p:Point,dx:f32,dy:f32,core:bool,mut visit:impl FnMu
     }
 }
 pub(super) fn visible(map:&Map,a:Point,b:Point,core:bool)->bool {
+    visible_at_height(map,a,map.floor(a)+0.56,b,map.floor(b)+0.48,core)
+}
+
+pub(super) fn visible_at_height(map:&Map,a:Point,from:f32,b:Point,to:f32,core:bool)->bool {
     let d=distance(a,b);
     if d<0.001 { return true; }
-    let from=map.floor(a)+0.56;
-    let to=map.floor(b)+0.48;
     let mut occluded=false;
     let wall=trace(map,a,(b.x-a.x)/d,(b.y-a.y)/d,core,|_,_,edge| {
         if edge.distance>=d { return; }
@@ -147,10 +201,11 @@ pub(super) fn visible(map:&Map,a:Point,b:Point,core:bool)->bool {
 }
 
 pub(super) fn route(map:&Map,start:Point,end:Point,core:bool)->Vec<Point> {
-    let id=|p:Point| p.y as usize*W+p.x as usize;
-    let (first,last)=(id(start),id(end));
-    let mut previous=[usize::MAX;W*H];
-    previous[first]=first;
+    const { assert!(W*H<=u16::MAX as usize); }
+    let id=|p:Point| tile_index(p.x.floor() as i32,p.y.floor() as i32);
+    let (Some(first),Some(last))=(id(start),id(end)) else { return Vec::new(); };
+    let mut previous=[u16::MAX;W*H];
+    previous[first]=first as u16;
     let mut queue=VecDeque::from([first]);
     while let Some(cell)=queue.pop_front() {
         if cell==last {
@@ -158,7 +213,7 @@ pub(super) fn route(map:&Map,start:Point,end:Point,core:bool)->Vec<Point> {
             let mut current=last;
             while current!=first {
                 cells.push(point((current%W) as f32+0.5,(current/W) as f32+0.5));
-                current=previous[current];
+                current=usize::from(previous[current]);
             }
             cells.reverse();
             return cells;
@@ -167,8 +222,33 @@ pub(super) fn route(map:&Map,start:Point,end:Point,core:bool)->Vec<Point> {
         for (a,b) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
             if solid(map,a,b,core) || (map.floor_at(x,y)-map.floor_at(a,b)).abs()>0.235 { continue; }
             let n=b as usize*W+a as usize;
-            if previous[n]==usize::MAX { previous[n]=cell; queue.push_back(n); }
+            if previous[n]==u16::MAX { previous[n]=cell as u16; queue.push_back(n); }
         }
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authored_tiles_keep_crlf_rows_and_map_padding() {
+        let tiles = load_tiles("test map", ".#\r\nRZ\r\n", (2, 2), b'X');
+        assert_eq!(&tiles[0][..3], b".#X");
+        assert_eq!(&tiles[1][..3], b"RZX");
+        assert_eq!(tiles[2][0], b'X');
+    }
+
+    #[test]
+    #[should_panic(expected = "test map: wrong width for tile row 2")]
+    fn report_the_map_and_row_when_width_changes() {
+        load_tiles("test map", "##\n#", (2, 2), b'#');
+    }
+
+    #[test]
+    #[should_panic(expected = "test map: expected 2 tile rows, found 1")]
+    fn reject_missing_rows_instead_of_filling_them() {
+        load_tiles("test map", "##", (2, 2), b'#');
+    }
 }

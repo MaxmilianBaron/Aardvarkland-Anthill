@@ -57,6 +57,8 @@ const fn rows(code: u8) -> [u8; 7] {
     }
 }
 
+pub(super) const fn glyph(code: u8) -> [u8; 7] { rows(code) }
+
 pub const fn atlas() -> [u8; 95*6*8] {
     let mut atlas = [0; 95*6*8];
     let mut glyph = 0;

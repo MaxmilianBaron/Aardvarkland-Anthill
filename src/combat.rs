@@ -1,13 +1,19 @@
 use super::audio::{AntSound, Sound};
-use super::world::{clear, distance, point, solid, trace, visible, Map, Point};
+use super::world::{clear, distance, point, solid, trace, visible_at_height, Map, Point};
 use super::Game;
+pub(super) use crate::weapons::Tool;
 
 pub(super) const PLAYER_HP: u8 = 100;
-pub(super) const TONGUE_DAMAGE: u8 = 10;
+pub(super) const TONGUE_DAMAGE: u16 = 10;
 pub(super) const TONGUE_REACH: f32 = 1.75;
-pub(super) const PULSE_DAMAGE: u8 = 14;
+pub(super) const PULSE_DAMAGE: u16 = 14;
 pub(super) const PULSE_COOLDOWN: f32 = 0.40;
+pub(super) const PULSE_REACH: f32 = 11.0;
 pub(super) const ACID_DAMAGE: u8 = 15;
+pub(super) const REGENT_ACID_DAMAGE:u8=21;
+pub(super) const REPEATER_DAMAGE:u16=13;
+pub(super) const REPEATER_COOLDOWN:f32=0.16;
+pub(super) const REPEATER_REACH:f32=8.5;
 const ACID_SPEED: f32 = 3.45;
 pub(super) const MOUTH_FORWARD: f32 = 0.49;
 pub(super) const MOUTH_OFFSET: f32 = 0.0;
@@ -21,18 +27,11 @@ pub(super) const RIVETER_RACK_PROGRESS: f32 = 0.335;
 pub(super) const FLINCH_TIME: f32 = 0.15;
 pub(super) const RIVETER_RELOAD_TIME: f32 = 1.0;
 pub(super) const RIVETER_COOLDOWN_TIME: f32 = 1.05;
-const RIVETER_PELLET_DAMAGE: u8 = 12;
+const RIVETER_PELLET_DAMAGE: u16 = 12;
 const RIVETER_SPREAD: [f32; 7] = [-0.22, -0.146, -0.073, 0.0, 0.073, 0.146, 0.22];
 pub(super) const PLAYER_HURT_TIME: f32 = 0.22;
 pub(super) const PORTRAIT_HURT_TIME: f32 = 0.50;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tool {
-    Tongue,
-    Resonator,
-    Riveter,
-    Repeater,
-}
 #[derive(Clone)]
 pub(super) struct Blood {
     pub(super) pos: Point,
@@ -55,6 +54,7 @@ pub(super) struct Acid {
     vertical_speed: f32,
     pub(super) time: f32,
     pub(super) splash: bool,
+    damage:u8,
 }
 impl Acid {
     pub(super) fn new(map: &Map, from: Point, to: Point) -> Self {
@@ -66,6 +66,7 @@ impl Acid {
             vertical_speed: (map.floor(to) + 0.48 - map.floor(from) - 0.62) / travel,
             time: 2.1,
             splash: false,
+            damage:ACID_DAMAGE,
         }
     }
     pub(super) fn from_mouth(
@@ -100,6 +101,10 @@ impl Acid {
     fn splash(&mut self) {
         self.splash = true;
         self.time = 0.24;
+    }
+    pub(super) fn with_damage(mut self,damage:u8)->Self {
+        self.damage=damage;
+        self
     }
 }
 
@@ -144,12 +149,34 @@ pub(super) fn death_slime(
 }
 
 impl Game {
+    pub(super) fn owns_tool(&self, tool: Tool) -> bool {
+        self.loadout.owns(tool)
+    }
+
+    pub(super) fn has_ammo(&self, tool: Tool) -> bool {
+        self.loadout.has_ammo(tool)
+    }
+
+    pub(super) fn equip_loaded_weapon(&mut self) {
+        if self.has_ammo(self.loadout.tool) || self.swap > 0.0 || self.loadout.hp == 0 || self.finished {
+            return;
+        }
+        // Give the final muzzle flash or pump cycle time to finish.
+        if self.pulse > 0.0 || (self.loadout.tool == Tool::Riveter && self.rivet_reload > 0.05) {
+            return;
+        }
+        for tool in Tool::ALL.into_iter().rev() {
+            if self.owns_tool(tool) && self.has_ammo(tool) {
+                self.equip(tool);
+                break;
+            }
+        }
+    }
+
     pub(super) fn equip(&mut self, tool: Tool) {
         if self.swap > 0.0
-            || self.tool == tool
-            || (tool == Tool::Resonator && !self.owned)
-            || (tool == Tool::Riveter && !self.riveter)
-            || (tool == Tool::Repeater && !self.repeater)
+            || self.loadout.tool == tool
+            || !self.owns_tool(tool)
         {
             return;
         }
@@ -157,31 +184,23 @@ impl Game {
         self.swap = SWAP_TIME;
     }
     pub(super) fn cycled_tool(&self, steps: i32) -> Option<Tool> {
-        let options = [
-            (Tool::Tongue, true),
-            (Tool::Resonator, self.owned),
-            (Tool::Riveter, self.riveter),
-            (Tool::Repeater, self.repeater),
-        ];
-        let available = options.iter().filter(|(_, unlocked)| *unlocked);
+        let mut available = Tool::ALL.into_iter().filter(|&tool| self.owns_tool(tool));
         let count = available.clone().count() as i32;
         let current = available
             .clone()
-            .position(|(tool, _)| *tool == self.tool)
+            .position(|tool| tool == self.loadout.tool)
             .unwrap_or(0) as i32;
         let target = (current + steps.rem_euclid(count)).rem_euclid(count) as usize;
         available
-            .into_iter()
             .nth(target)
-            .map(|(tool, _)| *tool)
-            .filter(|tool| *tool != self.tool)
+            .filter(|tool| *tool != self.loadout.tool)
     }
 
     pub(super) fn tick_equip(&mut self, dt: f32) {
         self.swap = (self.swap - dt).max(0.0);
         if self.swap <= SWAP_IN {
             if let Some(tool) = self.next_tool.take() {
-                self.tool = tool;
+                self.loadout.tool = tool;
             }
         }
     }
@@ -289,20 +308,25 @@ impl Game {
         }
     }
     pub(super) fn attack(&mut self, map: &Map) {
-        if self.swap > 0.0 || self.tongue > 0.0 || self.pulse > 0.0 || self.finished || self.hp == 0
+        if self.swap > 0.0 || self.tongue > 0.0 || self.pulse > 0.0 || self.finished || self.loadout.hp == 0
         {
             return;
         }
-        if self.tool == Tool::Riveter {
-            if self.rivet_reload > 0.000_001 || self.rivets == 0 || !self.riveter {
+        if self.loadout.tool == Tool::Riveter {
+            if self.rivet_reload > 0.000_001 || self.loadout.rivets == 0 || !self.owns_tool(Tool::Riveter) {
                 return;
             }
             self.rivet_reload = RIVETER_COOLDOWN_TIME;
-            self.rivets -= 1;
+            self.loadout.rivets -= 1;
             self.sound = Some(Sound::RivetShot);
-            let mut damage = vec![0u8; self.ants.len()];
+            let aim=self.target(map,self.angle,6.2,0.40)
+                .map(|index| {
+                    let pos=self.ants[index].pos;
+                    (map.floor(pos)+0.48-self.shot_height(map))/distance(self.pos,pos).max(0.01)
+                }).unwrap_or(0.0);
+            let mut damage = vec![0u16; self.ants.len()];
             for spread in RIVETER_SPREAD {
-                if let Some(i) = self.target(map, self.angle + spread, 6.2, 0.28) {
+                if let Some(i) = self.target_on_slope(map, self.angle + spread, 6.2, 0.28,Some(aim)) {
                     let range = distance(self.pos, self.ants[i].pos);
                     damage[i] += if range <= 2.15 {
                         RIVETER_PELLET_DAMAGE
@@ -320,32 +344,34 @@ impl Game {
             {
                 self.hit_ant(i, damage);
             }
+            self.hear_player(map,12);
             return;
         }
-        let (reach, damage, tolerance) = match self.tool {
+        let (reach, damage, tolerance) = match self.loadout.tool {
             Tool::Tongue => {
                 self.tongue = TONGUE_TIME;
                 self.sound = Some(Sound::Lash);
                 (TONGUE_REACH, TONGUE_DAMAGE, 0.44)
             }
-            Tool::Resonator if self.ammo > 0 && self.owned && self.pulse_cd <= 0.000_001 => {
-                self.ammo -= 1;
+            Tool::Resonator if self.loadout.ammo > 0 && self.owns_tool(Tool::Resonator) && self.pulse_cd <= 0.000_001 => {
+                self.loadout.ammo -= 1;
                 self.pulse = PULSE_TIME;
                 self.pulse_cd = PULSE_COOLDOWN;
                 self.sound = Some(Sound::Pulse);
-                (9.0, PULSE_DAMAGE, 0.40)
+                (PULSE_REACH, PULSE_DAMAGE, 0.40)
             }
-            Tool::Repeater if self.repeater && self.ammo>0 && self.repeat_cd<=0.000_001 => {
-                self.ammo-=1;
-                self.repeat_cd=0.16;
+            Tool::Repeater if self.owns_tool(Tool::Repeater) && self.loadout.ammo>0 && self.repeat_cd<=0.000_001 => {
+                self.loadout.ammo-=1;
+                self.repeat_cd=REPEATER_COOLDOWN;
                 self.sound=Some(Sound::RepeatShot);
-                (7.5, 6, 0.31)
+                (REPEATER_REACH,REPEATER_DAMAGE,0.36)
             }
             Tool::Resonator | Tool::Riveter | Tool::Repeater => return,
         };
         if let Some(i) = self.target(map, self.angle, reach, tolerance) {
             self.hit_ant(i, damage);
         }
+        self.hear_player(map,match self.loadout.tool {Tool::Tongue=>2,Tool::Resonator=>8,_=>10});
     }
 
     pub(super) fn target(
@@ -355,7 +381,17 @@ impl Game {
         reach: f32,
         tolerance: f32,
     ) -> Option<usize> {
+        self.target_on_slope(map,angle,reach,tolerance,None)
+    }
+
+    fn shot_height(&self,map:&Map)->f32 {
+        let floor=if self.on_lift() {self.platform_height()} else {map.floor(self.pos)};
+        floor+0.56
+    }
+
+    fn target_on_slope(&self,map:&Map,angle:f32,reach:f32,tolerance:f32,slope:Option<f32>)->Option<usize> {
         let (sin, cos) = angle.sin_cos();
+        let from=self.shot_height(map);
         let mut nearest = None;
         let mut best = reach;
         for (i, ant) in self.ants.iter().enumerate() {
@@ -365,10 +401,14 @@ impl Game {
             let dx = ant.pos.x - self.pos.x;
             let dy = ant.pos.y - self.pos.y;
             let range = dx.hypot(dy);
+            let floor=map.floor(ant.pos);
+            let to=slope.map_or(floor+0.48,|slope|from+slope*range);
             if dx * cos + dy * sin > 0.0
                 && (-dx * sin + dy * cos).abs() < tolerance
                 && range <= best
-                && visible(map, self.pos, ant.pos, self.core)
+                && (floor+0.10..=floor+0.86).contains(&to)
+                && (self.loadout.tool!=Tool::Tongue || (to-from).abs()<=0.38)
+                && visible_at_height(map,self.pos,from,ant.pos,to,self.core)
             {
                 best = range;
                 nearest = Some(i);
@@ -377,19 +417,19 @@ impl Game {
         nearest
     }
 
-    pub(super) fn hit_ant(&mut self, i: usize, damage: u8) {
-        let heavy = self.tool == Tool::Riveter
+    pub(super) fn hit_ant(&mut self, i: usize, damage: u16) {
+        let heavy = self.loadout.tool == Tool::Riveter
             && damage >= 40
             && distance(self.pos, self.ants[i].pos) <= 2.15;
         self.apply_ant_damage(i, damage, u8::from(heavy));
     }
 
     // Force 1 is the current close-range Riveter hit. Force 2 is reserved for heavier impacts.
-    fn apply_ant_damage(&mut self, i: usize, damage: u8, shatter_force: u8) {
+    fn apply_ant_damage(&mut self, i: usize, damage: u16, shatter_force: u8) {
         let ant = &mut self.ants[i];
-        let heavy=shatter_force>=if ant.lockkeeper {2} else {1};
+        let heavy=shatter_force>=if ant.is_regent() {2} else {1};
         if ant.hp==0 {
-            if ant.lockkeeper && heavy && !ant.shattered {
+            if ant.is_regent() && heavy && !ant.shattered {
                 ant.shattered=true;
                 ant.death_slime=false;
                 let pos=ant.pos;
@@ -397,18 +437,20 @@ impl Game {
             }
             return;
         }
+        let newly_alerted = !ant.alerted;
         ant.dormant = false;
         let toward = point(self.pos.x - ant.pos.x, self.pos.y - ant.pos.y);
         let frontal = toward.x * ant.heading.cos() + toward.y * ant.heading.sin()
             > distance(self.pos, ant.pos) * 0.55;
-        ant.rivet_flinch = self.tool == Tool::Riveter;
+        ant.rivet_flinch = self.loadout.tool == Tool::Riveter;
         ant.hit_visual = FLINCH_TIME;
         if ant.shell_braced() && frontal {
             ant.hp = ant.hp.saturating_sub((damage / 3).max(1));
             ant.alerted = true;
             ant.last_seen = Some(self.pos);
             if ant.hp > 0 {
-                self.ant_sound = Some(Sound::Ant(AntSound::Hurt, true));
+                if newly_alerted { self.alert_sound.get_or_insert(Sound::Ant(AntSound::Alert, ant.voice())); }
+                self.impact_sound.get_or_insert(Sound::Ant(AntSound::Hurt, ant.voice()));
                 return;
             }
         } else {
@@ -420,7 +462,7 @@ impl Game {
         ant.flank_step = None;
         ant.repath = 0.0;
         let attacking = ant.windup > 0.0 || ant.charge > 0.0;
-        let interrupt = self.tool == Tool::Tongue && attacking && ant.interrupt_cooldown == 0.0;
+        let interrupt = self.loadout.tool == Tool::Tongue && attacking && ant.interrupt_cooldown == 0.0;
         if interrupt || ant.hp == 0 {
             ant.windup = 0.0;
             ant.charge = 0.0;
@@ -436,7 +478,12 @@ impl Game {
         } else {
             AntSound::Hurt
         };
-        self.ant_sound = Some(Sound::Ant(cue, ant.guard));
+        if lethal {
+            self.impact_sound=Some(Sound::Ant(cue,ant.voice()));
+        } else {
+            if newly_alerted { self.alert_sound.get_or_insert(Sound::Ant(AntSound::Alert,ant.voice())); }
+            self.impact_sound.get_or_insert(Sound::Ant(cue,ant.voice()));
+        }
         ant.shattered = lethal && heavy;
         ant.death_slime = lethal && !heavy;
         let shattered = ant.shattered;
@@ -452,7 +499,7 @@ impl Game {
         let before_reload = self.rivet_reload;
         self.rivet_reload = (before_reload - dt).max(0.0);
         let rack_at = RIVETER_COOLDOWN_TIME - RIVETER_RELOAD_TIME * RIVETER_RACK_PROGRESS;
-        if before_reload > rack_at && self.rivet_reload <= rack_at && self.tool == Tool::Riveter {
+        if before_reload > rack_at && self.rivet_reload <= rack_at && self.loadout.tool == Tool::Riveter {
             self.sound.get_or_insert(Sound::RivetRack);
         }
         self.hurt = (self.hurt - dt).max(0.0);
@@ -509,7 +556,7 @@ impl Game {
                 acid.pos = next;
                 acid.height = height;
                 if distance(self.pos, next) < 0.24 && (height - standing - 0.42).abs() < 0.34 {
-                    absorb_damage(&mut self.hp, &mut self.armor, ACID_DAMAGE);
+                    absorb_damage(&mut self.loadout.hp, &mut self.loadout.armor, acid.damage);
                     self.hurt = PLAYER_HURT_TIME;
                     self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side = (acid.velocity.x * self.angle.sin()
@@ -527,8 +574,94 @@ impl Game {
 
 #[cfg(test)]
 mod weapon_timing_tests {
+    use crate::enemy_ai::AntKind;
     use super::*;
-    use crate::Chapter;
+    use crate::{Ant, Chapter, Geometry, H, W, WORKER_HP, visible};
+
+    fn stepped_room() -> Map {
+        static GEOMETRY:Geometry=Geometry::flat()
+            .floor_region((5,1,5,8),0.20)
+            .floor_region((6,1,6,8),0.40)
+            .floor_region((7,1,12,8),0.60);
+        let mut tiles=[[b'#';W];H];
+        for row in &mut tiles[1..=8] { row[1..=12].fill(b'.'); }
+        Map::new(tiles,&GEOMETRY)
+    }
+
+    #[test]
+    fn guns_autoaim_across_floors_and_stop_at_cover() {
+        let open=stepped_room();
+        let low=point(3.5,4.5);
+        let high=point(8.5,4.5);
+        let mut closed=open;
+        closed[4][5]=b'#';
+        for (attacker,target,angle) in [(low,high,0.0),(high,low,std::f32::consts::PI)] {
+            for tool in [Tool::Resonator,Tool::Riveter,Tool::Repeater] {
+                let mut game=Chapter::BURROW.begin(None);
+                for ant in &mut game.ants[1..] { ant.hp=0; }
+                game.ants[0].pos=target;
+                game.pos=attacker;
+                game.angle=angle;
+                game.loadout.grant(Tool::Resonator);
+                game.loadout.grant(Tool::Repeater);
+                game.loadout.grant(Tool::Riveter);
+                game.loadout.ammo=1;
+                game.loadout.rivets=1;
+                game.loadout.tool=tool;
+                let hp=game.ants[0].hp;
+                let mut blocked=game.clone();
+                blocked.attack(&closed);
+                assert_eq!(blocked.ants[0].hp,hp);
+                game.attack(&open);
+                assert!(game.ants[0].hp<hp);
+            }
+        }
+    }
+
+    #[test]
+    fn empty_weapons_switch_after_their_animation() {
+        use crate::simulation::{InputFrame, STEP};
+        let map=stepped_room();
+        let mut game=Chapter::BURROW.begin(None);
+        game.pos=point(3.5,4.5);
+        for ant in &mut game.ants { ant.hp=0; }
+        game.loadout.grant(Tool::Resonator);
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.grant(Tool::Riveter);
+        game.loadout.ammo=1;
+        game.loadout.rivets=1;
+        game.loadout.tool=Tool::Resonator;
+        game.step_player(&map,InputFrame{fire_press:true,..InputFrame::default()});
+        assert_eq!(game.loadout.ammo,0);
+        assert!(game.pulse>0.0 && game.next_tool.is_none());
+        for _ in 0..((PULSE_TIME+SWAP_TIME)/STEP).ceil() as usize+2 {
+            game.step_player(&map,InputFrame::default());
+        }
+        assert!(game.loadout.tool==Tool::Riveter);
+        game.step_player(&map,InputFrame{fire_press:true,..InputFrame::default()});
+        assert_eq!(game.loadout.rivets,0);
+        assert!(game.next_tool.is_none());
+        for _ in 0..((RIVETER_COOLDOWN_TIME+SWAP_TIME)/STEP).ceil() as usize+2 {
+            game.step_player(&map,InputFrame::default());
+        }
+        assert!(game.loadout.tool==Tool::Tongue);
+    }
+
+    #[test]
+    fn armor_absorbs_only_what_the_player_has_and_never_underflows() {
+        let (mut hp,mut armor)=(100,50);
+        absorb_damage(&mut hp,&mut armor,12);
+        assert_eq!((hp,armor),(94,44));
+        absorb_damage(&mut hp,&mut armor,REGENT_ACID_DAMAGE);
+        assert_eq!((hp,armor),(83,34));
+        let (mut hp,mut armor)=(100,3);
+        absorb_damage(&mut hp,&mut armor,15);
+        assert_eq!((hp,armor),(88,0));
+        absorb_damage(&mut hp,&mut armor,15);
+        assert_eq!((hp,armor),(73,0));
+        absorb_damage(&mut hp,&mut armor,100);
+        assert_eq!((hp,armor),(0,0));
+    }
 
     #[test]
     fn tongue_needs_close_range_and_cannot_attack_mid_recovery() {
@@ -585,27 +718,84 @@ mod weapon_timing_tests {
         let map=Chapter::SPILLWAY.layout();
         let mut game=Chapter::SPILLWAY.begin(None);
         assert!(game.cycled_tool(3).is_none());
-        game.repeater=true;
-        game.tool=Tool::Repeater;
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.tool=Tool::Repeater;
         game.pulse_cd=PULSE_COOLDOWN;
-        let ammo=game.ammo;
+        let ammo=game.loadout.ammo;
         game.attack(&map);
         game.attack(&map);
-        assert_eq!(game.ammo,ammo-1);
+        assert_eq!(game.loadout.ammo,ammo-1);
         game.tick_combat_timers(0.17);
         game.attack(&map);
-        assert_eq!(game.ammo,ammo-2);
+        assert_eq!(game.loadout.ammo,ammo-2);
         assert!(game.pulse_cd>0.0);
+    }
+
+    #[test]
+    fn repeater_deals_damage_on_each_shared_cell() {
+        let map=Chapter::BURROW.layout();
+        let mut game=Chapter::BURROW.begin(None);
+        game.pos=crate::burrow::NEST;
+        game.angle=0.0;
+        game.ants[0].pos=point(game.pos.x+1.5,game.pos.y);
+        let hp=game.ants[0].hp;
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.ammo=2;
+        game.loadout.tool=Tool::Repeater;
+        game.attack(&map);
+        assert_eq!((game.loadout.ammo,game.ants[0].hp),(1,hp-REPEATER_DAMAGE));
+        game.tick_combat_timers(REPEATER_COOLDOWN);
+        game.attack(&map);
+        assert_eq!((game.loadout.ammo,game.ants[0].hp),(0,hp-2*REPEATER_DAMAGE));
+    }
+
+    #[test]
+    fn repeater_trades_cell_economy_and_range_for_sustained_damage() {
+        static GEOMETRY:Geometry=Geometry::flat();
+        let mut tiles=[[b'#';W];H];
+        tiles[6][3..=17].fill(b'.');
+        let map=Map::new(tiles,&GEOMETRY);
+        let mut game=Chapter::SPILLWAY.begin(None);
+        for ant in &mut game.ants {ant.hp=0;}
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.ammo=32;
+        game.pos=point(5.5,6.5);
+        game.angle=0.0;
+        game.ants[0]=Ant::new(point(15.5,6.5), AntKind::Worker);
+        let mut repeat=game.clone();
+        game.loadout.tool=Tool::Resonator;
+        repeat.loadout.tool=Tool::Repeater;
+        game.attack(&map);
+        repeat.attack(&map);
+        assert_eq!(game.ants[0].hp,WORKER_HP-PULSE_DAMAGE);
+        assert_eq!(repeat.ants[0].hp,WORKER_HP);
+
+        let measure=|mut game:Game| {
+            game.ants[0]=Ant::new(point(10.5,6.5), AntKind::Worker);
+            game.loadout.ammo=32;
+            game.pulse=0.0;
+            game.pulse_cd=0.0;
+            game.repeat_cd=0.0;
+            for frame in 0..60 {
+                game.attack(&map);
+                if game.ants[0].hp==0 {return (frame,32-game.loadout.ammo);}
+                game.tick_combat_timers(crate::simulation::STEP);
+            }
+            panic!("the weapon could not kill a worker in its effective range");
+        };
+        let (pulse_frames,pulse_cells)=measure(game);
+        let (repeat_frames,repeat_cells)=measure(repeat);
+        assert!(repeat_frames<pulse_frames && repeat_cells>pulse_cells);
     }
 
     #[test]
     fn riveter_racks_on_the_pull_and_finishes_its_cooldown_after_the_pump() {
         let map=Chapter::SPILLWAY.layout();
         let mut game=Chapter::SPILLWAY.begin(None);
-        game.tool=Tool::Riveter;
-        let before=game.rivets;
+        game.loadout.tool=Tool::Riveter;
+        let before=game.loadout.rivets;
         game.attack(&map);
-        assert_eq!(game.rivets,before-1);
+        assert_eq!(game.loadout.rivets,before-1);
         assert_eq!(game.rivet_reload,RIVETER_COOLDOWN_TIME);
         game.sound=None;
         let rack_after=RIVETER_RELOAD_TIME*RIVETER_RACK_PROGRESS;
@@ -616,11 +806,11 @@ mod weapon_timing_tests {
         game.sound=None;
         game.tick_combat_timers(RIVETER_COOLDOWN_TIME-rack_after-0.03);
         game.attack(&map);
-        assert_eq!(game.rivets,before-1);
+        assert_eq!(game.loadout.rivets,before-1);
         game.tick_combat_timers(0.02);
         assert!(game.sound.is_none());
         game.attack(&map);
-        assert_eq!(game.rivets,before-2);
+        assert_eq!(game.loadout.rivets,before-2);
     }
 
     #[test]
@@ -628,20 +818,20 @@ mod weapon_timing_tests {
         let chapter=Chapter::SPILLWAY;
         let map=chapter.layout();
         let mut game=chapter.begin(None);
-        game.tool=Tool::Riveter;
+        game.loadout.tool=Tool::Riveter;
         game.attack(&map);
         game.equip(Tool::Resonator);
         game.tick_combat_timers(SWAP_TIME+0.01);
-        let before=game.ammo;
+        let before=game.loadout.ammo;
         assert!(game.rivet_reload>0.0);
         game.attack(&map);
-        assert_eq!(game.ammo,before-1);
+        assert_eq!(game.loadout.ammo,before-1);
         assert_eq!(game.pulse_cd,PULSE_COOLDOWN);
         game.equip(Tool::Riveter);
         game.tick_combat_timers(SWAP_TIME+0.01);
-        let rivets=game.rivets;
+        let rivets=game.loadout.rivets;
         game.attack(&map);
-        assert_eq!(game.rivets,rivets);
+        assert_eq!(game.loadout.rivets,rivets);
         assert_eq!(game.pulse_cd,0.0);
     }
 
@@ -651,13 +841,13 @@ mod weapon_timing_tests {
         let map=chapter.layout();
         for (tool,steps) in [(Tool::Resonator,24),(Tool::Riveter,63)] {
             let mut game=chapter.begin(None);
-            game.tool=tool;
+            game.loadout.tool=tool;
             game.attack(&map);
-            let after_shot=(game.ammo,game.rivets);
+            let after_shot=(game.loadout.ammo,game.loadout.rivets);
             for step in 1..=steps {
                 game.tick_combat_timers(crate::simulation::STEP);
                 game.attack(&map);
-                assert_eq!((game.ammo,game.rivets)==after_shot,step<steps);
+                assert_eq!((game.loadout.ammo,game.loadout.rivets)==after_shot,step<steps);
             }
         }
     }

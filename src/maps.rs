@@ -13,10 +13,11 @@ impl Chapter {
     pub const SPILLWAY: Self = Self::Spillway;
     pub const SURVEY: Self = Self::Survey;
 
-    const ORDER: [Self; 7] = [Self::BURROW, Self::FOUNDRY, Self::ROOTS, Self::RELAY,
+    const ORDER: &'static [Self] = &[Self::BURROW, Self::FOUNDRY, Self::ROOTS, Self::RELAY,
         Self::VAULT, Self::SPILLWAY, Self::SURVEY];
+    pub const COUNT: usize = Self::ORDER.len();
 
-    pub fn all() -> impl ExactSizeIterator<Item = Self> { Self::ORDER.into_iter() }
+    pub fn all() -> impl ExactSizeIterator<Item = Self> { Self::ORDER.iter().copied() }
     pub fn main_route() -> impl Iterator<Item = Self> { Self::all().filter(|&chapter|chapter!=Self::SURVEY) }
     pub fn index(self) -> usize { Self::all().position(|chapter|chapter==self).expect("chapter in map order") }
     pub fn definition(self) -> &'static MapDefinition {
@@ -35,9 +36,18 @@ impl Chapter {
     pub fn title(self) -> &'static str { self.definition().title }
     pub fn score(self) -> music::Track { self.definition().score }
     pub fn par(self) -> u32 { self.definition().par }
+    pub fn extent(self) -> (usize,usize) { ancient_burrow::extent(self) }
     pub fn layout(self) -> Map {
         let definition=self.definition();
-        Map::new((definition.tiles)(), definition.geometry)
+        let (columns,rows)=definition.map_extent;
+        assert!((1..=W).contains(&columns) && (1..=H).contains(&rows),"Invalid extent for {}",definition.title);
+        let mut tiles=match definition.tiles {
+            TileSource::Generated(build) => build(),
+            TileSource::Text { source, fill } => world::load_tiles(definition.title,source,(columns,rows),fill),
+        };
+        ancient_burrow::fit(self,&mut tiles);
+        sectors::fit(self,&mut tiles);
+        Map::new(tiles,definition.geometry)
     }
     pub fn foes(self) -> usize { self.definition().spawns.len()+self.definition().waves.iter().map(|wave|wave.count).sum::<usize>() }
     pub fn item_total(self) -> usize { self.definition().pickups.len() }
@@ -54,14 +64,8 @@ impl Chapter {
         let mut game = Game::at_entry(self);
         (self.definition().loadout)(&mut game);
         if let Some(old) = previous {
-            game.hp=old.hp;
-            game.armor=old.armor;
-            game.owned=old.owned;
-            game.riveter=old.riveter;
-            game.repeater=old.repeater;
-            game.ammo=old.ammo.max(self.definition().carry_min_cells);
-            game.rivets=old.rivets;
-            game.tool=old.tool;
+            game.loadout=old.loadout;
+            game.loadout.ammo=game.loadout.ammo.max(self.definition().carry_min_cells);
             game.episode_time=old.episode_time+old.time;
         }
         game
@@ -77,11 +81,90 @@ pub(super) struct RadioCue {
     pub portrait: PortraitCue,
 }
 
+// Each transmission stays on screen for three times the original 4.5-second cue.
+pub(super) const RADIO_LINE_SECONDS:f32=13.5;
+
+pub(super) fn transmission(age:f32,lines:&[(&'static str,&'static str)])->Option<RadioCue> {
+    if age<0.0 { return None; }
+    let &(speaker,message)=lines.get((age/RADIO_LINE_SECONDS) as usize)?;
+    Some(RadioCue {speaker,message,portrait:PortraitCue::None})
+}
+
+#[cfg(test)]
+mod radio_tests {
+    use super::*;
+
+    #[test]
+    fn each_opening_keeps_both_lines_readable_and_leaves_silence_afterward() {
+        for chapter in Chapter::all() {
+            let mut game=chapter.begin(None);
+            let first=chapter.radio(&game).unwrap().message;
+            game.time=RADIO_LINE_SECONDS-0.01;
+            assert_eq!(chapter.radio(&game).unwrap().message,first);
+            game.time=RADIO_LINE_SECONDS;
+            let second=chapter.radio(&game).unwrap().message;
+            assert_ne!(first,second);
+            assert!(first.len()<=54 && second.len()<=54);
+            game.time=2.0*RADIO_LINE_SECONDS;
+            assert!(chapter.radio(&game).is_none());
+        }
+    }
+
+    #[test]
+    fn opening_a_gate_starts_a_timed_message_even_after_its_animation_ends() {
+        for chapter in [Chapter::SPILLWAY,Chapter::SURVEY] {
+            let mut game=chapter.begin(None);
+            let started=120.0;
+            game.time=started+12.0;
+            if chapter==Chapter::SPILLWAY {
+                game.exit_opened_at=Some(started);
+                game.door=OPEN_TIME;
+            } else {
+                game.archive_opened_at=Some(started);
+                game.survey_markers=3;
+                game.survey_gate=OPEN_TIME;
+            }
+            assert!(chapter.radio(&game).is_some());
+            game.time=started+2.0*RADIO_LINE_SECONDS;
+            assert!(chapter.radio(&game).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_player_can_restock_cells_before_the_first_sector_gate() {
+        for chapter in Chapter::all() {
+            let mut game=chapter.begin(None);
+            let level=game.level(&chapter.layout());
+            let supply=chapter.definition().pickups.iter().find(|pickup| {
+                if !matches!(pickup.kind,PickupKind::Cells(_) | PickupKind::Resonator(_)) {
+                    return false;
+                }
+                let path=world::route(&level,game.pos,pickup.pos,false);
+                !path.is_empty() && path.len()<=16
+            }).unwrap_or_else(||panic!("{} has no early public cells",chapter.title()));
+            game.loadout.ammo=0;
+            game.pos=supply.pos;
+            game.objective();
+            assert!(game.owns_tool(Tool::Resonator) && game.loadout.ammo>0,"{} did not supply a usable weapon",chapter.title());
+        }
+    }
+}
+
 impl Chapter {
     pub fn radio(self, game: &Game) -> Option<RadioCue> {
-        if game.finished || game.hp == 0 { return None; }
+        if game.finished || game.loadout.hp == 0 { return None; }
         self.definition().radio.and_then(|radio| radio(game))
     }
+}
+
+pub(super) enum TileSource {
+    Generated(fn() -> world::Tiles),
+    Text { source: &'static str, fill: u8 },
 }
 
 pub(super) struct MapDefinition {
@@ -90,8 +173,9 @@ pub(super) struct MapDefinition {
     pub save_id: &'static str,
     pub score: music::Track,
     pub par: u32,
-    pub tiles: fn() -> world::Tiles,
+    pub tiles: TileSource,
     pub map_extent: (usize, usize),
+    pub landmarks: &'static [Landmark],
     pub geometry: &'static Geometry,
     pub entry: Point,
     pub angle: f32,
@@ -110,11 +194,31 @@ pub(super) struct MapDefinition {
     pub shade: fn(u32, Point, f32, bool) -> u32,
 }
 
+pub(super) struct Landmark {
+    pub tile: (i32,i32),
+    pub label: &'static str,
+}
+
 pub(super) struct Secret {
     pub name: &'static str,
     pub material: u8,
     pub doors: &'static [(usize,usize)],
     pub discovery: &'static [Point],
+}
+
+impl Secret {
+    pub const fn index_of_material(secrets: &[Self], material: u8) -> usize {
+        let mut index = 0;
+        let mut found = None;
+        while index < secrets.len() {
+            if secrets[index].material == material {
+                assert!(found.is_none(), "Secret material must identify one secret");
+                found = Some(index);
+            }
+            index += 1;
+        }
+        found.expect("Secret material missing from map definition")
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -123,7 +227,6 @@ pub(super) struct Exit {
     pub tiles: &'static [(usize,usize)],
     pub lever: bool,
     pub requires: Activation,
-    pub reached: fn(Point) -> bool,
     pub required_label: &'static str,
     pub status: &'static str,
     pub results: &'static str,
@@ -133,18 +236,17 @@ impl Exit {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Activation { Always, Nearby, Buried, Objective, ExitOpen, ArmoryOpen, CacheOpen, LockkeeperDown }
+pub(super) enum Activation { Always, Nearby, Buried, Objective, ExitOpen, ArmoryOpen, LockkeeperDown }
 
 pub(super) struct ActivationState {
     objective: bool,
     exit: bool,
     armory: bool,
-    cache: bool,
     lockkeeper_down: bool,
 }
 impl ActivationState {
     pub fn from_game(game: &Game) -> Self {
-        Self { objective:game.core, exit:game.door_open(), armory:game.armory_open(), cache:game.cache_open(),
+        Self { objective:game.core, exit:game.door_open(), armory:game.armory_open(),
             lockkeeper_down:game.chapter==Chapter::SPILLWAY && game.ants[spillway::LOCKKEEPER].hp==0 }
     }
     pub fn met(&self, requirement: Activation) -> bool {
@@ -154,7 +256,6 @@ impl ActivationState {
             Activation::Objective => self.objective,
             Activation::ExitOpen => self.exit,
             Activation::ArmoryOpen => self.armory,
-            Activation::CacheOpen => self.cache,
             Activation::LockkeeperDown => self.lockkeeper_down,
         }
     }
@@ -167,19 +268,22 @@ pub(super) struct Wave {
     pub stand: Point,
     pub vents: &'static [Point],
     pub count: usize,
+    pub requires: Activation,
 }
 
 impl Wave {
     pub fn spawn(&self, index: usize) -> Ant {
         let pos=self.vents[index%self.vents.len()];
-        let mut ant=Ant::new(pos,index%9==8);
-        ant.hp=if ant.guard {42} else {28};
+        let mut ant=match index%4 {
+            1=>Ant::new(pos, AntKind::Worker),
+            2=>Ant::new(pos, AntKind::Guard),
+            _=>Ant::new(pos, AntKind::Spitter),
+        };
+        // Reinforcement waves use their own lighter HP budget.
+        ant.hp=enemy_ai::tougher(if !ant.is_worker() && !ant.is_spitter() {42} else {28});
         ant
     }
 }
-
-#[derive(Clone, Copy)]
-enum AntKind { Worker, Guard, Spitter, Warden, Lockkeeper }
 
 pub(super) struct Spawn { pub pos: Point, kind: AntKind, pub when: Activation }
 impl Spawn {
@@ -187,60 +291,104 @@ impl Spawn {
     pub const fn guard(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Guard,when} }
     pub const fn spitter(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Spitter,when} }
     pub const fn warden(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Warden,when} }
-    pub const fn lockkeeper(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Lockkeeper,when} }
+    pub const fn lockkeeper(pos:Point,when:Activation)->Self { Self {pos,kind:AntKind::Regent,when} }
+    pub const fn lockkeeper_index(spawns: &[Self]) -> usize {
+        let mut index = 0;
+        let mut found = None;
+        while index < spawns.len() {
+            if matches!(spawns[index].kind, AntKind::Regent) {
+                assert!(found.is_none(), "Map must define a single Flood Regent");
+                found = Some(index);
+            }
+            index += 1;
+        }
+        found.expect("Flood Regent missing from map definition")
+    }
     pub fn create(&self) -> Ant {
-        let mut ant=match self.kind {
-            AntKind::Worker => Ant::new(self.pos,false),
-            AntKind::Guard => Ant::new(self.pos,true),
-            AntKind::Spitter => Ant::spitter(self.pos),
-            AntKind::Warden => Ant::warden(self.pos),
-            AntKind::Lockkeeper => Ant::lockkeeper(self.pos),
-        };
+        let mut ant=Ant::new(self.pos,self.kind);
         if matches!(self.when,Activation::Nearby | Activation::Buried) {
             ant.patrol=true;
             ant.dormant=matches!(self.when,Activation::Nearby);
-            if !ant.warden && !ant.spitter { ant.hp=if ant.guard {42} else {28}; }
+            match self.kind {
+                AntKind::Worker => ant.hp=enemy_ai::tougher(28),
+                AntKind::Guard => ant.hp=enemy_ai::tougher(42),
+                _ => {}
+            }
         }
         ant
     }
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum MissionItem {
+    RootSeed,
+    RelayLedger,
+    SurveyNotebook,
+    SignalCore,
+    AmberCore,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum PickupKind {
     Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
-    RiveterAmmo(u8), Resonator(u8), Riveter(u8), Repeater(u8), ObjectiveItem,
+    RiveterAmmo(u8), Resonator(u8), Riveter(u8), Repeater(u8), ObjectiveItem(MissionItem),
 }
+
+#[derive(Clone, Copy)]
+pub(super) struct PickupSprite {
+    pub pixels: &'static [u8],
+    pub edge: usize,
+    pub bounds_slot: usize,
+    pub scale: f32,
+}
+
+impl PickupSprite {
+    fn atlas(atlas: &'static [u8], tile: usize, bounds_slot: usize, scale: f32) -> Self {
+        const EDGE: usize = 192;
+        const TILE_BYTES: usize = EDGE * EDGE * 4;
+        Self {
+            pixels: &atlas[tile * TILE_BYTES..(tile + 1) * TILE_BYTES],
+            edge: EDGE,
+            bounds_slot,
+            scale,
+        }
+    }
+}
+
 impl PickupKind {
     pub fn collect(self, game: &mut Game) -> bool {
         match self {
-            Self::Armor(_) if game.armor==PLAYER_HP => return false,
-            Self::Aid(_) if game.hp==PLAYER_HP => return false,
-            Self::Riveter(_) if game.riveter => return false,
-            Self::Resonator(_) if game.owned => return false,
-            Self::Armor(amount) => game.armor=game.armor.saturating_add(amount).min(PLAYER_HP),
-            Self::Vest(amount) => game.armor=game.armor.max(amount),
-            Self::Aid(amount)|Self::FirstAid(amount) => game.hp=game.hp.saturating_add(amount).min(PLAYER_HP),
+            Self::Armor(_) if game.loadout.armor==PLAYER_HP => return false,
+            Self::Aid(_) if game.loadout.hp==PLAYER_HP => return false,
+            Self::Resonator(_) if game.owns_tool(Tool::Resonator) => return false,
+            Self::Armor(amount) => game.loadout.armor=game.loadout.armor.saturating_add(amount).min(PLAYER_HP),
+            Self::Vest(amount) => game.loadout.armor=game.loadout.armor.max(amount),
+            Self::Aid(amount)|Self::FirstAid(amount) => game.loadout.hp=game.loadout.hp.saturating_add(amount).min(PLAYER_HP),
             Self::Cells(amount)|Self::Cache(amount)|Self::Resonator(amount) => {
-                game.ammo=game.ammo.saturating_add(amount);
+                let amount=if matches!(self,Self::Resonator(_)) {amount} else {amount.saturating_mul(2)};
+                game.loadout.ammo=game.loadout.ammo.saturating_add(amount);
                 if matches!(self,Self::Cache(_)) { game.cache=true; }
                 if matches!(self,Self::Resonator(_)) {
-                    game.owned=true;
+                    game.loadout.grant(Tool::Resonator);
                     game.equip(Tool::Resonator);
                 }
             }
             Self::Rivets(amount)|Self::RiveterAmmo(amount)|Self::Riveter(amount) => {
-                game.rivets=game.rivets.saturating_add(amount);
-                if !matches!(self,Self::Rivets(_)) { game.riveter=true; }
-                if matches!(self,Self::Riveter(_)) { game.equip(Tool::Riveter); }
+                let amount=if matches!(self,Self::Riveter(_)) {amount}
+                    else {amount.saturating_add(amount.div_ceil(4))};
+                game.loadout.rivets=game.loadout.rivets.saturating_add(amount);
+                let acquired=!game.owns_tool(Tool::Riveter);
+                if !matches!(self,Self::Rivets(_)) { game.loadout.grant(Tool::Riveter); }
+                if acquired && matches!(self,Self::Riveter(_)) { game.equip(Tool::Riveter); }
             }
             Self::Repeater(amount) => {
-                game.ammo=game.ammo.saturating_add(amount);
-                if !game.repeater {
-                    game.repeater=true;
+                game.loadout.ammo=game.loadout.ammo.saturating_add(amount);
+                if !game.owns_tool(Tool::Repeater) {
+                    game.loadout.grant(Tool::Repeater);
                     game.equip(Tool::Repeater);
                 }
             }
-            Self::ObjectiveItem => {
+            Self::ObjectiveItem(_) => {
                 if game.core { return false; }
                 game.core=true;
                 game.objective_at=Some(game.time);
@@ -256,32 +404,37 @@ impl PickupKind {
         true
     }
 
-    pub fn sprite(self) -> (&'static [u8], usize, usize, f32) {
+    pub fn sprite(self) -> PickupSprite {
         use PickupKind::*;
-        // Texture, atlas tile, bounds cache slot, and world draw scale.
+        const OBJECTIVES: &[u8;192*192*4*4] = include_bytes!("../assets/ancient-burrow-objectives.bgra");
+        const SUPPLIES: &[u8;192*192*4*5] = include_bytes!("../assets/ancient-burrow-supplies.bgra");
+        const AMMO_EDGE: usize = 384;
+        const CELLS: &[u8; AMMO_EDGE * AMMO_EDGE * 4] = include_bytes!("../assets/cells-pickup-hd.bgra");
+        const RIVETS: &[u8; AMMO_EDGE * AMMO_EDGE * 4] = include_bytes!("../assets/rivets-pickup-hd.bgra");
         match self {
-            Armor(_)|Vest(_) => (VEST_SPRITE,0,0,0.65),
-            Aid(_)|FirstAid(_) => (MEDKIT_SPRITE,0,1,0.66),
-            Cells(_) => (ant_models::AMMO,0,2,0.61),
-            Cache(_) => (PICKUPS,2,3,0.66),
-            ObjectiveItem => (PICKUPS,3,4,0.77),
-            Rivets(_)|RiveterAmmo(_) => (ant_models::AMMO,1,5,0.61),
-            Resonator(_) => (RESONATOR_STAND,0,6,0.75),
-            Riveter(_) => (RIVETER_PICKUP,0,7,0.66),
-            Repeater(_) => (include_bytes!("../assets/repeater-pickup.bgra"),0,8,0.88),
+            Armor(_)|Vest(_) => PickupSprite::atlas(SUPPLIES,3,0,0.65),
+            Aid(_)|FirstAid(_) => PickupSprite::atlas(SUPPLIES,2,1,0.66),
+            Cells(_) => PickupSprite { pixels: CELLS, edge: AMMO_EDGE, bounds_slot: 2, scale: 0.61 },
+            Cache(_) => PickupSprite::atlas(SUPPLIES,4,3,0.66),
+            ObjectiveItem(MissionItem::AmberCore) => PickupSprite::atlas(PICKUPS,3,4,0.77),
+            ObjectiveItem(item) => {
+                let tile = item as usize;
+                PickupSprite::atlas(OBJECTIVES,tile,9+tile,0.77)
+            }
+            Rivets(_)|RiveterAmmo(_) => PickupSprite { pixels: RIVETS, edge: AMMO_EDGE, bounds_slot: 5, scale: 0.61 },
+            Resonator(_) => PickupSprite::atlas(RESONATOR_STAND,0,6,0.75),
+            Riveter(_) => PickupSprite::atlas(RIVETER_PICKUP,0,7,0.66),
+            Repeater(_) => PickupSprite::atlas(include_bytes!("../assets/repeater-pickup.bgra"),0,8,0.88),
         }
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Pickup {
-    pub pos: Point, pub kind: PickupKind, pub size: f32, pub radius: f32, pub when: Activation,
+    pub pos: Point, pub kind: PickupKind, pub size: f32, pub radius: f32,
 }
 impl Pickup {
     pub const fn new(pos: Point, kind: PickupKind, size: f32, radius: f32) -> Self {
-        Self { pos, kind, size, radius, when: Activation::Always }
-    }
-    pub const fn after(mut self, condition: Activation) -> Self {
-        self.when=condition;
-        self
+        Self { pos, kind, size, radius }
     }
 }

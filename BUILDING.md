@@ -14,8 +14,7 @@ rustup target add x86_64-pc-windows-gnullvm
 
 Both executables build offline without external Cargo dependencies. The game
 uses the original Aardvark Mono bitmap display face. Run the game with
-`--preview-menu` to save a BMP of the main menu. FFmpeg is optional for video
-recording.
+`--preview-menu` to save a BMP of the main menu.
 
 ## Checks and packages
 

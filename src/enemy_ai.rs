@@ -1,27 +1,33 @@
-use super::audio::{AntSound, Sound};
-use super::combat::{absorb_damage, death_slime, Acid, PLAYER_HURT_TIME, PORTRAIT_HURT_TIME};
-use super::maps::{Activation, ActivationState};
+mod encounters;
+
+use super::audio::{AntSound, AntVoice, Sound};
+use super::combat::{absorb_damage, death_slime, Acid, REGENT_ACID_DAMAGE, PLAYER_HURT_TIME, PORTRAIT_HURT_TIME};
+#[cfg(test)]
+use super::maps::Activation;
 use super::world::{
-    body_blocks, distance, point, route, solid, visible, walk_blocked, Map, Point, H,
-    PLAYER_RADIUS, W,
+    body_blocks, distance, point, route, solid, visible, walk_blocked, Map, Point,
+    PLAYER_RADIUS, TileSet,
 };
 use super::Game;
 use std::collections::VecDeque;
 
-pub(super) const WORKER_HP: u8 = 32;
-pub(super) const GUARD_HP: u8 = 60;
+pub(super) const fn tougher(hp:u16)->u16 { (hp*5+2)/4 }
+pub(super) const WORKER_HP: u16 = tougher(32);
+pub(super) const GUARD_HP: u16 = tougher(60);
 pub(super) const WORKER_BITE: u8 = 12;
 pub(super) const GUARD_BITE: u8 = 20;
-const SPIT_INTERVAL: f32 = 1.45;
-const SPIT_RECOVERY: f32 = 2.10;
-const BITE_RECOVERY: f32 = 1.35;
+pub(super) const ATTACK_TIME_FACTOR: f32 = 0.8;
+const SPIT_INTERVAL: f32 = 1.45 * ATTACK_TIME_FACTOR;
+const SPIT_RECOVERY: f32 = 2.10 * ATTACK_TIME_FACTOR;
+const BITE_RECOVERY: f32 = 1.35 * ATTACK_TIME_FACTOR;
+pub(super) const REGENT_VOLLEY_WINDUP: f32 = 1.18 * ATTACK_TIME_FACTOR;
+pub(super) const REGENT_LUNGE_WINDUP: f32 = 0.96 * ATTACK_TIME_FACTOR;
+const REGENT_VOLLEY_RECOVERY: f32 = 1.72 * ATTACK_TIME_FACTOR;
 pub(super) const BURROW_WARNING_TIME: f32 = 0.42;
 pub(super) const BURROW_CLIMB_TIME: f32 = 1.24;
 pub(super) const EMERGENCE_TIME: f32 = BURROW_WARNING_TIME + BURROW_CLIMB_TIME;
 pub(super) const BURROW_INTERVAL: f32 = EMERGENCE_TIME + 0.75;
-const BURROW_TRIGGER: f32 = 4.65;
-const BURROW_CLEARANCE: f32 = 3.55;
-const PATROL_WAKE_RANGE: f32 = 4.5;
+const SIGHT_RANGE: f32 = 12.0;
 pub(super) const ENCOUNTER_INTERVAL: f32 = 0.75;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EnemyTactics {
@@ -29,17 +35,24 @@ pub(super) enum EnemyTactics {
     Tactical,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AntKind {
+    Worker,
+    Guard,
+    Spitter,
+    Warden,
+    Regent,
+}
+
 #[derive(Clone)]
 pub(super) struct Ant {
+    kind: AntKind,
     pub(super) pos: Point,
-    pub(super) hp: u8,
+    pub(super) hp: u16,
     pub(super) windup: f32,
     pub(super) recovery: f32,
-    pub(super) guard: bool,
     pub(super) patrol: bool,
     pub(super) dormant: bool,
-    pub(super) warden: bool,
-    pub(super) lockkeeper: bool,
     pub(super) shattered: bool,
     pub(super) death_slime: bool,
     pub(super) heading: f32,
@@ -52,7 +65,6 @@ pub(super) struct Ant {
     pub(super) charge: f32,
     pub(super) fall: f32,
     pub(super) alerted: bool,
-    pub(super) spitter: bool,
     pub(super) spit_target: Option<Point>,
     pub(super) last_seen: Option<Point>,
     pub(super) flank_step: Option<Point>,
@@ -63,40 +75,32 @@ pub(super) struct Ant {
     pub(super) interrupt_cooldown: f32,
 }
 impl Ant {
-    pub(super) fn spitter(pos: Point) -> Self {
-        Self {
-            spitter: true,
-            ..Self::new(pos, true)
-        }
-    }
-    pub(super) fn warden(pos: Point) -> Self {
-        Self {
-            warden: true,
-            hp: 90,
-            ..Self::new(pos, true)
-        }
-    }
-    pub(super) fn lockkeeper(pos: Point) -> Self {
-        Self { lockkeeper: true, hp: 152, ..Self::warden(pos) }
-    }
+    pub(super) fn is_worker(&self) -> bool { self.kind == AntKind::Worker }
+    pub(super) fn is_spitter(&self) -> bool { self.kind == AntKind::Spitter }
+    pub(super) fn is_regent(&self) -> bool { self.kind == AntKind::Regent }
+    pub(super) fn has_shell(&self) -> bool { matches!(self.kind, AntKind::Warden | AntKind::Regent) }
+
     pub(super) fn shell_braced(&self) -> bool {
-        self.warden
+        self.has_shell()
             && self.hp > 0
             && self.windup <= 0.0
             && self.charge <= 0.0
             && self.recovery <= 0.10
     }
-    pub(super) fn new(pos: Point, guard: bool) -> Self {
+    pub(super) fn new(pos: Point, kind: AntKind) -> Self {
         Self {
+            kind,
             pos,
-            hp: if guard { GUARD_HP } else { WORKER_HP },
+            hp: match kind {
+                AntKind::Worker => WORKER_HP,
+                AntKind::Guard | AntKind::Spitter => GUARD_HP,
+                AntKind::Warden => tougher(90),
+                AntKind::Regent => tougher(232),
+            },
             windup: 0.0,
             recovery: 0.0,
-            guard,
             patrol: false,
             dormant: false,
-            warden: false,
-            lockkeeper: false,
             shattered: false,
             death_slime: false,
             heading: 1.75,
@@ -109,7 +113,6 @@ impl Ant {
             charge: 0.0,
             fall: 0.0,
             alerted: false,
-            spitter: false,
             spit_target: None,
             last_seen: None,
             flank_step: None,
@@ -121,27 +124,24 @@ impl Ant {
         }
     }
     pub(super) fn remains_family(&self) -> usize {
-        if self.lockkeeper {4} else {self.species()}
+        if self.is_regent() { 4 } else { self.species() }
     }
 
+    pub(super) fn voice(&self) -> AntVoice { AntVoice::ALL[self.remains_family()] }
+
     pub(super) fn species(&self) -> usize {
-        if self.warden {
-            3
-        } else if self.spitter {
-            2
-        } else if self.guard {
-            1
-        } else {
-            0
+        match self.kind {
+            AntKind::Worker => 0,
+            AntKind::Guard => 1,
+            AntKind::Spitter => 2,
+            AntKind::Warden | AntKind::Regent => 3,
         }
     }
     pub(super) fn radius(&self) -> f32 {
-        if self.lockkeeper {
-            0.36
-        } else if self.guard {
-            0.30
-        } else {
-            0.24
+        match self.kind {
+            AntKind::Worker => 0.24,
+            AntKind::Regent => 0.36,
+            _ => 0.30,
         }
     }
     pub(super) fn attack_cooldown(&self) -> f32 {
@@ -158,7 +158,8 @@ impl Ant {
     ) -> bool {
         let delta = point(target.x - self.pos.x, target.y - self.pos.y);
         let length = delta.x.hypot(delta.y);
-        let speed = if self.guard { 1.8 } else { 1.6 };
+        let speed = if !self.is_worker() { 1.8 } else { 1.6 }
+            * if self.is_spitter() || self.is_regent() { 1.0 } else { 1.5 };
         let fraction = (dt * speed / length.max(0.001)).min(1.0);
         let before = self.pos;
         walk_blocked(
@@ -187,9 +188,10 @@ impl Ant {
         slot: usize,
         obscured: bool,
         blocked: &impl Fn(Point, Point) -> bool,
+        occupied: &impl Fn(Point) -> bool,
     ) -> bool {
-        if self.combat_position.is_none() && self.rethink == 0.0 && (obscured || !self.spitter) {
-            self.combat_position = combat_position(map, self.pos, target, core, self.spitter, slot);
+        if self.combat_position.is_none() && self.rethink == 0.0 && (obscured || !self.is_spitter()) {
+            self.combat_position = combat_position(map, self.pos, target, core, self.is_spitter(), slot,occupied);
             self.rethink = 1.20;
             self.flank_step = None;
             self.repath = 0.0;
@@ -204,10 +206,10 @@ impl Ant {
             return false;
         }
         if self.flank_step.is_none() && self.repath == 0.0 {
-            self.flank_step = route(map, self.pos, destination, core).first().copied();
+            self.flank_step = next_open_step(map,self.pos,destination,core,blocked);
             self.repath = 0.20;
         }
-        let waypoint = self.flank_step.unwrap_or(destination);
+        let Some(waypoint)=self.flank_step else {return false;};
         let moving = self.step_toward(map, waypoint, dt, core, blocked);
         if distance(self.pos, waypoint) < 0.04 || !moving {
             self.flank_step = None;
@@ -219,6 +221,37 @@ impl Ant {
     }
 }
 
+fn next_open_step(map:&Map,from:Point,target:Point,core:bool,blocked:&impl Fn(Point,Point)->bool)->Option<Point> {
+    let obstructed=|a:Point,b:Point| {
+        let mid=point((a.x+b.x)*0.5,(a.y+b.y)*0.5);
+        blocked(a,mid) || blocked(mid,b)
+    };
+    if (from.x.floor(),from.y.floor())==(target.x.floor(),target.y.floor()) {
+        return (!obstructed(from,target)).then_some(target);
+    }
+    let path=route(map,from,target,core);
+    let first=*path.first()?;
+    if !obstructed(from,first) {return Some(first);}
+    // Rejoin the static route beyond a blocking body. Keep this local to the congestion.
+    let mut visited=TileSet::empty();
+    visited.insert(from.x as i32,from.y as i32);
+    let mut queue=VecDeque::from([(from,None,0)]);
+    while let Some((at,initial,steps))=queue.pop_front() {
+        if steps==7 {continue;}
+        let (x,y)=(at.x as i32,at.y as i32);
+        for (nx,ny) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
+            let next=point(nx as f32+0.5,ny as f32+0.5);
+            if solid(map,nx,ny,core) || visited.contains(nx,ny)
+                || !map.legal_step(at,next) || obstructed(at,next) {continue;}
+            let step=initial.unwrap_or(next);
+            if path.iter().take(7).any(|&waypoint|waypoint==next) {return Some(step);}
+            visited.insert(nx,ny);
+            queue.push_back((next,Some(step),steps+1));
+        }
+    }
+    None
+}
+
 fn combat_position(
     map: &Map,
     from: Point,
@@ -226,10 +259,11 @@ fn combat_position(
     core: bool,
     spitter: bool,
     slot: usize,
+    occupied: &impl Fn(Point) -> bool,
 ) -> Option<Point> {
     let start = (from.x as i32, from.y as i32);
-    let mut seen = [[false; W]; H];
-    seen[start.1 as usize][start.0 as usize] = true;
+    let mut seen = TileSet::empty();
+    seen.insert(start.0, start.1);
     let mut queue = VecDeque::from([(start, 0)]);
     let facing = point(target.x - from.x, target.y - from.y);
     let distance_to_target = facing.x.hypot(facing.y).max(0.1);
@@ -249,7 +283,7 @@ fn combat_position(
         } else {
             (1.05..2.85).contains(&range)
         };
-        if steps > 0 && range_ok && lateral.abs() >= 0.68 && visible(map, candidate, target, core) {
+        if steps > 0 && range_ok && lateral.abs() >= 0.68 && visible(map, candidate, target, core) && !occupied(candidate) {
             let ideal = if spitter { 4.2 } else { 1.65 };
             let score =
                 lateral.abs().min(2.6) * 0.82 - (range - ideal).abs() * 0.8 - steps as f32 * 0.30
@@ -266,8 +300,7 @@ fn combat_position(
             {
                 continue;
             }
-            if !seen[ny as usize][nx as usize] {
-                seen[ny as usize][nx as usize] = true;
+            if seen.insert(nx, ny) {
                 queue.push_back(((nx, ny), steps + 1));
             }
         }
@@ -279,7 +312,167 @@ fn combat_position(
 mod tests {
     use super::*;
     use crate::simulation::{InputFrame, STEP};
-    use crate::Chapter;
+    use crate::{Chapter, Tool};
+
+    fn test_rooms()->Map {
+        use crate::world::{Geometry,H,W};
+        static FLAT:Geometry=Geometry::flat();
+        let mut cells=[[b'#';W];H];
+        for row in &mut cells[4..=8] {row[3..=17].fill(b'.');}
+        Map::new(cells,&FLAT)
+    }
+
+    #[test]
+    fn gunfire_around_a_corner_wakes_a_listener_but_cannot_cross_a_sealed_room() {
+        let mut map=test_rooms();
+        for row in &mut map[4..=7] {row[7]=b'#';}
+        for row in &mut map[4..=8] {row[10]=b'#';}
+        let mut g=Chapter::FOUNDRY.begin(None);
+        for ant in &mut g.ants {ant.hp=0;}
+        g.pos=point(6.5,6.5);
+        g.angle=std::f32::consts::PI;
+        g.ants[0]=Ant::new(point(8.5,6.5), AntKind::Worker);
+        g.ants[1]=Ant::new(point(11.5,6.5), AntKind::Worker);
+        assert!(!visible(&map,g.pos,g.ants[0].pos,false));
+        g.attack(&map);
+        assert_eq!(g.ants[0].last_seen,Some(g.pos));
+        assert!(!g.ants[1].alerted);
+        assert_eq!(g.ants[0].hp,WORKER_HP);
+    }
+
+    #[test]
+    fn one_shot_alerts_patrols_in_order_across_open_passages_only() {
+        let mut map=test_rooms();
+        for row in &mut map[4..=7] {row[7]=b'#';}
+        for row in &mut map[4..=8] {row[10]=b'#';}
+        map[6][10]=b'G';
+        let mut game=Chapter::FOUNDRY.begin(None);
+        for ant in &mut game.ants {ant.hp=0;}
+        game.pos=point(6.5,6.5);
+        game.angle=std::f32::consts::PI;
+        for (index,x) in [8.5,9.5,11.5].into_iter().enumerate() {
+            game.ants[index]=Ant::new(point(x,6.5), AntKind::Spitter);
+            game.ants[index].dormant=true;
+            game.active_ants[index]=true;
+        }
+        game.attack(&map);
+        game.tick_enemies(&map,STEP);
+        assert!(game.ants[0].alerted && game.ants[1].dormant);
+        assert_eq!(game.ants[1].last_seen,Some(game.pos));
+        assert_eq!(game.ants[2].last_seen,None);
+        for _ in 0..(ENCOUNTER_INTERVAL*60.0) as usize {game.tick_enemies(&map,STEP);}
+        assert!(game.ants[1].alerted && game.ants[2].dormant);
+        game.core=true;
+        game.hear_player(&map,10);
+        assert_eq!(game.ants[2].last_seen,Some(game.pos));
+    }
+
+    #[test]
+    fn distant_visible_enemy_notices_the_player_before_firing_range() {
+        let map=test_rooms();
+        let mut g=Chapter::FOUNDRY.begin(None);
+        for ant in &mut g.ants {ant.hp=0;}
+        g.pos=point(4.5,6.5);
+        g.ants[0]=Ant::new(point(15.5,6.5), AntKind::Spitter);
+        g.tick_enemies(&map,STEP);
+        assert!(g.ants[0].alerted && g.ants[0].moving);
+        assert_eq!(g.ants[0].windup,0.0);
+    }
+
+    #[test]
+    fn regent_volley_and_lunge_use_the_boss_damage_with_its_authored_patrol_flag() {
+        let map=test_rooms();
+        let chapter=Chapter::SPILLWAY;
+        let mut g=chapter.begin(None);
+        let boss=g.ants.iter().position(|ant|ant.is_regent()).unwrap();
+        for (i,ant) in g.ants.iter_mut().enumerate() {if i!=boss {ant.hp=0;}}
+        let pos=point(6.5,6.5);
+        assert_eq!(g.ants[boss].hp,290);
+        assert!(g.ants[boss].patrol);
+        g.ants[boss].pos=pos;
+        g.ants[boss].dormant=false;
+        g.ants[boss].heading=0.0;
+        g.ants[boss].windup=STEP;
+        g.pos=point(11.5,6.5);
+        g.ants[boss].spit_target=Some(g.pos);
+        g.tick_enemies(&map,STEP);
+        assert_eq!(g.acid.len(),3);
+        let volley=std::mem::take(&mut g.acid);
+        for acid in volley {
+            let speed=acid.velocity.x.hypot(acid.velocity.y);
+            g.pos=point(acid.pos.x+acid.velocity.x/speed,acid.pos.y+acid.velocity.y/speed);
+            g.loadout.hp=100;
+            g.loadout.armor=0;
+            g.acid=vec![acid];
+            for _ in 0..24 {g.tick_combat_effects(&map,STEP,0.0);}
+            assert_eq!(g.loadout.hp,100-REGENT_ACID_DAMAGE);
+        }
+        g.loadout.hp=100;
+        g.pos=point(pos.x+0.80,pos.y);
+        g.ants[boss].charge=0.12;
+        g.tick_enemies(&map,STEP);
+        assert_eq!(g.loadout.hp,58);
+    }
+
+    #[test]
+    fn regent_locks_its_aim_then_remains_exposed_while_recovering() {
+        let map=test_rooms();
+        let mut game=Chapter::SPILLWAY.begin(None);
+        let boss=crate::spillway::LOCKKEEPER;
+        for (index,ant) in game.ants.iter_mut().enumerate() {if index!=boss {ant.hp=0;}}
+        game.ants[boss].pos=point(6.5,6.5);
+        game.ants[boss].dormant=false;
+        let target=point(11.5,6.5);
+        game.pos=target;
+        game.tick_enemies(&map,STEP);
+        assert_eq!(game.ants[boss].spit_target,Some(target));
+        assert_eq!(game.ants[boss].windup,REGENT_VOLLEY_WINDUP);
+        assert!(matches!(game.ant_sound,Some(Sound::RegentWindup)));
+        game.pos.y=8.5;
+        game.tick_enemies(&map,REGENT_VOLLEY_WINDUP*0.5);
+        assert_eq!(game.ants[boss].spit_target,Some(target));
+        assert!(game.acid.is_empty());
+        game.tick_enemies(&map,REGENT_VOLLEY_WINDUP*0.5);
+        assert_eq!(game.acid.len(),3);
+        assert!(game.acid[0].velocity.y.abs()<0.01);
+        game.tick_enemies(&map,1.10);
+        assert!(!game.ants[boss].shell_braced());
+    }
+
+    #[test]
+    fn detour_around_stationary_ally_is_a_walking_step() {
+        let map=test_rooms();
+        let start=point(4.5,6.5);
+        let ally=point(5.5,6.5);
+        let blocked=|a,b|body_blocks(a,b,ally,0.62);
+        let target=point(9.5,6.5);
+        let next=next_open_step(&map,start,target,false,&blocked).unwrap();
+        assert_eq!(distance(next,start),1.0);
+        assert_ne!(next.y,start.y);
+        let mut ant=Ant::new(start, AntKind::Worker);
+        assert!(ant.step_toward(&map,next,STEP,false,&blocked));
+        assert!(distance(start,ant.pos)<=2.4*STEP+0.0001);
+    }
+
+    #[test]
+    fn gated_enemy_emerges_in_place_and_cannot_act_during_its_warning() {
+        let chapter=Chapter::RELAY;
+        let mut g=chapter.begin(None);
+        let i=chapter.definition().spawns.iter().position(|s|matches!(s.when,Activation::Objective)).unwrap();
+        let at=g.ants[i].pos;
+        for (j,ant) in g.ants.iter_mut().enumerate() {if i!=j {ant.hp=0;}}
+        g.pos=point(at.x+1.1,at.y);
+        g.core=true;
+        assert!(!g.enemy_active(i));
+        g.activate_ants(false);
+        assert!(g.enemy_active(i));
+        assert_eq!(g.ants[i].emergence,EMERGENCE_TIME);
+        let map=g.level(&chapter.layout());
+        for _ in 0..90 {g.tick_enemies(&map,STEP);}
+        assert_eq!(g.ants[i].pos,at);
+        assert!(g.ants[i].emergence>0.0);
+        assert!(g.ants[i].windup==0.0 && g.ants[i].charge==0.0);
+    }
 
     #[test]
     fn sprint_past_patrols_wakes_them_in_order_without_creating_bodies() {
@@ -290,7 +483,7 @@ mod tests {
             .filter_map(|(index,spawn)|matches!(spawn.when,Activation::Nearby).then_some(index))
             .collect::<Vec<_>>();
         assert!(patrols.iter().all(|&index|game.enemy_active(index) && game.ants[index].dormant));
-        let entry=point(25.15,42.80);
+        let entry=point(70.5,124.5);
         game.pos=entry;
         game.angle=0.0;
         let mut last_wake=None;
@@ -325,9 +518,9 @@ mod tests {
         game.walk_player(&map,1.10,0.0);
         assert!(game.pos.x<spot.x-0.4 && game.ants[index].dormant);
         game.encounter_delay=ENCOUNTER_INTERVAL;
-        game.owned=true;
-        game.ammo=1;
-        game.tool=crate::combat::Tool::Resonator;
+        game.loadout.grant(Tool::Resonator);
+        game.loadout.ammo=1;
+        game.loadout.tool=crate::combat::Tool::Resonator;
         let hp=game.ants[index].hp;
         game.attack(&map);
         assert!(game.ants[index].hp<hp && !game.ants[index].dormant);
@@ -338,20 +531,29 @@ mod tests {
     fn vault_core_releases_its_reinforcements_one_at_a_time() {
         let chapter=Chapter::VAULT;
         let mut game=chapter.begin(None);
-        let objective_foes=chapter.definition().spawns.iter().enumerate()
-            .filter_map(|(index,spawn)|matches!(spawn.when,Activation::Objective).then_some(index))
-            .collect::<Vec<_>>();
-        assert!(objective_foes.len()>10);
-        let count=|game:&Game|objective_foes.iter().filter(|&&index|game.enemy_active(index)).count();
+        let definition=chapter.definition();
+        let first=definition.spawns.len();
+        assert_eq!(definition.waves.iter().map(|wave|wave.count).collect::<Vec<_>>(),[4,4,5]);
+        let count=|game:&Game|(first..chapter.foes()).filter(|&index|game.enemy_active(index)).count();
+        for ant in &mut game.ants[..first] { ant.hp=0; }
+        let base=chapter.layout();
+        game.pos=definition.waves[0].stand;
+        game.tick_enemies(&base,STEP);
         assert_eq!(count(&game),0);
         game.pos=crate::signal_vault::CORE;
         game.objective();
-        game.objective();
-        assert_eq!(count(&game),1);
-        let map=game.level(&chapter.layout());
-        for _ in 0..44 {game.tick_enemies(&map,STEP);}
-        assert_eq!(count(&game),1);
+        assert!(game.core);
+        assert_eq!(count(&game),0);
+        game.core_gate=crate::OPEN_TIME;
+        let map=game.level(&base);
+        game.pos=definition.waves[0].stand;
         game.tick_enemies(&map,STEP);
+        assert_eq!(count(&game),1);
+        for _ in 0..(BURROW_INTERVAL*60.0).floor() as usize {game.tick_enemies(&map,STEP);}
+        assert_eq!(count(&game),1);
+        for _ in 0..3 {game.tick_enemies(&map,STEP);}
+        assert_eq!(count(&game),2);
+        for _ in 0..180 {game.tick_enemies(&map,STEP);}
         assert_eq!(count(&game),2);
     }
 
@@ -386,136 +588,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn survey_wave_uses_an_open_vent_when_the_first_is_hidden() {
-        let chapter=Chapter::SURVEY;
-        let definition=chapter.definition();
-        let wave=&definition.waves[1];
-        let first=definition.spawns.len()+definition.waves[0].count;
-        let mut game=chapter.begin(None);
-        game.pos=point(wave.stand.x-0.017,wave.stand.y);
-        let map=game.level(&chapter.layout());
-        assert!(wave.vents.iter().all(|&vent|visible(&map,game.pos,vent,false)));
 
-        let mut blocked=map;
-        blocked[13][8]=b'Z';
-        assert!(!visible(&blocked,game.pos,wave.vents[0],false));
-        assert!(visible(&blocked,game.pos,wave.vents[1],false));
-        game.tick_waves(&blocked);
-        assert!(!game.enemy_active(first));
-        assert!(game.enemy_active(first+1));
-        assert!(!game.enemy_active(first+2));
-        assert_eq!(game.wave_delay,BURROW_INTERVAL);
-        game.tick_waves(&map);
-        assert!(!game.enemy_active(first));
-
-        game.wave_delay=0.0;
-        game.tick_waves(&map);
-        assert!(game.enemy_active(first));
-        game.wave_delay=0.0;
-        game.tick_waves(&map);
-        assert!(!game.enemy_active(first+2));
-    }
 }
 
 impl Game {
-    fn start_burrow(&mut self, index: usize) {
-        self.active_ants[index] = true;
-        self.ants[index].emergence = EMERGENCE_TIME;
-        self.wave_delay = BURROW_INTERVAL;
-        self.ant_sound.get_or_insert(Sound::Burrow);
-    }
-
-    pub(super) fn enemy_active(&self, index: usize) -> bool {
-        // A dormant patrol already has a body. Only its decision-making is paused.
-        self.active_ants.get(index).copied().unwrap_or(false)
-    }
-    pub(super) fn activate_ants(&mut self, allow_buried: bool) {
-        if self.hp==0 { return; }
-        let requirements = ActivationState::from_game(self);
-        for (index, spawn) in self.chapter.definition().spawns.iter().enumerate() {
-            let ant = &self.ants[index];
-            if self.active_ants[index] || ant.hp==0 { continue; }
-            let buried = matches!(spawn.when, Activation::Buried);
-            let range = distance(ant.pos, self.pos);
-            let ready = if buried {
-                allow_buried && self.wave_delay==0.0 && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&range)
-            } else {
-                self.encounter_delay==0.0 && requirements.met(spawn.when)
-            };
-            if !ready { continue; }
-            let has_room = range >= ant.radius() + PLAYER_RADIUS
-                && self
-                    .ants
-                    .iter()
-                    .zip(&self.active_ants)
-                    .all(|(other, active)| {
-                        !active
-                            || other.hp == 0
-                            || distance(ant.pos, other.pos) >= ant.radius() + other.radius()
-                    });
-            if has_room {
-                if buried {
-                    self.start_burrow(index);
-                } else {
-                    self.active_ants[index] = true;
-                    self.encounter_delay = ENCOUNTER_INTERVAL;
+    pub(super) fn hear_player(&mut self,map:&Map,reach:u8) {
+        let origin=(self.pos.x.floor() as i32,self.pos.y.floor() as i32);
+        let mut audible=TileSet::empty();
+        audible.insert(origin.0,origin.1);
+        let mut tiles=VecDeque::from([(origin,0)]);
+        while let Some(((x,y),steps))=tiles.pop_front() {
+            if steps==reach {continue;}
+            for (nx,ny) in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)] {
+                if !solid(map,nx,ny,self.core) && audible.insert(nx,ny) {
+                    tiles.push_back(((nx,ny),steps+1));
                 }
             }
         }
-    }
-
-    fn wake_nearest_patrol(&mut self, map: &Map) {
-        if self.encounter_delay>0.0 || self.hp==0 { return; }
-        let nearest=self.ants.iter().enumerate()
-            .filter(|(index,ant)|self.active_ants[*index] && ant.dormant && ant.hp>0)
-            .map(|(index,ant)|(index,distance(self.pos,ant.pos)))
-            .filter(|&(index,range)|range<PATROL_WAKE_RANGE
-                && visible(map,self.ants[index].pos,self.pos,self.core))
-            .min_by(|a,b|a.1.total_cmp(&b.1));
-        if let Some((index,_))=nearest {
-            self.ants[index].dormant=false;
-            self.encounter_delay=ENCOUNTER_INTERVAL;
-        }
-    }
-
-    fn tick_waves(&mut self, map: &Map) {
-        if self.wave_delay>0.0 || self.hp==0 { return; }
-        let definition=self.chapter.definition();
-        let start=definition.spawns.len();
-        if self.ants[start..].iter().zip(&self.active_ants[start..])
-            .filter(|(ant,active)|**active && ant.hp>0).take(2).count()==2 {
-            return;
-        }
-        let mut next=start;
-        for wave in definition.waves {
-            let end=next+wave.count;
-            if distance(self.pos,wave.stand)<1.9 {
-                let ready=(next..end).find(|&index| {
-                    let ant=&self.ants[index];
-                    !self.active_ants[index] && ant.hp>0
-                        && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&distance(self.pos,ant.pos))
-                        && visible(map,self.pos,ant.pos,self.core)
-                        && self.ants.iter().zip(&self.active_ants).all(|(other,active)| {
-                            !active || other.hp==0 || distance(ant.pos,other.pos)>=ant.radius()+other.radius()
-                        })
-                });
-                if let Some(index)=ready {
-                    self.start_burrow(index);
-                    return;
+        for (ant,&active) in self.ants.iter_mut().zip(&self.active_ants) {
+            if !active || ant.hp==0 || ant.emergence>0.0
+                || !audible.contains(ant.pos.x.floor() as i32,ant.pos.y.floor() as i32) {continue;}
+            ant.last_seen=Some(self.pos);
+            if !ant.dormant {
+                if !ant.alerted && distance(ant.pos,self.pos)<6.0 {
+                    self.alert_sound.get_or_insert(Sound::Ant(AntSound::Alert,ant.voice()));
                 }
+                ant.alerted=true;
             }
-            next=end;
         }
     }
 
     pub(super) fn tick_enemies(&mut self, map: &Map, dt: f32) {
         self.spit_cd = (self.spit_cd - dt).max(0.0);
-        self.wave_delay=(self.wave_delay-dt).max(0.0);
-        self.encounter_delay=if self.encounter_delay<=dt+0.000_001 {0.0} else {self.encounter_delay-dt};
-        self.activate_ants(true);
-        self.tick_waves(map);
-        self.wake_nearest_patrol(map);
+        self.tick_encounters(map, dt);
         let tactical = self.chapter.definition().enemy_tactics == EnemyTactics::Tactical;
         let active_ants = &self.active_ants;
         for i in 0..self.ants.len() {
@@ -544,25 +649,24 @@ impl Game {
             }
             let radius = ant.radius();
             let player = self.pos;
+            let allies=||before.iter().zip(&active_ants[..i]).chain(after.iter().zip(&active_ants[i+1..]))
+                .filter(|(other,active)|**active && other.hp>0);
             let block = |from, next| {
                 body_blocks(from, next, player, radius + PLAYER_RADIUS)
-                    || before
-                        .iter()
-                        .zip(&active_ants[..i])
-                        .chain(after.iter().zip(&active_ants[i + 1..]))
-                        .any(|(other, active)| {
-                            *active
-                                && other.hp > 0
-                                && body_blocks(from, next, other.pos, radius + other.radius())
-                        })
+                    || allies().any(|(other,_)|body_blocks(from,next,other.pos,radius+other.radius()))
             };
+            let occupied=|destination:Point|allies().any(|(other,_)| {
+                let close=|p:Point,r:f32|(p.x-destination.x).powi(2)+(p.y-destination.y).powi(2)<r*r;
+                close(other.pos,radius+other.radius())
+                    || other.combat_position.is_some_and(|pos|close(pos,0.9))
+            });
             ant.moving = false;
             ant.flinch = (ant.flinch - dt).max(0.0);
             ant.hit_visual = (ant.hit_visual - dt).max(0.0);
             ant.recovery = (ant.recovery - dt).max(0.0);
             ant.interrupt_cooldown = (ant.interrupt_cooldown - dt).max(0.0);
             let d = distance(self.pos, ant.pos);
-            let sight = d < 7.5 && visible(map, ant.pos, self.pos, self.core);
+            let sight = d < SIGHT_RANGE && visible(map, ant.pos, self.pos, self.core);
             if sight {
                 ant.last_seen = Some(self.pos);
             }
@@ -571,12 +675,14 @@ impl Game {
             ant.attack_cd = (ant.attack_cd - dt).max(0.0);
             if sight && !ant.alerted {
                 ant.alerted = true;
-                self.ant_sound
-                    .get_or_insert(Sound::Ant(AntSound::Alert, ant.guard));
+                self.alert_sound
+                    .get_or_insert(Sound::Ant(AntSound::Alert, ant.voice()));
             }
             if ant.charge > 0.0 {
-                ant.charge -= dt;
-                let travel = (dt * if ant.warden { 7.3 } else { 5.7 }).min((d - 0.46).max(0.0));
+                let charging=dt.min(ant.charge);
+                ant.charge-=charging;
+                let speed = if ant.has_shell() { 7.3 } else { 5.7 };
+                let travel = (charging * speed / ATTACK_TIME_FACTOR).min((d - 0.46).max(0.0));
                 walk_blocked(
                     map,
                     &mut ant.pos,
@@ -592,25 +698,28 @@ impl Game {
                     && (-vx * ant.heading.sin() + vy * ant.heading.cos()).abs() < 0.45
                     && visible(map, ant.pos, self.pos, self.core)
                 {
-                    let damage = if ant.warden {
+                    let damage = if ant.is_regent() {
+                        42
+                    } else if ant.has_shell() {
                         30
-                    } else if ant.guard {
+                    } else if !ant.is_worker() {
                         GUARD_BITE
                     } else {
                         WORKER_BITE
                     };
-                    let damage=if ant.patrol { (damage/3).max(1) } else { damage };
-                    absorb_damage(&mut self.hp, &mut self.armor, damage);
+                    let damage=if ant.patrol && !ant.is_regent() { (damage/3).max(1) } else { damage };
+                    absorb_damage(&mut self.loadout.hp, &mut self.loadout.armor, damage);
                     self.hurt = PLAYER_HURT_TIME;
                     self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side =
                         (vy * self.angle.cos() - vx * self.angle.sin()).clamp(-1.0, 1.0);
                     self.ant_sound
-                        .get_or_insert(Sound::Ant(AntSound::Snap, ant.guard));
+                        .get_or_insert(Sound::Ant(AntSound::Snap, ant.voice()));
                     ant.charge = 0.0;
                 }
                 if ant.charge <= 0.0 {
-                    ant.recovery = if ant.lockkeeper { 1.9 } else if ant.warden { 1.55 } else { 0.83 };
+                    ant.recovery = (if ant.is_regent() { 1.9 } else if ant.has_shell() { 1.55 } else { 0.83 })
+                        * ATTACK_TIME_FACTOR;
                     if tactical {
                         ant.attack_cd = BITE_RECOVERY;
                     }
@@ -619,56 +728,58 @@ impl Game {
                 ant.windup -= dt;
                 if ant.windup <= 0.0 {
                     if let Some(target) = ant.spit_target.take() {
-                        self.acid.push(Acid::from_mouth(
+                        let acid=Acid::from_mouth(
                             ant.pos,
                             ant.heading,
                             target,
                             map,
                             self.core,
-                        ));
-                        if ant.lockkeeper {
+                        );
+                        self.acid.push(if ant.is_regent() {acid.with_damage(REGENT_ACID_DAMAGE)} else {acid});
+                        if ant.is_regent() {
                             let range=distance(ant.pos,target);
                             for offset in [-0.19_f32,0.19] {
                                 let angle=ant.heading+offset;
                                 let flank=point(ant.pos.x+range*angle.cos(),ant.pos.y+range*angle.sin());
-                                self.acid.push(Acid::from_mouth(ant.pos,ant.heading,flank,map,self.core));
+                                self.acid.push(Acid::from_mouth(ant.pos,ant.heading,flank,map,self.core).with_damage(REGENT_ACID_DAMAGE));
                             }
                         }
-                        ant.recovery = 1.30;
+                        ant.recovery = if ant.is_regent() { REGENT_VOLLEY_RECOVERY } else { 1.30 * ATTACK_TIME_FACTOR };
                         if tactical {
                             ant.attack_cd = SPIT_RECOVERY;
                         }
                         self.ant_sound
-                            .get_or_insert(Sound::Ant(AntSound::Spit, true));
+                            .get_or_insert(Sound::Ant(AntSound::Spit, ant.voice()));
                     } else {
-                        ant.charge = if ant.warden { 0.36 } else { 0.20 };
+                        ant.charge = (if ant.has_shell() { 0.36 } else { 0.20 }) * ATTACK_TIME_FACTOR;
                         self.ant_sound
-                            .get_or_insert(Sound::Ant(AntSound::Snap, ant.guard));
+                            .get_or_insert(Sound::Ant(AntSound::Snap, ant.voice()));
                     }
                 }
             } else if ant.recovery <= 0.0 {
-                if ant.lockkeeper && sight && (3.3..6.3).contains(&d) && ant.attack_cd==0.0 {
+                if ant.is_regent() && sight && (3.3..6.3).contains(&d) && ant.attack_cd==0.0 {
                     ant.heading=(self.pos.y-ant.pos.y).atan2(self.pos.x-ant.pos.x);
                     ant.spit_target=Some(self.pos);
-                    ant.windup=1.08;
+                    ant.windup=REGENT_VOLLEY_WINDUP;
+                    self.spit_cd=self.spit_cd.max(REGENT_VOLLEY_WINDUP+0.35);
                     self.ant_sound=Some(Sound::RegentWindup);
                     continue;
                 }
-                if ant.warden && sight && d < 3.25 && ant.attack_cd == 0.0 {
+                if ant.has_shell() && sight && d < 3.25 && ant.attack_cd == 0.0 {
                     ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
-                    ant.windup = 0.76;
+                    ant.windup = if ant.is_regent() { REGENT_LUNGE_WINDUP } else { 0.76 * ATTACK_TIME_FACTOR };
                     self.ant_sound
-                        .get_or_insert(Sound::Ant(AntSound::Windup, true));
+                        .get_or_insert(Sound::Ant(AntSound::Windup, ant.voice()));
                     continue;
                 }
                 if tactical {
                     let Some(target) = ant.last_seen else {
                         continue;
                     };
-                    let at_spit_range = ant.spitter && sight && (2.0..6.0).contains(&d);
-                    if !sight || ant.combat_position.is_some() || (!ant.spitter && d > 2.65) {
+                    let at_spit_range = ant.is_spitter() && sight && (2.0..6.0).contains(&d);
+                    if !sight || ant.combat_position.is_some() || (!ant.is_spitter() && d > 2.65) {
                         if ant
-                            .move_to_combat_position(map, target, dt, self.core, i, !sight, &block)
+                            .move_to_combat_position(map, target, dt, self.core, i, !sight, &block,&occupied)
                         {
                             continue;
                         }
@@ -677,9 +788,9 @@ impl Game {
                         if ant.attack_cd == 0.0 && self.spit_cd == 0.0 {
                             ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
                             ant.spit_target = Some(self.pos);
-                            ant.windup = 0.79;
+                            ant.windup = 0.79 * ATTACK_TIME_FACTOR;
                             self.spit_cd = SPIT_INTERVAL;
-                            self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, true));
+                            self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, ant.voice()));
                         }
                         continue;
                     }
@@ -687,16 +798,16 @@ impl Game {
                         continue;
                     }
                 }
-                if sight && ant.spitter && (2.0..6.0).contains(&d) {
+                if sight && ant.is_spitter() && (2.0..6.0).contains(&d) {
                     ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
                     ant.spit_target = Some(self.pos);
-                    ant.windup = 0.79;
-                    self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, true));
-                } else if sight && d < 2.0 && !ant.warden {
+                    ant.windup = 0.79 * ATTACK_TIME_FACTOR;
+                    self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, ant.voice()));
+                } else if sight && d < 2.0 && !ant.has_shell() {
                     ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
-                    ant.windup = if ant.guard { 0.62 } else { 0.46 };
+                    ant.windup = (if !ant.is_worker() { 0.62 } else { 0.46 }) * ATTACK_TIME_FACTOR;
                     self.ant_sound
-                        .get_or_insert(Sound::Ant(AntSound::Windup, ant.guard));
+                        .get_or_insert(Sound::Ant(AntSound::Windup, ant.voice()));
                 } else if let Some(target) = ant.last_seen {
                     if distance(ant.pos, target) < 0.40 {
                         ant.last_seen = None;
@@ -707,7 +818,7 @@ impl Game {
                     } else {
                         if ant.flank_step.is_none() && ant.repath == 0.0 {
                             ant.flank_step =
-                                route(map, ant.pos, target, self.core).first().copied();
+                                next_open_step(map,ant.pos,target,self.core,&block);
                             ant.repath = 0.20;
                         }
                         if let Some(next) = ant.flank_step {

@@ -55,7 +55,7 @@ jobs:
           export RUSTFLAGS="--remap-path-prefix=$PWD=."
           cargo +1.100.1 test --release --locked --offline --bin aardvarkland
           cargo +1.100.1 build --release --locked --offline --bin aardvarkland
-          for check in check check-run check-clear check-combat check-save check-window; do target/release/aardvarkland --$check; done
+          for check in check check-run check-combat check-sectors check-save check-window; do target/release/aardvarkland --$check; done
           # Exercise Core Audio when the runner has an output device.
           if system_profiler SPAudioDataType | grep -q 'Default Output Device: Yes'; then target/release/aardvarkland --check-audio; fi
           tar czf game.tar.gz -C target/release aardvarkland

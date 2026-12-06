@@ -1,17 +1,19 @@
 use super::*;
+use crate::weapons::PlayerLoadout;
 use std::io;
 use std::path::{Path,PathBuf};
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Checkpoint {
-    chapter:Chapter, hp:u8, armor:u8, owned:bool, riveter:bool, repeater:bool,
-    ammo:u8, rivets:u8, tool:u8, time:f32, complete:bool,
+    chapter: Chapter,
+    loadout: PlayerLoadout,
+    time: f32,
+    complete: bool,
 }
 
 impl Checkpoint {
     pub fn from_entry(g:&Game)->Self {
-        Self{chapter:g.chapter,hp:g.hp,armor:g.armor,owned:g.owned,riveter:g.riveter,repeater:g.repeater,
-            ammo:g.ammo,rivets:g.rivets,tool:g.tool as u8,time:g.episode_time,complete:false}
+        Self { chapter:g.chapter, loadout:g.loadout, time:g.episode_time, complete:false }
     }
     pub fn after_exit(finished:&Game,next:Option<&Game>)->Self {
         debug_assert!(finished.finished);
@@ -24,14 +26,7 @@ impl Checkpoint {
     pub fn resume(self)->Option<Game> {
         if self.complete { return None; }
         let mut g=self.chapter.begin(None);
-        g.hp=self.hp;
-        g.armor=self.armor;
-        g.owned=self.owned;
-        g.riveter=self.riveter;
-        g.repeater=self.repeater;
-        g.ammo=self.ammo;
-        g.rivets=self.rivets;
-        g.tool=match self.tool {1=>Tool::Resonator,2=>Tool::Riveter,3=>Tool::Repeater,_=>Tool::Tongue};
+        g.loadout=self.loadout;
         g.episode_time=self.time;
         Some(g)
     }
@@ -57,20 +52,29 @@ impl Checkpoint {
             _ => return None,
         };
         let chapter=Chapter::from_save_id(chapter)?;
-        let data=Self{repeater,chapter,complete,hp:small(hp)?,armor:small(armor)?,owned:flag(owned)?,riveter:flag(riveter)?,
-            ammo:small(ammo)?,rivets:small(rivets)?,tool:small(tool)?,time:time.parse().ok()?};
-        if data.hp==0 || data.hp>PLAYER_HP || data.armor>100 || data.tool>3 || (data.tool==3 && !data.repeater)
-            || (data.tool==1 && !data.owned) || (data.tool==2 && !data.riveter)
-            || !data.time.is_finite() || data.time<0.0 {
+        let mut loadout=PlayerLoadout::new();
+        loadout.hp=small(hp)?;
+        loadout.armor=small(armor)?;
+        loadout.ammo=small(ammo)?;
+        loadout.rivets=small(rivets)?;
+        loadout.tool=Tool::from_save_id(small(tool)?)?;
+        for (weapon, owned) in [(Tool::Resonator, flag(owned)?), (Tool::Riveter, flag(riveter)?), (Tool::Repeater, repeater)] {
+            if owned { loadout.grant(weapon); }
+        }
+        let time: f32 = time.parse().ok()?;
+        if loadout.hp==0 || loadout.hp>PLAYER_HP || loadout.armor>100 || !loadout.owns(loadout.tool)
+            || !time.is_finite() || time<0.0 {
             return None;
         }
-        Some(data)
+        Some(Self { chapter, loadout, time, complete })
     }
     pub fn write(self,path:&Path)->io::Result<()> {
         let progress=if self.complete {"complete"} else {"active"};
+        let loadout = self.loadout;
         let text=format!("aardvarkland-2 {} {} {} {} {} {} {} {} {} {} {progress}\n",
-            self.chapter.save_id(),self.hp,self.armor,u8::from(self.owned),u8::from(self.riveter),
-            self.ammo,self.rivets,self.tool,self.time,u8::from(self.repeater));
+            self.chapter.save_id(),loadout.hp,loadout.armor,
+            u8::from(loadout.owns(Tool::Resonator)),u8::from(loadout.owns(Tool::Riveter)),
+            loadout.ammo,loadout.rivets,loadout.tool.save_id(),self.time,u8::from(loadout.owns(Tool::Repeater)));
         crate::profile_store::save(path, text.as_bytes(), Self::parse)
     }
 }
@@ -87,11 +91,11 @@ pub fn verify_new_process(expected:Checkpoint)->Result<(),String> {
 pub fn check()->Result<(),String> {
     let path=Checkpoint::path().map_err(|error|error.to_string())?;
     let mut previous=Chapter::ROOTS.begin(None);
-    previous.hp=47;
-    previous.armor=31;
-    previous.ammo=19;
-    previous.rivets=6;
-    previous.tool=Tool::Riveter;
+    previous.loadout.hp=47;
+    previous.loadout.armor=31;
+    previous.loadout.ammo=19;
+    previous.loadout.rivets=6;
+    previous.loadout.tool=Tool::Riveter;
     previous.episode_time=226.25;
     previous.time=43.5;
     let entry=Chapter::RELAY.begin(Some(&previous));
@@ -110,7 +114,7 @@ pub fn check()->Result<(),String> {
     data.write(&path).map_err(|e| e.to_string())?;
     verify_new_process(data)?;
     println!("Cold-process resume, replacement and backup passed: {}. HP {}, armor {}, cells {}, rivets {}, both weapons, selected Riveter.",
-        data.title(),restored.hp,restored.armor,restored.ammo,restored.rivets);
+        data.title(),restored.loadout.hp,restored.loadout.armor,restored.loadout.ammo,restored.loadout.rivets);
     Ok(())
 }
 
@@ -122,9 +126,9 @@ mod tests {
     fn old_checkpoints_and_repeater_checkpoints_both_resume() {
         let old="aardvarkland-1 last-spillway 85 10 1 1 40 6 2 120.5";
         let new="aardvarkland-1 last-spillway 85 10 1 1 40 6 3 120.5 1";
-        assert!(!Checkpoint::parse(old).unwrap().resume().unwrap().repeater);
+        assert!(!Checkpoint::parse(old).unwrap().resume().unwrap().owns_tool(Tool::Repeater));
         let resumed=Checkpoint::parse(new).unwrap().resume().unwrap();
-        assert!(resumed.repeater && resumed.tool==Tool::Repeater);
+        assert!(resumed.owns_tool(Tool::Repeater) && resumed.loadout.tool==Tool::Repeater);
         assert!(Checkpoint::parse(new.trim_end_matches(" 1")).is_none());
     }
 

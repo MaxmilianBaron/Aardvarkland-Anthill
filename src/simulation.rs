@@ -1,4 +1,4 @@
-use super::{automap, audio::Sound, combat::Tool, world::Map, Game, LIFT_ASCENT, OPEN_TIME};
+use super::{automap, audio::Sound, burrow, combat::Tool, world::Map, Chapter, Game, OPEN_TIME};
 use std::time::Duration;
 
 pub(super) const TICK:Duration=Duration::from_nanos(16_666_667);
@@ -44,36 +44,52 @@ impl InputFrame {
 
 impl Game {
     pub(super) fn step_player(&mut self,base:&Map,input:InputFrame) {
-        if self.finished || self.hp==0 {return;}
+        if self.finished || self.loadout.hp==0 {return;}
+        if self.is_resting() {
+            self.step_rest(input.interact);
+            return;
+        }
         let level=self.level(base);
         self.angle=(self.angle+input.mouse_turn+input.turn*STEP*2.0)
             .rem_euclid(std::f32::consts::TAU);
         self.move_player(&level,input.forward,input.strafe,input.sprint,STEP);
+        self.dismiss_survey_exit_if_out_of_range(&level);
+        if input.interact && self.sit_by_hearth(&level) {return;}
         if let Some(tool)=input.equip {self.equip(tool);}
-        if input.interact {self.use_control(&level);}
+        if input.interact {
+            self.use_control(&level);
+            if self.finished { return; }
+        }
         if input.fire_press || input.fire_hold {self.attack(&level);}
         self.finish_step(&level,STEP);
+        self.equip_loaded_weapon();
     }
 
     pub(super) fn finish_step(&mut self,level:&Map,dt:f32) {
+        if self.finished { return; }
         self.tick_world(level,dt);
-        if self.hp>0 {self.objective();}
+        if self.loadout.hp>0 {self.objective();}
     }
 
     pub(super) fn tick_world(&mut self,map:&Map,dt:f32) {
-        let hp_before=self.hp;
+        let hp_before=self.loadout.hp;
         automap::survey(map,&mut self.survey,self.pos,self.angle,self.core);
-        if self.hp>0 && !self.finished { self.time+=dt; }
+        if self.loadout.hp>0 && !self.finished { self.time+=dt; }
         self.tick_combat_timers(dt);
         let standing=self.tick_movers(map,dt);
         // Move existing projectiles before enemies can launch new ones.
         self.tick_combat_effects(map,dt,standing);
-        for (motion,_) in &mut self.secret_progress {
-            if *motion>0.0 { *motion=(*motion+dt).min(OPEN_TIME); }
+        for (index,(motion,_)) in self.secret_progress.iter_mut().enumerate() {
+            if *motion>0.0 {
+                let step=if self.chapter==Chapter::BURROW && index==burrow::HEARTH_SECRET {
+                    dt*OPEN_TIME/burrow::hearth::door::DURATION
+                } else { dt };
+                *motion=(*motion+step).min(OPEN_TIME);
+            }
         }
         self.tick_enemies(map,dt);
-        if self.hp<hp_before {
-            self.ant_sound=Some(Sound::Aardvark(self.hp==0));
+        if self.loadout.hp<hp_before {
+            self.player_sound=Some(Sound::Aardvark(self.loadout.hp==0));
         }
     }
 
@@ -84,20 +100,16 @@ impl Game {
         for phase in &mut self.spillway_gate {
             if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
         }
+        for phase in &mut self.sector_gates {
+            if *phase>0.0 { *phase=(*phase+dt).min(OPEN_TIME); }
+        }
         if self.survey_markers==3 { self.survey_gate=(self.survey_gate+dt).min(OPEN_TIME); }
         if self.core { self.core_gate=(self.core_gate+dt).min(OPEN_TIME); }
-        let was_boarding=self.lift_boarding();
-        self.lift_timer=(self.lift_timer-dt).max(0.0);
-        if was_boarding && !self.lift_boarding() {
-            self.sound.get_or_insert(Sound::Mechanism);
-        }
-        if self.lift_boarding() || self.lift_ride>0.0 {
-            self.lift_gate=(self.lift_gate+dt).min(OPEN_TIME);
-        } else {
-            self.lift_gate=(self.lift_gate-dt).max(0.0);
-        }
-        if self.lift_ride>0.0 { self.lift_ride=(self.lift_ride+dt).min(LIFT_ASCENT); }
-        let standing=if self.on_lift() {self.platform_height()} else {map.floor(self.pos)};
+        let aboard=self.on_lift();
+        let centered=self.centered_on_lift();
+        let occupied=self.occupies_lift();
+        if self.lift.tick(dt,occupied,centered) { self.sound.get_or_insert(Sound::Mechanism); }
+        let standing=if aboard {self.platform_height()} else {map.floor(self.pos)};
         self.view_floor+=(standing-self.view_floor)*(dt*12.0).min(1.0);
         standing
     }
@@ -106,6 +118,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{checkpoint::Checkpoint, combat::Acid, point, sectors};
     use crate::maps::Chapter;
     #[test]
     fn twenty_hz_and_sixty_hz_drive_the_same_simulation() {
@@ -124,7 +137,7 @@ mod tests {
         let fast=simulate(60,TICK);
         assert_eq!(slow.pos,fast.pos);
         assert_eq!(slow.time,fast.time);
-        assert_eq!(slow.hp,fast.hp);
+        assert_eq!(slow.loadout.hp,fast.loadout.hp);
         assert_eq!(SimClock::default().advance(Duration::from_secs(2)),8);
     }
 
@@ -138,5 +151,43 @@ mod tests {
         let next=input.take_tick();
         assert!(!next.interact && !next.fire_press && next.fire_hold && next.equip.is_none());
         assert_eq!(next.mouse_turn,0.0);
+    }
+
+    #[test]
+    fn accepting_the_exit_precedes_a_lethal_projectile_and_keeps_the_checkpoint_loadable() -> std::io::Result<()> {
+        let chapter = Chapter::BURROW;
+        let map = chapter.layout();
+        let mut game = chapter.begin(None);
+        game.pos = sectors::plan(chapter).exit.stand;
+        game.angle = std::f32::consts::FRAC_PI_2;
+        game.core = true;
+        game.core_gate = OPEN_TIME;
+        game.door = OPEN_TIME;
+        game.sector_gates = [OPEN_TIME; 3];
+        game.loadout.hp = 1;
+        for ant in &mut game.ants { ant.hp = 0; }
+        let from = point(game.pos.x - 0.1, game.pos.y);
+        game.acid.push(Acid::new(&map, from, game.pos));
+
+        let mut waiting = game.clone();
+        waiting.step_player(&map, InputFrame::default());
+        assert_eq!(waiting.loadout.hp, 0);
+
+        game.step_player(&map, InputFrame { interact: true, fire_press: true, ..InputFrame::default() });
+        assert!(game.finished);
+        assert_eq!(game.loadout.hp, 1);
+        assert_eq!(game.tongue, 0.0);
+        assert!(!game.acid[0].splash);
+
+        let next = game.next_chapter().unwrap().begin(Some(&game));
+        let checkpoint = Checkpoint::after_exit(&game, Some(&next));
+        let dir = std::env::temp_dir().join(format!("anthill-exit-{}", crate::file_store::nonce()));
+        std::fs::create_dir(&dir)?;
+        let path = dir.join("campaign-v1.txt");
+        checkpoint.write(&path)?;
+        let restored = Checkpoint::load(&path)?.and_then(Checkpoint::resume).unwrap();
+        assert_eq!(restored.chapter, Chapter::FOUNDRY);
+        assert_eq!(restored.loadout.hp, 1);
+        std::fs::remove_dir_all(dir)
     }
 }

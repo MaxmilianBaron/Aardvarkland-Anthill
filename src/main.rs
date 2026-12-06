@@ -1,4 +1,5 @@
 mod simulation;
+mod weapons;
 mod combat;
 mod enemy_ai;
 mod settings;
@@ -22,13 +23,15 @@ mod spillway;
 mod lost_survey;
 mod ant_models;
 mod maps;
+mod ancient_burrow;
+mod sectors;
 mod burrow;
 use maps::*;
 use burrow::{
-    AMBER, ARMORY_DOOR, ARMORY_SWITCH, ARMORY_WINDOW, CACHE, CACHE_DOOR, CELL, CELL_AMMO,
-    DOOR_X, DOOR_Y, EXIT_APPROACH, EXIT_LANDING, LIFT_CELLS, LIFT_ENTRY, LIFT_MEDKIT, LIFT_SWITCH,
-    LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, RAIL_CELLS, SECRET_TOTAL, START,
-    START_AMMO, VAULT_CELLS, VAULT_MEDKIT, VEST,
+    AMBER, ARMORY_DOOR, ARMORY_SWITCH, ARMORY_WINDOW, CACHE_DOOR, CELL, CELL_AMMO,
+    DOOR_X, DOOR_Y, EXIT_APPROACH, EXIT_LANDING, LIFT_ENTRY, LIFT_SWITCH,
+    LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, START,
+    START_AMMO, VEST,
 };
 #[cfg(windows)]
 #[path = "win32.rs"]
@@ -37,15 +40,16 @@ mod desktop;
 #[path = "unix_desktop.rs"]
 mod desktop;
 mod audio;
-mod full_run;
 mod automap;
 mod foundry;
 mod roots;
 mod weapon_animation;
 mod scene;
+mod lighting;
+mod torches;
 mod ant_animation;
 mod music;
-use audio::{AntSound,Sound};
+use audio::{AntSound,AntVoice,Sound};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Instant;
 use desktop::{HEIGHT, WIDTH};
@@ -53,11 +57,12 @@ use desktop::{HEIGHT, WIDTH};
 mod world;
 use combat::{Acid,Blood,Tool,ACID_DAMAGE,MOUTH_FORWARD,MOUTH_HEIGHT,MOUTH_OFFSET,PLAYER_HP,
     PULSE_DAMAGE,PULSE_TIME,RIVETER_COOLDOWN_TIME,RIVETER_RELOAD_TIME,SWAP_IN,SWAP_OUT,SWAP_TIME,TONGUE_DAMAGE};
-use enemy_ai::{Ant,GUARD_BITE,GUARD_HP,WORKER_BITE,WORKER_HP};
+use enemy_ai::{Ant,AntKind,GUARD_BITE,GUARD_HP,WORKER_BITE,WORKER_HP};
 use world::{body_blocks,clear,distance,point,route,solid,tile,trace,visible,walk,walk_blocked,
     Geometry,Hit,Map,Point,H,PLAYER_RADIUS,W};
 
 mod game;
+mod rest;
 mod hud;
 mod render;
 mod diagnostics;
@@ -88,13 +93,13 @@ fn play(start:Option<Chapter>)->Result<(),String> {
     let mut direct=start.map(Start::Practice);
     let maps=Chapter::all().map(Chapter::layout).collect::<Vec<_>>();
     audio::select_music(music::Track::Burrow);
-    audio::play(None,None);
-    control_atlas();
+    audio::play(std::iter::empty());
     let config_path=Settings::path();
     let mut config=Settings::load(config_path.as_deref());
     audio::set_volumes(config.master,config.music);
 
     'menu: loop {
+        audio::set_resting(false);
         let Some(start)=direct.take().or_else(||menu::main(&mut win,&mut frame,path.as_deref().ok(),&mut config,config_path.as_deref()))
             else {return Ok(());};
         let (mut g,campaign,mut save_error)=match start {
@@ -113,6 +118,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
         let mut next_entry=None;
         audio::select_music(g.chapter.score());
         let mut automap_open=false;
+        let mut map_view=automap::View::default();
         let mut block_primary=true;
         let mut queued_wheel=0i32;
         let mut clock=SimClock::default();
@@ -124,6 +130,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             let elapsed=now-last;
             let dt=elapsed.as_secs_f32().min(0.1);
             last=now;
+            let continue_results=g.finished && win.pressed(0x20);
             let restart=if win.pressed(27) {
                 block_primary=true;
                 queued_wheel=0;
@@ -138,7 +145,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                     Pause::MainMenu=>continue 'menu,
                     Pause::Quit=>return Ok(()),
                 }
-            } else {win.pressed(config.key(Action::Restart))};
+            } else {!g.is_resting() && !continue_results && win.pressed(config.key(Action::Restart))};
             if restart {
                 g=entry.clone();
                 queued_wheel=0;
@@ -149,7 +156,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             }
             if g.finished {
                 g.results_age=(g.results_age+dt).min(1.0);
-                if win.pressed(13) {
+                if continue_results {
                     if g.results_age<0.85 {
                         g.results_age=1.0;
                     } else if let Some(next)=next_entry.take() {
@@ -157,19 +164,25 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                         entry=g.clone();
                         audio::select_music(g.chapter.score());
                         automap_open=false;
+                        continue;
                     } else {
                         continue 'menu;
                     }
                 }
             }
             let map=&maps[g.chapter.index()];
-            if win.pressed(config.key(Action::Map)) { automap_open=!automap_open; }
+            if !g.is_resting() && win.pressed(config.key(Action::Map)) {
+                automap_open=!automap_open;
+                queued_wheel=0;
+                g.survey_exit_prompt=false;
+            }
             if win.pressed(config.key(Action::Music)) { audio::toggle_music(); }
             let primary=win.held(1);
             let fire_pressed=!block_primary && win.primary_click_in_frame().is_some();
             let fire_held=!block_primary && primary;
             if !primary { block_primary=false; }
-            let active=!g.finished && g.hp>0 && win.focused();
+            let was_finished=g.finished;
+            let active=!g.finished && g.loadout.hp>0 && win.focused();
             let mouse=win.aim(active);
             if active {
                 let axis=|a,b| i32::from(win.held(config.key(a))) as f32-i32::from(win.held(config.key(b))) as f32;
@@ -181,9 +194,13 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 pending.fire_press|=fire_pressed;
                 pending.fire_hold=fire_held;
                 pending.interact|=win.pressed(config.key(Action::Interact));
-                queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
-                let direct_tool=Action::WEAPONS.iter().copied()
-                    .find(|&action|win.pressed(config.key(action))).and_then(Action::weapon);
+                if automap_open {
+                    map_view.scroll(win.wheel_steps());
+                } else {
+                    queued_wheel=(queued_wheel-win.wheel_steps()).clamp(-12,12);
+                }
+                let direct_tool=Tool::ALL.into_iter()
+                    .find(|tool|win.pressed(config.key(tool.definition().binding)));
                 if let Some(tool)=direct_tool {
                     queued_wheel=0;
                     pending.equip=Some(tool);
@@ -192,25 +209,37 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                     if pending.equip.is_none() && g.swap<=0.0 && queued_wheel!=0 {
                         pending.equip=g.cycled_tool(std::mem::take(&mut queued_wheel));
                     }
+                    let was_resting=g.is_resting();
                     g.step_player(map,pending.take_tick());
-                    audio::play(g.sound.take(),g.ant_sound.take());
-                    if g.finished {
-                        next_entry=g.next_chapter().map(|chapter|chapter.begin(Some(&g)));
-                        if campaign {
-                            save_error=save_checkpoint(&path,Checkpoint::after_exit(&g,next_entry.as_ref()));
-                        }
-                        break;
+                    if was_resting!=g.is_resting() {
+                        automap_open=false;
+                        queued_wheel=0;
+                        pending=InputFrame::default();
+                        block_primary=primary;
                     }
-                    if g.hp==0 {break;}
+                    audio::play(g.take_sounds().into_iter().flatten());
+                    if g.finished || g.loadout.hp==0 {break;}
                 }
             } else {
                 clock=SimClock::default();
                 pending=InputFrame::default();
-                if !win.focused() {queued_wheel=0;}
+                if !win.focused() {queued_wheel=0;g.survey_exit_prompt=false;}
             }
-            if g.hp==0 { g.death_age=(g.death_age+dt).min(1.0); }
-            render(&g.level(map),&g,&mut frame,automap_open,true);
-            if save_error && (g.finished || g.time<4.0) {
+            audio::set_resting(g.is_resting());
+            if !was_finished && g.finished {
+                next_entry=g.next_chapter().map(|chapter|chapter.begin(Some(&g)));
+                if campaign {
+                    save_error=save_checkpoint(&path,Checkpoint::after_exit(&g,next_entry.as_ref()));
+                }
+            }
+            if g.loadout.hp==0 { g.death_age=(g.death_age+dt).min(1.0); }
+            let level=g.level(map);
+            if automap_open && !g.finished && g.loadout.hp>0 {
+                automap::render_view(&level,&g,&mut frame,1,map_view,&settings::key_name(config.key(Action::Map)));
+            } else {
+                render::render_with_settings(&level,&g,&mut frame,false,true,&config);
+            }
+            if save_error && !g.is_resting() && (g.finished || g.time<4.0) {
                 ui_rect(&mut frame,1,332,26,392,30,0x42241b);
                 ui_center(&mut frame,1,WIDTH as i32/2,36,"CHECKPOINT COULD NOT BE SAVED",2,0xffad81);
             } else if campaign && g.finished {

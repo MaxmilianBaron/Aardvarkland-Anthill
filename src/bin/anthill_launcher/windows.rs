@@ -111,6 +111,13 @@ fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
             output(ps, None)?;
         }
     }
+    let _lock = InstallLock::acquire(10_000)?;
+    let installed = installed_release(root)?;
+    // A second updater may have published while this package was prepared.
+    // A local explicit reinstall still validates the installed payload.
+    if status.is_some() && !is_newer(tag, &installed) {
+        return Ok(());
+    }
     release_install::publish(root, stage, tag, false)?;
     if desktop_shortcuts::is_registered(root) {
         if let Err(failure) = desktop_shortcuts::shortcuts(root, None, tag) {
@@ -122,7 +129,24 @@ fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
     Ok(())
 }
 
-fn offer_update(root:&Path,installed:&Release,tag:&str,status:&status::Status)->io::Result<bool> {
+fn installed_release(root: &Path) -> io::Result<Release> {
+    release_install::current(root).ok_or_else(|| {
+        io::Error::other("Game files are incomplete. Run setup again or extract a fresh portable ZIP.")
+    })
+}
+
+fn is_newer(tag: &str, installed: &Release) -> bool {
+    release_install::parse_version(tag) > release_install::parse_version(&installed.tag)
+}
+
+fn log_update(root: &Path, message: impl std::fmt::Display) {
+    // A diagnostic must not recreate a removed installation directory.
+    if let Ok(_lock) = InstallLock::acquire(0) {
+        if release_install::current(root).is_some() { release_install::log(root, message); }
+    }
+}
+
+fn offer_update(root: &Path, tag: &str, status: &status::Status) -> io::Result<bool> {
     let remote=(||->io::Result<String> {
         let stage=Stage::new(root)?;
         let file=stage.dir.join(".update-notes.md");
@@ -131,17 +155,27 @@ fn offer_update(root:&Path,installed:&Release,tag:&str,status:&status::Status)->
         String::from_utf8(bytes).map_err(io::Error::other)
     })().unwrap_or_default();
     if status.cancelled() {return Ok(false);}
-    let from=changelog::version(&installed.tag).ok_or_else(||io::Error::other("Invalid installed version"))?;
-    let through=changelog::version(tag).ok_or_else(||io::Error::other("Invalid available version"))?;
-    let notes=changelog::notes(&remote,from,through);
-    // Keep the child environment small and let the game display notes as plain text.
-    let notes:String=notes.chars().take(12_000).collect();
-    status.waiting_for_choice();
-    let subtitle=format!("{} -> {tag}",installed.tag);
-    let result=Command::new(installed.dir.join(GAME)).arg("--offer-update").current_dir(root)
-        .creation_flags(HIDDEN).env("ANTHILL_OFFER_VERSION",&subtitle)
-        .env("ANTHILL_OFFER_NOTES",notes).status()?;
-    Ok(changelog::choice(result.code()).unwrap_or_else(|_|desktop_error::confirm_update(&subtitle)))
+    let (subtitle, mut prompt) = {
+        // Pin the currently active executable until it has started. The player
+        // may take any amount of time to choose while other launches proceed.
+        let _lock = InstallLock::acquire(10_000)?;
+        let installed = installed_release(root)?;
+        if !is_newer(tag, &installed) { return Ok(false); }
+        let from = changelog::version(&installed.tag).ok_or_else(|| io::Error::other("Invalid installed version"))?;
+        let through = changelog::version(tag).ok_or_else(|| io::Error::other("Invalid available version"))?;
+        // Keep the child environment small and let the game display notes as plain text.
+        let notes: String = changelog::notes(&remote, from, through).chars().take(12_000).collect();
+        status.waiting_for_choice();
+        let subtitle = format!("{} -> {tag}", installed.tag);
+        let prompt = Command::new(installed.dir.join(GAME)).arg("--offer-update").current_dir(root)
+            .creation_flags(HIDDEN).env("ANTHILL_OFFER_VERSION", &subtitle)
+            .env("ANTHILL_OFFER_NOTES", notes).spawn()?;
+        (subtitle, prompt)
+    };
+    let result = prompt.wait()?;
+    let accepted = changelog::choice(result.code()).unwrap_or_else(|_| desktop_error::confirm_update(&subtitle));
+    if !accepted { log_update(root, format!("Skipped {tag}. Playing the installed version.")); }
+    Ok(accepted)
 }
 
 fn update(root: &Path, installed: &Release, status: &status::Status, consent:bool) -> io::Result<()> {
@@ -155,14 +189,11 @@ fn update(root: &Path, installed: &Release, status: &status::Status, consent:boo
     let signature = download(&format!("{RELEASES_URL}/download/{tag}/{SIGNATURE}"), None, "10",
         verification::SIGNATURE_BYTES, status)?;
     let (tag, checksum) = verification::manifest(&bytes, &signature)?;
-    if release_install::parse_version(tag) <= release_install::parse_version(&installed.tag) {
-        release_install::log(root, format!("Installed version {} is up to date.", installed.tag));
+    if !is_newer(tag, installed) {
+        log_update(root, format!("Installed version {} is up to date.", installed.tag));
         return Ok(());
     }
-    if consent && !offer_update(root,installed,tag,status)? {
-        release_install::log(root, format!("Skipped {tag}. Playing installed version {}.",installed.tag));
-        return Ok(());
-    }
+    if consent && !offer_update(root, tag, status)? { return Ok(()); }
     status.downloading();
     let stage = Stage::new(root)?;
     let zip = stage.dir.join(PACKAGE);
@@ -229,28 +260,30 @@ fn start() -> io::Result<()> {
     if !args.is_empty() && !((only || offline) && args.len() == 1 || package && args.len() == 4) {
         return Err(io::Error::other("Unexpected launcher option"));
     }
-    let _lock = InstallLock::acquire(10_000)?;
-    release_install::cleanup(root);
-    let installed = release_install::current(root).ok_or_else(|| {
-        io::Error::other("Game files are incomplete. Run setup again or extract a fresh portable ZIP.")
-    })?;
-    if exe_dir == root && installed.dir != root && !offline {
-        if only || package {
-            drop(_lock);
-            let result = Command::new(installed.dir.join(LAUNCHER)).args(&args)
-                .current_dir(root).creation_flags(HIDDEN).status()?;
-            return if result.success() { Ok(()) } else { Err(io::Error::other("Update failed")) };
+    let installed = {
+        let lock = InstallLock::acquire(10_000)?;
+        release_install::cleanup(root);
+        let installed = installed_release(root)?;
+        if exe_dir == root && installed.dir != root && !offline {
+            let mut active = Command::new(installed.dir.join(LAUNCHER)).args(&args)
+                .current_dir(root).creation_flags(HIDDEN).spawn()?;
+            drop(lock);
+            return if (only || package) && !active.wait()?.success() {
+                Err(io::Error::other("Update failed"))
+            } else {
+                Ok(())
+            };
         }
-        return launch(&installed.dir.join(LAUNCHER), root, &args);
-    }
-    if exe_dir == installed.dir && exe_dir != root {
-        // A running bootstrap can be read but may not be replaceable until it exits.
-        // The active release stays usable and normal launches can retry the refresh.
-        let _ = release_install::replace_bootstrap(root, &exe);
-    }
-    if let Err(error) = adopt_installed_marker(root, &installed) {
-        release_install::log(root, format!("Could not refresh the installed version marker: {error}"));
-    }
+        if exe_dir == installed.dir && exe_dir != root {
+            // A running bootstrap can be read but may not be replaceable until it exits.
+            // The active release stays usable and normal launches can retry the refresh.
+            let _ = release_install::replace_bootstrap(root, &exe);
+        }
+        if let Err(error) = adopt_installed_marker(root, &installed) {
+            release_install::log(root, format!("Could not refresh the installed version marker: {error}"));
+        }
+        installed
+    };
     if package {
         let (tag, digest) = disk_manifest(&args[1..3])?;
         let stage = Stage::new(root)?;
@@ -261,12 +294,13 @@ fn start() -> io::Result<()> {
     if !offline {
         let status = status::Status::new(!only);
         if let Err(failure) = update(root, &installed, &status, !only) {
-            release_install::log(root, format!("Update unavailable. Installed version {}. {failure}", installed.tag));
+            log_update(root, format!("Update unavailable. {failure}"));
             if only { return Err(failure); }
         }
     }
     if !only {
-        let playable = release_install::current(root).unwrap_or(installed);
+        let _lock = InstallLock::acquire(10_000)?;
+        let playable = installed_release(root)?;
         launch(&playable.dir.join(GAME), root, &[])?;
     }
     Ok(())
