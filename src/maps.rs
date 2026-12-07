@@ -181,7 +181,7 @@ pub(super) struct MapDefinition {
     pub entry: Point,
     pub angle: f32,
     pub loadout: fn(&mut Game),
-    pub carry_min_cells:u8,
+    pub carry_min_cells:u16,
     pub radio: Option<fn(&Game)->Option<RadioCue>>,
     pub spawns: &'static [Spawn],
     pub waves: &'static [Wave],
@@ -329,7 +329,7 @@ pub(super) enum MissionItem {
 
 #[derive(Clone, Copy)]
 pub(super) enum PickupKind {
-    Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
+    Backpack, Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
     RiveterAmmo(u8), Resonator(u8), Riveter(u8), Repeater(u8), ObjectiveItem(MissionItem),
 }
 
@@ -359,11 +359,16 @@ impl PickupKind {
         match self {
             Self::Aid(_) if game.loadout.hp==PLAYER_HP => return false,
             Self::Resonator(_) if game.owns_tool(Tool::Resonator) => return false,
+            Self::Backpack => {
+                game.loadout.backpack=true;
+                game.loadout.add_cells(24);
+                game.loadout.add_rivets(8);
+            }
             Self::Armor(amount) | Self::Vest(amount) => game.loadout.armor=game.loadout.armor.saturating_add(amount).min(PLAYER_HP),
             Self::Aid(amount)|Self::FirstAid(amount) => game.loadout.hp=game.loadout.hp.saturating_add(amount).min(PLAYER_HP),
             Self::Cells(amount)|Self::Cache(amount)|Self::Resonator(amount) => {
-                let amount=if matches!(self,Self::Resonator(_)) {amount} else {amount.saturating_mul(2)};
-                game.loadout.ammo=game.loadout.ammo.saturating_add(amount);
+                let amount=if matches!(self,Self::Resonator(_)) {u16::from(amount)} else {u16::from(amount)*2};
+                game.loadout.add_cells(amount);
                 if matches!(self,Self::Cache(_)) { game.map_progress.cache=true; }
                 if matches!(self,Self::Resonator(_)) {
                     game.loadout.grant(Tool::Resonator);
@@ -373,13 +378,13 @@ impl PickupKind {
             Self::Rivets(amount)|Self::RiveterAmmo(amount)|Self::Riveter(amount) => {
                 let amount=if matches!(self,Self::Riveter(_)) {amount}
                     else {amount.saturating_add(amount.div_ceil(4))};
-                game.loadout.rivets=game.loadout.rivets.saturating_add(amount);
+                game.loadout.add_rivets(amount);
                 let acquired=!game.owns_tool(Tool::Riveter);
                 if !matches!(self,Self::Rivets(_)) { game.loadout.grant(Tool::Riveter); }
                 if acquired && matches!(self,Self::Riveter(_)) { game.equip(Tool::Riveter); }
             }
             Self::Repeater(amount) => {
-                game.loadout.ammo=game.loadout.ammo.saturating_add(amount);
+                game.loadout.add_cells(u16::from(amount));
                 if !game.owns_tool(Tool::Repeater) {
                     game.loadout.grant(Tool::Repeater);
                     game.equip(Tool::Repeater);
@@ -409,6 +414,7 @@ impl PickupKind {
         const CELLS: &[u8; AMMO_EDGE * AMMO_EDGE * 4] = include_bytes!("../assets/cells-pickup-hd.bgra");
         const RIVETS: &[u8; AMMO_EDGE * AMMO_EDGE * 4] = include_bytes!("../assets/rivets-pickup-hd.bgra");
         match self {
+            Backpack => PickupSprite::atlas(include_bytes!("../assets/military-backpack.bgra"),0,13,0.70),
             Armor(_)|Vest(_) => PickupSprite::atlas(SUPPLIES,3,0,0.65),
             Aid(_)|FirstAid(_) => PickupSprite::atlas(SUPPLIES,2,1,0.66),
             Cells(_) => PickupSprite { pixels: CELLS, edge: AMMO_EDGE, bounds_slot: 2, scale: 0.61 },

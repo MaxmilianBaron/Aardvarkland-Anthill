@@ -7,7 +7,7 @@ mod materials;
 
 const RAY_HEIGHT:usize=HEIGHT;
 const PROP_ALPHA:u8=225;
-const PICKUP_SPRITES:usize=13;
+const PICKUP_SPRITES:usize=14;
 const FIREWOOD_SLOT:usize=PICKUP_SPRITES+burrow::hearth::CHAIR_VIEWS;
 const PROP_SPRITES:usize=FIREWOOD_SLOT+1;
 

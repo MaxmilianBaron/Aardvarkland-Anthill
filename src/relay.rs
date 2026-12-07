@@ -49,7 +49,7 @@ const MAIN_SUPPLIES: &[Pickup] = &[
     Pickup::new(point(68.5, 30.5), FirstAid(38), 0.53, 0.58),
     Pickup::new(point(29.5, 59.5), Cells(8), 0.57, 0.58),
     Pickup::new(LISTENING_AID, FirstAid(32), 0.53, 0.58),
-    Pickup::new(LISTENING_CELLS, Cells(16), 0.57, 0.58),
+    Pickup::new(LISTENING_CELLS, Backpack, 0.57, 0.58),
     Pickup::new(CACHE_ARMOR, Vest(70), 0.62, 0.58),
     Pickup::new(DROP_RIVETS, Rivets(18), 0.60, 0.58),
     Pickup::new(DROP_ARMOR, Vest(60), 0.62, 0.58),

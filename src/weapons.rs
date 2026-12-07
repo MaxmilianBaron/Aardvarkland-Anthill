@@ -55,18 +55,35 @@ impl Tool {
 pub(super) struct PlayerLoadout {
     pub hp: u8,
     pub armor: u8,
-    pub ammo: u8,
+    pub ammo: u16,
+    pub backpack: bool,
     pub rivets: u8,
     pub tool: Tool,
     owned: [bool; Tool::ALL.len()],
 }
 
 impl PlayerLoadout {
+    pub const MAX_SAVED_CELLS: u16 = 999;
+
+    pub fn cells_capacity(&self) -> u16 { if self.backpack { 400 } else { 200 } }
+    pub fn rivets_capacity(&self) -> u8 { if self.backpack { 100 } else { 50 } }
+
+    pub fn add_rivets(&mut self, amount: u8) {
+        let cap = self.rivets_capacity();
+        if self.rivets < cap { self.rivets = self.rivets.saturating_add(amount).min(cap); }
+    }
+
+    pub fn add_cells(&mut self, amount: u16) {
+        let cap = self.cells_capacity();
+        if self.ammo < cap { self.ammo = self.ammo.saturating_add(amount).min(cap); }
+    }
+
     pub fn new() -> Self {
         let mut loadout = Self {
             hp: crate::combat::PLAYER_HP,
             armor: 0,
             ammo: 0,
+            backpack: false,
             rivets: 0,
             tool: Tool::Tongue,
             owned: [false; Tool::ALL.len()],

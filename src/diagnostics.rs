@@ -551,7 +551,7 @@ fn check_run(map:&Map)->bool {
         }
         g.objective();
     }
-    if g.finished || !g.core || !g.owns_tool(Tool::Resonator) || !g.collected[1] || g.loadout.ammo!=START_AMMO+2*CELL_AMMO { return false; }
+    if g.finished || !g.core || !g.owns_tool(Tool::Resonator) || !g.collected[1] || g.loadout.ammo!=u16::from(START_AMMO+2*CELL_AMMO) { return false; }
     g.angle=FRAC_PI_2;
     if !g.use_exit(map) || g.door_open() || clear(map,point(4.5,22.5),true) { return false; }
     g.tick_world(map,OPEN_TIME);
@@ -586,13 +586,13 @@ fn check_motion(map:&Map)->bool {
     g.pos=PISTOL;
     g.objective();
     g.attack(map);
-    if g.loadout.tool!=Tool::Tongue || g.tongue!=0.0 || g.loadout.ammo!=START_AMMO { return false; }
+    if g.loadout.tool!=Tool::Tongue || g.tongue!=0.0 || g.loadout.ammo!=u16::from(START_AMMO) { return false; }
     g.tick_equip(SWAP_OUT+0.02);
     g.attack(map);
-    if g.loadout.tool!=Tool::Resonator || g.pulse!=0.0 || g.loadout.ammo!=START_AMMO { return false; }
+    if g.loadout.tool!=Tool::Resonator || g.pulse!=0.0 || g.loadout.ammo!=u16::from(START_AMMO) { return false; }
     g.tick_equip(SWAP_TIME);
     g.attack(map);
-    if g.pulse<=0.0 || g.loadout.ammo!=START_AMMO-1 { return false; }
+    if g.pulse<=0.0 || g.loadout.ammo!=u16::from(START_AMMO-1) { return false; }
     g.equip(Tool::Tongue);
     g.tick_equip(SWAP_TIME);
     g.loadout.tool==Tool::Tongue
@@ -772,7 +772,7 @@ fn check_combat(map:&Map)->bool {
     if dodge.loadout.hp!=PLAYER_HP || dodge.ants[0].recovery<=0.0 { return false; }
     g.pos=PISTOL;
     g.objective();
-    if !g.owns_tool(Tool::Resonator) || g.loadout.tool!=Tool::Tongue || g.loadout.ammo!=START_AMMO || g.swap<=0.0 { return false; }
+    if !g.owns_tool(Tool::Resonator) || g.loadout.tool!=Tool::Tongue || g.loadout.ammo!=u16::from(START_AMMO) || g.swap<=0.0 { return false; }
     g.tick_equip(SWAP_TIME+0.01);
     if g.loadout.tool!=Tool::Resonator { return false; }
     g.take_sounds();
@@ -780,22 +780,22 @@ fn check_combat(map:&Map)->bool {
     g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Worker);
     g.angle=FRAC_PI_2;
     g.attack(map);
-    if g.loadout.ammo!=START_AMMO-1 || g.ants[0].hp!=WORKER_HP-PULSE_DAMAGE
+    if g.loadout.ammo!=u16::from(START_AMMO-1) || g.ants[0].hp!=WORKER_HP-PULSE_DAMAGE
         || g.impact_sound!=Some(Sound::Ant(AntSound::Hurt,AntVoice::Worker))
         || g.alert_sound!=Some(Sound::Ant(AntSound::Alert,AntVoice::Worker)) { return false; }
     g.pulse=0.0;
     g.pulse_cd=0.0;
     g.attack(map);
-    if g.loadout.ammo!=START_AMMO-2 || g.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE { return false; }
+    if g.loadout.ammo!=u16::from(START_AMMO-2) || g.ants[0].hp!=WORKER_HP-2*PULSE_DAMAGE { return false; }
     g.pulse=0.0;
     g.pulse_cd=0.0;
     g.attack(map);
-    if g.loadout.ammo!=START_AMMO-3 || g.ants[0].hp!=0
+    if g.loadout.ammo!=u16::from(START_AMMO-3) || g.ants[0].hp!=0
         || g.impact_sound!=Some(Sound::Ant(AntSound::Death,AntVoice::Worker)) { return false; }
     g.pos=CELL;
     g.objective();
     g.objective();
-    if g.loadout.ammo!=START_AMMO-3+2*CELL_AMMO { return false; }
+    if g.loadout.ammo!=u16::from(START_AMMO-3+2*CELL_AMMO) { return false; }
     g.pos=point(12.5,9.5);
     g.ants[0]=Ant::new(point(12.5,10.2), AntKind::Guard);
     for shot in 1..=GUARD_HP.div_ceil(PULSE_DAMAGE) {

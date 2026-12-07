@@ -63,7 +63,7 @@ pub const SUPPLIES: &[Pickup] = &[
     Pickup::new(point(74.5,56.5), Vest(40), 0.62, 0.58),
     Pickup::new(point(87.5,60.5), Cells(40), 0.53, 0.58),
     Pickup::new(CACHES[2], FirstAid(40), 0.53, 0.58),
-    Pickup::new(point(58.5,19.5), Cells(32), 0.53, 0.70),
+    Pickup::new(point(58.5,19.5), Backpack, 0.53, 0.70),
     Pickup::new(point(68.5,11.5), Cells(40), 0.53, 0.58),
     Pickup::new(point(72.5,19.5), Vest(40), 0.62, 0.58),
     Pickup::new(point(90.5,21.5), FirstAid(40), 0.53, 0.58),

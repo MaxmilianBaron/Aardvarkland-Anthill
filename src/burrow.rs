@@ -112,7 +112,7 @@ pub const PICKUPS: &[Pickup] = &[
     Pickup::new(VEST,Vest(VEST_POINTS),0.78,0.72),
     Pickup::new(MEDKIT,FirstAid(25),0.53,0.72),
     Pickup::new(VAULT_CELLS,Cells(18),0.60,0.58),
-    Pickup::new(RETURN_CELLS,Cells(12),0.60,0.58),
+    Pickup::new(RETURN_CELLS,Backpack,0.60,0.58),
     Pickup::new(LIFT_CELLS,Cells(10),0.60,0.58),
     Pickup::new(VAULT_MEDKIT,FirstAid(25),0.53,0.58),
     Pickup::new(LIFT_MEDKIT,FirstAid(25),0.53,0.58),

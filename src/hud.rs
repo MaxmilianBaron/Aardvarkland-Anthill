@@ -294,7 +294,7 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,sett
     let mut surface=StatusSurface { frame, factor };
     let weapon = g.loadout.tool.definition();
     let (ammo, ammo_label) = if weapon.ammo == crate::weapons::Ammo::Rivets {
-        (g.loadout.rivets, "Rivets")
+        (u16::from(g.loadout.rivets), "Rivets")
     } else {
         (g.loadout.ammo, "Cells")
     };

@@ -52,8 +52,13 @@ impl Checkpoint {
     fn parse(text: &str) -> Option<Self> {
         let parts=text.split_ascii_whitespace().collect::<Vec<_>>();
         match parts.as_slice() {
-            ["aardvarkland-3", chapter, hp, armor, ammo, rivets, tool, time, status, owned] => {
+            ["aardvarkland-3", chapter, hp, armor, ammo, rivets, tool, time, status, owned, extra @ ..] => {
                 let mut loadout = PlayerLoadout::new();
+                loadout.backpack=match extra {
+                    [] => false,
+                    ["backpack"] => true,
+                    _ => return None,
+                };
                 if *owned != "-" {
                     for id in owned.split(',') {
                         if !loadout.grant(Tool::from_save_id(id.parse().ok()?)?) { return None; }
@@ -92,7 +97,7 @@ impl Checkpoint {
         loadout.tool = Tool::from_save_id(tool.parse().ok()?)?;
         let time: f32 = time.parse().ok()?;
         if loadout.hp==0 || loadout.hp>PLAYER_HP || loadout.armor>100 || !loadout.owns(loadout.tool)
-            || !time.is_finite() || time<0.0 {
+            || loadout.ammo>PlayerLoadout::MAX_SAVED_CELLS || !time.is_finite() || time<0.0 {
             return None;
         }
         Some(Self { chapter, loadout, time, complete })
@@ -106,7 +111,7 @@ impl Checkpoint {
     fn encode(self) -> String {
         let loadout = self.loadout;
         // Keep saves usable by released builds until an acquired weapon needs the ID list.
-        if loadout.owned_tools().any(|tool| tool != Tool::Tongue && !LEGACY_WEAPONS.contains(&tool)) {
+        if loadout.backpack || loadout.owned_tools().any(|tool| tool != Tool::Tongue && !LEGACY_WEAPONS.contains(&tool)) {
             return self.encode_ids();
         }
         let [resonator, riveter, repeater] = LEGACY_WEAPONS.map(|tool| u8::from(loadout.owns(tool)));
@@ -120,7 +125,8 @@ impl Checkpoint {
         let ids = loadout.owned_tools().filter(|&tool| tool != Tool::Tongue)
             .map(|tool| tool.save_id().to_string()).collect::<Vec<_>>().join(",");
         let owned = if ids.is_empty() { "-" } else { &ids };
-        format!("aardvarkland-3 {} {} {} {} {} {} {} {} {owned}\n",
+        let backpack = if loadout.backpack { " backpack" } else { "" };
+        format!("aardvarkland-3 {} {} {} {} {} {} {} {} {owned}{backpack}\n",
             self.chapter.save_id(), loadout.hp, loadout.armor, loadout.ammo, loadout.rivets,
             loadout.tool.save_id(), self.time, self.status())
     }
@@ -169,6 +175,28 @@ pub fn check()->Result<(),String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backpack_capacity_and_supply_survive_checkpoint_roundtrip() {
+        let mut game=Chapter::BURROW.begin(None);
+        game.loadout.ammo=195;
+        game.loadout.rivets=49;
+        use crate::maps::PickupKind;
+        PickupKind::Cells(20).collect(&mut game);
+        PickupKind::Rivets(6).collect(&mut game);
+        assert_eq!((game.loadout.ammo,game.loadout.rivets),(200,50));
+        PickupKind::Backpack.collect(&mut game);
+        PickupKind::Backpack.collect(&mut game);
+        assert_eq!((game.loadout.ammo,game.loadout.rivets),(248,66));
+        let next=Chapter::FOUNDRY.begin(Some(&game));
+        let saved=Checkpoint::from_entry(&next);
+        let mut resumed=Checkpoint::parse(&saved.encode()).unwrap().resume().unwrap();
+        assert_eq!((resumed.loadout.cells_capacity(),resumed.loadout.rivets_capacity()),(400,100));
+        assert_eq!((resumed.loadout.ammo,resumed.loadout.rivets),(248,66));
+        resumed.loadout.add_cells(1000);
+        resumed.loadout.add_rivets(255);
+        assert_eq!((resumed.loadout.ammo,resumed.loadout.rivets),(400,100));
+    }
+
     #[test]
     fn old_checkpoints_and_repeater_checkpoints_both_resume() {
         let old="aardvarkland-1 last-spillway 85 10 1 1 40 6 2 120.5";

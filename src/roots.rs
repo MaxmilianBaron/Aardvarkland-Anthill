@@ -64,7 +64,7 @@ const MAIN_SUPPLIES: &[Pickup] = &[
     Pickup::new(RIVETS, RiveterAmmo(6), 0.60, 0.60),
     Pickup::new(SEED, ObjectiveItem(MissionItem::RootSeed), 0.73, 0.64),
     Pickup::new(HOLLOW_ARMOR, Vest(45), 0.62, 0.58),
-    Pickup::new(SAP_CELLS, Cells(16), 0.57, 0.58),
+    Pickup::new(SAP_CELLS, Backpack, 0.57, 0.58),
     Pickup::new(SURVEY_RIVETS, Rivets(9), 0.60, 0.58),
     Pickup::new(BONUS_ARMOR, Vest(65), 0.62, 0.58),
     Pickup::new(BONUS_AID, FirstAid(30), 0.53, 0.58),

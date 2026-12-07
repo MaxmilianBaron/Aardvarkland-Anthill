@@ -1,3 +1,8 @@
+## v0.1.26
+
+- Military backpacks double your ammunition capacity from 200 to 400 Cells and from 50 to 100 Rivets on the first pickup. Every pack also supplies 24 Cells and 8 Rivets.
+- Find backpacks in The Amber Run's Service Intake, the Sap Reservoir in Whispering Roots, Elara's Listening Post in The Echo Relay, on the approach to the Signal Vault core, and outside the Flood Regent's chamber in The Last Spillway.
+
 ## v0.1.25
 
 - Armor pickups, including vests, now add their listed amount up to 100%. A 25-point vest raises 54% armor to 79%.
