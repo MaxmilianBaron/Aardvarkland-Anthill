@@ -357,11 +357,9 @@ impl PickupSprite {
 impl PickupKind {
     pub fn collect(self, game: &mut Game) -> bool {
         match self {
-            Self::Armor(_) if game.loadout.armor==PLAYER_HP => return false,
             Self::Aid(_) if game.loadout.hp==PLAYER_HP => return false,
             Self::Resonator(_) if game.owns_tool(Tool::Resonator) => return false,
-            Self::Armor(amount) => game.loadout.armor=game.loadout.armor.saturating_add(amount).min(PLAYER_HP),
-            Self::Vest(amount) => game.loadout.armor=game.loadout.armor.max(amount),
+            Self::Armor(amount) | Self::Vest(amount) => game.loadout.armor=game.loadout.armor.saturating_add(amount).min(PLAYER_HP),
             Self::Aid(amount)|Self::FirstAid(amount) => game.loadout.hp=game.loadout.hp.saturating_add(amount).min(PLAYER_HP),
             Self::Cells(amount)|Self::Cache(amount)|Self::Resonator(amount) => {
                 let amount=if matches!(self,Self::Resonator(_)) {amount} else {amount.saturating_mul(2)};

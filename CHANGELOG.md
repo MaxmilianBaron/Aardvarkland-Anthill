@@ -1,3 +1,8 @@
+## v0.1.25
+
+- Armor pickups, including vests, now add their listed amount up to 100%. A 25-point vest raises 54% armor to 79%.
+- Armor pickups still count toward map completion when armor is full.
+
 ## v0.1.24
 
 - The green lever now opens both Service Intake passages in The Amber Run. The east passage no longer remains sealed until you collect the Amber Core.
