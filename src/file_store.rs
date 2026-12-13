@@ -58,6 +58,8 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let result = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
     let result = result.and_then(|_| move_file(&temporary, path, true));
-    if result.is_err() { let _ = fs::remove_file(temporary); }
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
     result
 }

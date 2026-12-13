@@ -10,8 +10,7 @@ impl Room {
         (x - rx, y - ry, x + rx, y + ry)
     }
     fn contains_box(self, p: Cell, margin: usize) -> bool {
-        p.0.abs_diff(self.center.0) <= self.radius.0 + margin
-            && p.1.abs_diff(self.center.1) <= self.radius.1 + margin
+        p.0.abs_diff(self.center.0) <= self.radius.0 + margin && p.1.abs_diff(self.center.1) <= self.radius.1 + margin
     }
     fn contains_floor(self, dx: usize, dy: usize) -> bool {
         let (w, h) = self.radius;
@@ -66,18 +65,14 @@ pub(super) fn carve_room(b: &mut Builder, room: Room, floor: f32) {
             if !room.contains_floor(dx, dy) {
                 continue;
             }
-            let (rise, headroom) =
-                super::architecture::profile(room, dx, dy).unwrap_or_else(|| match room.form {
-                    Well => (-0.14 * ((rx - dx).min(ry - dy).min(3) as f32), roof),
-                    Chapel => (0.0, roof - 0.18 * (dy as f32)),
-                    Bridge if dy >= 2 => (
-                        0.14 * (dy.saturating_sub(2).min(rx - dx).min(ry - dy).min(3) as f32),
-                        1.85,
-                    ),
-                    Cloister if dx >= rx - 2 || dy >= ry - 2 => (0.14, 1.75),
-                    Grotto => (0.0, roof + 0.12 * ((rx - dx).min(ry - dy).min(6) as f32)),
-                    _ => (0.0, roof),
-                });
+            let (rise, headroom) = super::architecture::profile(room, dx, dy).unwrap_or_else(|| match room.form {
+                Well => (-0.14 * ((rx - dx).min(ry - dy).min(3) as f32), roof),
+                Chapel => (0.0, roof - 0.18 * (dy as f32)),
+                Bridge if dy >= 2 => (0.14 * (dy.saturating_sub(2).min(rx - dx).min(ry - dy).min(3) as f32), 1.85),
+                Cloister if dx >= rx - 2 || dy >= ry - 2 => (0.14, 1.75),
+                Grotto => (0.0, roof + 0.12 * ((rx - dx).min(ry - dy).min(6) as f32)),
+                _ => (0.0, roof),
+            });
             let cell = (col, row, col, row);
             b.room(cell, floor + headroom);
             b.geometry.set_floor(cell, floor + rise);
@@ -133,10 +128,7 @@ fn passage(from: Cell, to: Cell, organic: bool, transverse_aisle: bool, bow: isi
     if organic {
         let n = dx.max(dy);
         for i in 1..=n {
-            let mut next = (
-                (from.0 * (n - i) + to.0 * i + n / 2) / n,
-                (from.1 * (n - i) + to.1 * i + n / 2) / n,
-            );
+            let mut next = ((from.0 * (n - i) + to.0 * i + n / 2) / n, (from.1 * (n - i) + to.1 * i + n / 2) / n);
             // Follow one bank of the stream, bending back to the marked crossing.
             let shift = 4 * bow * i as isize * (n - i) as isize / (n * n) as isize;
             if dx > dy {
@@ -205,23 +197,13 @@ pub(super) fn connect(
         let diagonal = open_run
             && matches!(chapter, Chapter::Burrow | Chapter::Spillway)
             && matches!(a.form, Form::Weir | Form::Well | Form::Terrace | Form::Grotto);
-        passage(
-            a.center,
-            z.center,
-            organic || diagonal,
-            transverse,
-            if open_run { bow } else { 0 },
-        )
+        passage(a.center, z.center, organic || diagonal, transverse, if open_run { bow } else { 0 })
     };
     let first = path.iter().position(|&p| !a.contains_box(p, 0)).unwrap();
     let last = path.iter().rposition(|&p| !z.contains_box(p, 0)).unwrap();
     *arrival = path[last];
     let radius =
-        if gate.is_none() && matches!(chapter, Chapter::Spillway | Chapter::Foundry) && index % 3 == 1 {
-            2
-        } else {
-            1
-        };
+        if gate.is_none() && matches!(chapter, Chapter::Spillway | Chapter::Foundry) && index % 3 == 1 { 2 } else { 1 };
     for (i, &(x, y)) in path.iter().enumerate() {
         let fraction = (i.saturating_sub(first) as f32 / (last - first).max(1) as f32).min(1.0);
         let height = levels.0 + (levels.1 - levels.0) * (fraction * 6.).round() / 6.;
@@ -264,8 +246,7 @@ pub(super) fn connect(
                     let at = (px, py, px, py);
                     let floor = levels.0 + height * grade as f32;
                     b.geometry.set_floor(at, floor);
-                    b.geometry
-                        .set_ceiling(at, floor + if grade == span { roof } else { 1.7 });
+                    b.geometry.set_ceiling(at, floor + if grade == span { roof } else { 1.7 });
                 }
             }
         }
@@ -281,11 +262,7 @@ pub(super) fn connect(
         if let Some(i) = straight {
             let (x, y) = path[i];
             let horiz = path[i - 1].1 == path[i + 1].1;
-            let p = if horiz {
-                (x, y - radius - 1)
-            } else {
-                (x + radius + 1, y)
-            };
+            let p = if horiz { (x, y - radius - 1) } else { (x + radius + 1, y) };
             if b.tiles[p.1][p.0] == b'#' {
                 b.tiles[p.1][p.0] = b'I';
             }
@@ -293,18 +270,10 @@ pub(super) fn connect(
         return None;
     }
     let stage = gate.unwrap();
-    let i = straight.unwrap_or_else(|| {
-        panic!(
-            "{} needs a straight shutter approach after {}",
-            chapter.title(),
-            a.name
-        )
-    });
+    let i =
+        straight.unwrap_or_else(|| panic!("{} needs a straight shutter approach after {}", chapter.title(), a.name));
     let (x, y) = path[i];
-    let (dx, dy) = (
-        path[i + 1].0 as isize - x as isize,
-        path[i + 1].1 as isize - y as isize,
-    );
+    let (dx, dy) = (path[i + 1].0 as isize - x as isize, path[i + 1].1 as isize - y as isize);
     let normal = (-dy, dx);
     let side = |p: Cell, n: isize| offset(p, normal.0 * n, normal.1 * n);
     let stand = side(path[i - 2], 1);

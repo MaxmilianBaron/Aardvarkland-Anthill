@@ -49,11 +49,7 @@ impl Tuner {
     }
     pub fn advance(&mut self, dt: f32) {
         if self.active() {
-            self.stable = if self.matched() {
-                self.stable + dt
-            } else {
-                0.0
-            };
+            self.stable = if self.matched() { self.stable + dt } else { 0.0 };
         }
     }
     pub fn beat(self) -> f32 {
@@ -68,9 +64,7 @@ impl Tuner {
     }
     pub fn ready(self) -> bool {
         let (lo, hi) = self.window();
-        self.matched()
-            && self.stable >= 0.35
-            && (self.band == Band::Carrier || (lo..=hi).contains(&self.beat()))
+        self.matched() && self.stable >= 0.35 && (self.band == Band::Carrier || (lo..=hi).contains(&self.beat()))
     }
     pub fn turn(&mut self, amount: f32) {
         self.dial = (self.dial + amount).clamp(0.0, 1.0);
@@ -87,31 +81,32 @@ impl Game {
             return;
         }
         if !tuner.ready() {
-            self.sound = Some(Sound::Click);
+            self.sounds.sound = Some(Sound::Click);
             return;
         }
         match tuner.band {
             Band::Carrier => {
                 tuner.band = Band::Phase;
                 tuner.stable = 0.0;
-                self.sound = Some(Sound::SurveyTone(0));
+                self.sounds.sound = Some(Sound::SurveyTone(0));
             }
             Band::Phase if !tuner.first_return => {
                 tuner.first_return = true;
                 tuner.stable = 0.0;
-                self.sound = Some(Sound::SurveyTone(1));
+                self.sounds.sound = Some(Sound::SurveyTone(1));
             }
             Band::Phase => {
                 tuner.band = Band::Locked;
                 tuner.close();
                 self.map_progress.workshop.unpack(self.time);
-                self.sound = Some(Sound::SurveyTone(2));
+                self.sounds.sound = Some(Sound::SurveyTone(2));
             }
             Band::Locked => {}
         }
     }
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check() -> Result<(), String> {
     use super::{
         center, mission,
@@ -130,10 +125,7 @@ pub(crate) fn check() -> Result<(), String> {
     let bench = mission.workshop.ok_or("Missing optics bench")?;
     let stand = center(*mission.receiver_stands.first().ok_or("Missing tuning position")?);
     let panel = center(mission.transmitter_panel.ok_or("Missing transmitter")?);
-    let use_key = || InputFrame {
-        interact: true,
-        ..Default::default()
-    };
+    let use_key = || InputFrame { interact: true, ..Default::default() };
     try_station(&mut game, &base, bench, Station::Vise, true);
     if game.map_progress.workshop.completed(Station::Vise) {
         return Err("Idle transmitter supplied the vise".into());
@@ -145,13 +137,7 @@ pub(crate) fn check() -> Result<(), String> {
     if !game.map_progress.tuner.active() || game.map_progress.tuner.band != Band::Carrier {
         return Err("An unmatched carrier locked".into());
     }
-    game.step_player(
-        &base,
-        InputFrame {
-            forward: -1.0,
-            ..Default::default()
-        },
-    );
+    game.step_player(&base, InputFrame { forward: -1.0, ..Default::default() });
     if game.map_progress.tuner.active() {
         return Err("Receiver stayed engaged after backing away".into());
     }
@@ -162,13 +148,7 @@ pub(crate) fn check() -> Result<(), String> {
             if game.map_progress.tuner.matched() {
                 break;
             }
-            game.step_player(
-                &base,
-                InputFrame {
-                    strafe: direction,
-                    ..Default::default()
-                },
-            );
+            game.step_player(&base, InputFrame { strafe: direction, ..Default::default() });
         }
         game.step_player(&base, use_key());
         if !game.map_progress.tuner.active() {
@@ -213,37 +193,22 @@ pub(crate) fn check() -> Result<(), String> {
 
     // Test the actual pulse, including ammo consumption and the end of its useful range.
     let entry = mission.definition.entry;
-    for (focused, distance, hits) in [
-        (false, 13.0, false),
-        (true, 13.0, true),
-        (true, 17.0, false),
-    ] {
+    for (focused, distance, hits) in [(false, 13.0, false), (true, 13.0, true), (true, 17.0, false)] {
         let mut trial = chapter.begin(None);
         trial.pos = entry;
         trial.angle = 0.0;
         trial.loadout.focused_resonator = focused;
         trial.loadout.tool = Tool::Resonator;
-        for ant in &mut trial.ants {
+        for ant in &mut trial.encounter.ants {
             ant.hp = 0;
         }
-        trial.ants[0] = crate::Ant::new(
-            crate::point(entry.x + distance, entry.y),
-            crate::AntKind::Worker,
-        );
-        trial.active_ants[0] = true;
-        let hp = trial.ants[0].hp;
+        trial.encounter.ants[0] = crate::Ant::new(crate::point(entry.x + distance, entry.y), crate::AntKind::Worker);
+        trial.encounter.ants[0].active = true;
+        let hp = trial.encounter.ants[0].hp;
         let ammo = trial.loadout.ammo;
-        trial.step_player(
-            &base,
-            InputFrame {
-                fire_press: true,
-                ..Default::default()
-            },
-        );
-        if (trial.ants[0].hp < hp) != hits || trial.loadout.ammo + 1 != ammo {
-            return Err(format!(
-                "Wrong pulse at {distance} tiles, focused={focused}"
-            ));
+        trial.step_player(&base, InputFrame { fire_press: true, ..Default::default() });
+        if (trial.encounter.ants[0].hp < hp) != hits || trial.loadout.ammo + 1 != ammo {
+            return Err(format!("Wrong pulse at {distance} tiles, focused={focused}"));
         }
     }
     let ((x, y), _) = mission.drawbridge.ok_or("Missing crystal bridge")?;
@@ -258,10 +223,7 @@ pub(crate) fn check() -> Result<(), String> {
         .ok_or("Missing bridge crystal")?
         .pos;
     game.step_player(&base, InputFrame::default());
-    if game.core
-        || game.map_progress.relay_crystal_at.is_none()
-        || game.map_progress.core_gate >= OPEN_TIME
-    {
+    if game.core || game.map_progress.relay_crystal_at.is_none() || game.map_progress.core_gate >= OPEN_TIME {
         return Err("Crystal and ledger were not independent, or bridge skipped its travel".into());
     }
     for _ in 0..=(OPEN_TIME / STEP).ceil() as usize {

@@ -20,7 +20,13 @@ impl Pyramid {
                         // Ignore the hidden RGB border. Preserve fractional coverage on later levels.
                         let a = match cutout {
                             None => 255,
-                            Some(threshold) if level == 0 => if image[k + 3] >= threshold {255} else {0},
+                            Some(threshold) if level == 0 => {
+                                if image[k + 3] >= threshold {
+                                    255
+                                } else {
+                                    0
+                                }
+                            }
                             Some(_) => u32::from(image[k + 3]),
                         };
                         weight += a;

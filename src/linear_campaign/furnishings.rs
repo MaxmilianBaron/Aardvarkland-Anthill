@@ -1,8 +1,7 @@
 use super::{
     center,
     itineraries::{Form, Room, SetPiece},
-    sectors, Area, Builder, Cell, Chapter, Door, Facade, Feature, Landmark, PickupKind, Secret,
-    H,
+    sectors, Area, Builder, Cell, Chapter, Door, Facade, Feature, Landmark, PickupKind, Secret, H,
 };
 
 // A 5 x 4 recess has two side bays and a back wall. Rotate the layout
@@ -79,11 +78,7 @@ pub(super) fn shelf(b: &mut Builder, room: Room, secret: bool, floor: f32) -> (C
         };
         let (cx, cy) = coords(room.center.0, room.center.1);
         let limit = if side_wall { crate::world::W } else { H };
-        let radius = if side_wall {
-            room.radius.0
-        } else {
-            room.radius.1
-        };
+        let radius = if side_wall { room.radius.0 } else { room.radius.1 };
         for offset in [0, -3, 3, -5, 5] {
             let col = cx.wrapping_add_signed(offset);
             for dir in [-1, 1] {
@@ -106,9 +101,7 @@ pub(super) fn shelf(b: &mut Builder, room: Room, secret: bool, floor: f32) -> (C
                 let end = row.wrapping_add_signed(4 * dir);
                 let lo = near.min(end);
                 let hi = near.max(end);
-                if (lo - 1..=hi + 1)
-                    .any(|py| py != row && (col - 3..=col + 3).any(|px| material(px, py) != b'#'))
-                {
+                if (lo - 1..=hi + 1).any(|py| py != row && (col - 3..=col + 3).any(|px| material(px, py) != b'#')) {
                     continue;
                 }
                 let (l, t) = coords(col - 2, lo);
@@ -120,8 +113,7 @@ pub(super) fn shelf(b: &mut Builder, room: Room, secret: bool, floor: f32) -> (C
                 // At a bend, the tile beside the panel can already be corridor.
                 // Keep the first row of the recess behind it solid except for the
                 // single doorway. Never wall off a tile in the existing passage.
-                let recess = secret && (col - 2..=col + 2)
-                    .any(|px| !matches!(material(px, row), b'#' | b'I'));
+                let recess = secret && (col - 2..=col + 2).any(|px| !matches!(material(px, row), b'#' | b'I'));
                 if recess {
                     let inner = near.wrapping_add_signed(dir);
                     let (left, top) = coords(col - 2, inner.min(end));
@@ -164,41 +156,19 @@ pub(super) fn shelf(b: &mut Builder, room: Room, secret: bool, floor: f32) -> (C
 pub(super) fn secret_cache(b: &mut Builder, room: Room, floor: f32, chapter: Chapter) {
     let (_, gate, (l, t, r, bt)) = shelf(b, room, true, floor);
     let at = ((l + r) / 2, (t + bt) / 2);
-    let name = if chapter == Chapter::Roots {
-        "Elara's sealed cache"
-    } else {
-        "Sealed supplies"
-    };
+    let name = if chapter == Chapter::Roots { "Elara's sealed cache" } else { "Sealed supplies" };
     b.secrets.push(Secret {
         name,
         door: Door::secret(Box::leak(Box::new([gate])), b'1'),
         discovery: Box::leak(Box::new([center(at)])),
     });
-    b.stock(
-        at,
-        if chapter == Chapter::Foundry {
-            PickupKind::Rivets(16)
-        } else {
-            PickupKind::Vest(45)
-        },
-    );
+    b.stock(at, if chapter == Chapter::Foundry { PickupKind::Rivets(16) } else { PickupKind::Vest(45) });
 }
 
-pub(super) fn furnish(
-    b: &mut Builder,
-    room: Room,
-    chapter: Chapter,
-    floor: f32,
-    facades: &mut Vec<Facade>,
-) {
+pub(super) fn furnish(b: &mut Builder, room: Room, chapter: Chapter, floor: f32, facades: &mut Vec<Facade>) {
     let (x, y) = room.center;
     let (l, t, _, bt) = room.bounds();
-    let mut feature = |at: Cell, label| {
-        b.landmarks.push(Landmark {
-            tile: (at.0 as i32, at.1 as i32),
-            label,
-        })
-    };
+    let mut feature = |at: Cell, label| b.landmarks.push(Landmark { tile: (at.0 as i32, at.1 as i32), label });
     match room.set_piece {
         SetPiece::Overlook(dx, dy) => {
             facades.push(super::architecture::overlook(b, room, (dx, dy), floor));
@@ -209,12 +179,7 @@ pub(super) fn furnish(
                 b.tiles[row][arch] = if row == y { b'.' } else { b'M' };
             }
             b.geometry.set_ceiling((arch, y, arch, y), 1.2);
-            facades.push(Facade {
-                kind: Feature::Origin,
-                wall: (arch, y),
-                width: 3,
-                face: (1, 0),
-            });
+            facades.push(Facade { kind: Feature::Origin, wall: (arch, y), width: 3, face: (1, 0) });
             feature((x - 2, y), "Watchman's Resonator");
         }
         SetPiece::CastingFurnace => {
@@ -224,14 +189,8 @@ pub(super) fn furnish(
             for row in wy - 2..=wy + 2 {
                 b.tiles[row][wx] = b'M';
             }
-            facades.push(Facade {
-                kind: Feature::Kiln,
-                wall: (wx, wy),
-                width: 5,
-                face: (-1, 0),
-            });
-            b.geometry
-                .set_floor((wx + 1, wy - 1, wx + 1, wy + 1), floor + 0.28);
+            facades.push(Facade { kind: Feature::Kiln, wall: (wx, wy), width: 5, face: (-1, 0) });
+            b.geometry.set_floor((wx + 1, wy - 1, wx + 1, wy + 1), floor + 0.28);
             feature((wx + 1, wy), "Vest mould and quench rack");
         }
         SetPiece::PumpBank => {
@@ -239,8 +198,7 @@ pub(super) fn furnish(
             for side in [x - 2, x + 2] {
                 b.tiles[y - 3][side] = b'M';
             }
-            b.geometry
-                .set_ceiling((x - 2, y - 4, x + 2, y - 2), floor + 2.10);
+            b.geometry.set_ceiling((x - 2, y - 4, x + 2, y - 2), floor + 2.10);
             feature((x, y - 4), "Pump bank");
         }
         SetPiece::WardenGallery => {
@@ -261,12 +219,7 @@ pub(super) fn furnish(
         SetPiece::CoolingChannel => {
             for step in 0..3 {
                 b.geometry.set_floor(
-                    (
-                        l + 2 + step,
-                        y - 2 + step,
-                        x + room.radius.0 - 2 - step,
-                        y + 3 - step,
-                    ),
+                    (l + 2 + step, y - 2 + step, x + room.radius.0 - 2 - step, y + 3 - step),
                     floor - 0.16 * (step + 1) as f32,
                 );
             }
@@ -277,8 +230,7 @@ pub(super) fn furnish(
             }
         }
         _ if chapter == Chapter::Survey && room.form == Form::Well => {
-            b.geometry
-                .set_ceiling((x - 2, y - 2, x + 2, y + 2), floor + 4.5);
+            b.geometry.set_ceiling((x - 2, y - 2, x + 2, y + 2), floor + 4.5);
             b.tiles[bt + 1][x] = b'I';
         }
         _ => {}
@@ -291,34 +243,18 @@ pub(super) fn survey_station(b: &mut Builder, room: Room, index: usize) -> (Cell
     (stand, panel)
 }
 
-pub(super) fn instrument_panel(
-    b: &mut Builder,
-    room: Room,
-    material: u8,
-    label: &'static str,
-) -> (Cell, Cell) {
+pub(super) fn instrument_panel(b: &mut Builder, room: Room, material: u8, label: &'static str) -> (Cell, Cell) {
     let (x, y) = room.center;
     let (left, top, right, bottom) = room.bounds();
     let (stand, panel) = (top..=bottom)
         .flat_map(|cy| (left..=right).map(move |cx| (cx, cy)))
         .filter(|&(cx, cy)| b.tiles[cy][cx] == b'.')
-        .flat_map(|s| {
-            [
-                (s.0, s.1 - 1),
-                (s.0 + 1, s.1),
-                (s.0, s.1 + 1),
-                (s.0 - 1, s.1),
-            ]
-            .map(|p| (s, p))
-        })
+        .flat_map(|s| [(s.0, s.1 - 1), (s.0 + 1, s.1), (s.0, s.1 + 1), (s.0 - 1, s.1)].map(|p| (s, p)))
         .filter(|&(_, p)| b.tiles[p.1][p.0] == b'#')
         .min_by_key(|&(s, _)| s.0.abs_diff(x) + s.1.abs_diff(y))
         .expect("An instrument panel needs a readable wall");
     b.tiles[panel.1][panel.0] = material;
-    b.landmarks.push(Landmark {
-        tile: (stand.0 as i32, stand.1 as i32),
-        label,
-    });
+    b.landmarks.push(Landmark { tile: (stand.0 as i32, stand.1 as i32), label });
     (stand, panel)
 }
 
@@ -328,13 +264,7 @@ pub(super) struct Outlet {
     pub shutter: &'static [Cell],
 }
 
-pub(super) fn outlet(
-    b: &mut Builder,
-    room: Room,
-    chapter: Chapter,
-    floor: f32,
-    facades: &mut Vec<Facade>,
-) -> Outlet {
+pub(super) fn outlet(b: &mut Builder, room: Room, chapter: Chapter, floor: f32, facades: &mut Vec<Facade>) -> Outlet {
     let (x, y) = room.center;
     let r = x + room.radius.0;
     let end = r + 12;
@@ -352,25 +282,12 @@ pub(super) fn outlet(
     let terminal = sectors::Terminal::new((end - 2, y), (1, 0));
     b.tiles[y][end] = b'?';
     if chapter == Chapter::Spillway {
-        facades.push(Facade {
-            kind: Feature::Breach,
-            wall: (end, y),
-            width: 3,
-            face: (1, 0),
-        });
+        facades.push(Facade { kind: Feature::Breach, wall: (end, y), width: 3, face: (1, 0) });
     }
-    Outlet {
-        terminal,
-        lever,
-        shutter: Box::leak(shutter.into_boxed_slice()),
-    }
+    Outlet { terminal, lever, shutter: Box::leak(shutter.into_boxed_slice()) }
 }
 
-pub(super) fn mount_reliefs(
-    b: &Builder,
-    chapter: Chapter,
-    rooms: &[Room],
-) -> Vec<super::ancient_burrow::ReliefPanel> {
+pub(super) fn mount_reliefs(b: &Builder, chapter: Chapter, rooms: &[Room]) -> Vec<super::ancient_burrow::ReliefPanel> {
     let source = super::ancient_burrow::reliefs(chapter);
     source
         .iter()
@@ -382,9 +299,7 @@ pub(super) fn mount_reliefs(
             (t - 1..=bt + 1)
                 .flat_map(|row| (l - 1..=r + 1).map(move |col| (col, row)))
                 .filter_map(|(col, row)| {
-                    relief
-                        .along_wall(&b.tiles, col, row)
-                        .map(|p| (col.abs_diff(x) + row.abs_diff(y), p))
+                    relief.along_wall(&b.tiles, col, row).map(|p| (col.abs_diff(x) + row.abs_diff(y), p))
                 })
                 .min_by_key(|(score, _)| *score)
                 .unwrap_or_else(|| panic!("No relief wall in {}", room.name))

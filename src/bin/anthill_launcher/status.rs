@@ -18,16 +18,26 @@ impl Status {
         Self(visible.then(|| thread::spawn(window)))
     }
 
-    pub fn downloading(&self) { PHASE.store(DOWNLOADING, Ordering::Relaxed); }
-    pub fn installing(&self) { PHASE.store(INSTALLING, Ordering::Relaxed); }
-    pub fn waiting_for_choice(&self) { PHASE.store(WAITING_FOR_CHOICE, Ordering::Relaxed); }
-    pub fn cancelled(&self) -> bool { OFFLINE.load(Ordering::Relaxed) }
+    pub fn downloading(&self) {
+        PHASE.store(DOWNLOADING, Ordering::Relaxed);
+    }
+    pub fn installing(&self) {
+        PHASE.store(INSTALLING, Ordering::Relaxed);
+    }
+    pub fn waiting_for_choice(&self) {
+        PHASE.store(WAITING_FOR_CHOICE, Ordering::Relaxed);
+    }
+    pub fn cancelled(&self) -> bool {
+        OFFLINE.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for Status {
     fn drop(&mut self) {
         PHASE.store(DONE, Ordering::Relaxed);
-        if let Some(thread) = self.0.take() { let _ = thread.join(); }
+        if let Some(thread) = self.0.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -49,20 +59,45 @@ struct Class {
 }
 
 #[repr(C)]
-struct Message { window: Handle, id: u32, w: usize, l: isize, time: u32, x: i32, y: i32, private: u32 }
+struct Message {
+    window: Handle,
+    id: u32,
+    w: usize,
+    l: isize,
+    time: u32,
+    x: i32,
+    y: i32,
+    private: u32,
+}
 
 #[link(name = "kernel32")]
-extern "system" { fn GetModuleHandleW(name: *const u16) -> Handle; }
+extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> Handle;
+}
 
 #[link(name = "gdi32")]
-extern "system" { fn GetStockObject(object: i32) -> Handle; }
+extern "system" {
+    fn GetStockObject(object: i32) -> Handle;
+}
 
 #[link(name = "user32")]
 extern "system" {
     fn RegisterClassW(class: *const Class) -> u16;
     fn LoadCursorW(instance: Handle, name: usize) -> Handle;
-    fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32,
-        x: i32, y: i32, w: i32, h: i32, parent: Handle, menu: Handle, instance: Handle, arg: Handle) -> Handle;
+    fn CreateWindowExW(
+        ex: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        parent: Handle,
+        menu: Handle,
+        instance: Handle,
+        arg: Handle,
+    ) -> Handle;
     fn DefWindowProcW(window: Handle, message: u32, w: usize, l: isize) -> isize;
     fn DestroyWindow(window: Handle) -> i32;
     fn ShowWindow(window: Handle, command: i32) -> i32;
@@ -78,37 +113,79 @@ extern "system" {
 extern "system" fn dispatch(window: Handle, message: u32, w: usize, l: isize) -> isize {
     match (message, w) {
         (0x10, _) | (0x111, 1) => {
-            if PHASE.load(Ordering::Relaxed) < INSTALLING { OFFLINE.store(true, Ordering::Relaxed); }
+            if PHASE.load(Ordering::Relaxed) < INSTALLING {
+                OFFLINE.store(true, Ordering::Relaxed);
+            }
             0
         }
         _ => unsafe { DefWindowProcW(window, message, w, l) },
     }
 }
 
-fn wide(text: &str) -> Vec<u16> { text.encode_utf16().chain([0]).collect() }
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
 
 fn window() {
     let active = || PHASE.load(Ordering::Relaxed) != DONE && !OFFLINE.load(Ordering::Relaxed);
     let interval = Duration::from_millis(25);
     for _ in 0..18 {
-        if !active() { return; }
+        if !active() {
+            return;
+        }
         thread::sleep(interval);
     }
     let name = wide("AnthillUpdate");
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
-        let class = Class { style: 0, callback: dispatch, extra_class: 0, extra_window: 0, instance,
-            icon: NULL, cursor: LoadCursorW(NULL, 32512), background: 16 as Handle,
-            menu: std::ptr::null(), name: name.as_ptr() };
-        if RegisterClassW(&class) == 0 { return; }
+        let class = Class {
+            style: 0,
+            callback: dispatch,
+            extra_class: 0,
+            extra_window: 0,
+            instance,
+            icon: NULL,
+            cursor: LoadCursorW(NULL, 32512),
+            background: 16 as Handle,
+            menu: std::ptr::null(),
+            name: name.as_ptr(),
+        };
+        if RegisterClassW(&class) == 0 {
+            return;
+        }
         let (w, h) = (390, 142);
-        let handle = CreateWindowExW(0x0000_0001, name.as_ptr(), wide("Aardvarkland: Anthill").as_ptr(),
-            0x00c8_0000, (GetSystemMetrics(0) - w) / 2, (GetSystemMetrics(1) - h) / 2,
-            w, h, NULL, NULL, instance, NULL);
-        if handle.is_null() { return; }
+        let handle = CreateWindowExW(
+            0x0000_0001,
+            name.as_ptr(),
+            wide("Aardvarkland: Anthill").as_ptr(),
+            0x00c8_0000,
+            (GetSystemMetrics(0) - w) / 2,
+            (GetSystemMetrics(1) - h) / 2,
+            w,
+            h,
+            NULL,
+            NULL,
+            instance,
+            NULL,
+        );
+        if handle.is_null() {
+            return;
+        }
         let control = |class: &str, title: &str, style: u32, y, height, id| {
-            let child = CreateWindowExW(0, wide(class).as_ptr(), wide(title).as_ptr(),
-                0x5000_0000 | style, 24, y, 326, height, handle, id, instance, NULL);
+            let child = CreateWindowExW(
+                0,
+                wide(class).as_ptr(),
+                wide(title).as_ptr(),
+                0x5000_0000 | style,
+                24,
+                y,
+                326,
+                height,
+                handle,
+                id,
+                instance,
+                NULL,
+            );
             SendMessageW(child, 0x30, GetStockObject(17) as usize, 1);
             child
         };
@@ -123,7 +200,7 @@ fn window() {
             }
             let phase = PHASE.load(Ordering::Relaxed);
             if phase != last {
-                ShowWindow(handle, if phase==WAITING_FOR_CHOICE {0} else {4});
+                ShowWindow(handle, if phase == WAITING_FOR_CHOICE { 0 } else { 4 });
                 let caption = match phase {
                     CHECKING => "Checking for updates...",
                     DOWNLOADING => "Downloading and verifying the update...",

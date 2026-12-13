@@ -15,7 +15,9 @@ pub fn default_directory() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     return env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/Aardvarkland"));
     #[cfg(target_os = "linux")]
-    return env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+    return env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
         .map(|p| p.join("aardvarkland-anthill"));
 }
@@ -25,16 +27,23 @@ pub fn lock(file: &Path) -> io::Result<File> {
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
-        let handle = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-            .open(dir.join("profile.lock"))?;
+        let handle =
+            OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("profile.lock"))?;
         handle.try_lock().map_err(|failure| match failure {
-            std::fs::TryLockError::WouldBlock => io::Error::new(io::ErrorKind::WouldBlock, "Aardvarkland: Anthill is already using this profile."),
+            std::fs::TryLockError::WouldBlock => {
+                io::Error::new(io::ErrorKind::WouldBlock, "Aardvarkland: Anthill is already using this profile.")
+            }
             std::fs::TryLockError::Error(error) => error,
         })?;
         return Ok(handle);
     }
     #[cfg(windows)]
-    OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0)
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
         .open(dir.join("profile.lock"))
         .map_err(|error| {
             if error.raw_os_error() == Some(32) {
@@ -45,7 +54,9 @@ pub fn lock(file: &Path) -> io::Result<File> {
         })
 }
 
-fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "Invalid profile data") }
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid profile data")
+}
 
 fn decode<T>(bytes: &[u8], parse: Parse<T>) -> io::Result<T> {
     parse(std::str::from_utf8(bytes).map_err(|_| invalid())?).ok_or_else(invalid)
@@ -58,7 +69,11 @@ pub fn load<T>(path: &Path, parse: Parse<T>) -> io::Result<Option<T>> {
         Err(primary) if matches!(primary.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => {
             match read(&path.with_extension("bak")) {
                 Ok(data) => Ok(Some(data)),
-                Err(backup) if primary.kind() == io::ErrorKind::NotFound && backup.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(backup)
+                    if primary.kind() == io::ErrorKind::NotFound && backup.kind() == io::ErrorKind::NotFound =>
+                {
+                    Ok(None)
+                }
                 Err(backup) if primary.kind() == io::ErrorKind::NotFound => Err(backup),
                 Err(_) => Err(primary),
             }
@@ -68,7 +83,9 @@ pub fn load<T>(path: &Path, parse: Parse<T>) -> io::Result<Option<T>> {
 }
 
 pub fn save<T>(path: &Path, bytes: &[u8], parse: Parse<T>) -> io::Result<()> {
-    if bytes.len() as u64 > LIMIT { return Err(invalid()); }
+    if bytes.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
     decode(bytes, parse)?;
     match file_store::read(path, LIMIT) {
         Ok(previous) if previous == bytes => return Ok(()),

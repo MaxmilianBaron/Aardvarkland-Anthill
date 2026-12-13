@@ -1,20 +1,13 @@
 use super::*;
 
 fn manifest(tag: &str) -> String {
-    format!(
-        "anthill-update-2-{CHANNEL}\n{tag}\n{}\n{}\nNew release.\n",
-        "a".repeat(64),
-        "f".repeat(64)
-    )
+    format!("anthill-update-2-{CHANNEL}\n{tag}\n{}\n{}\nNew release.\n", "a".repeat(64), "f".repeat(64))
 }
 
 #[test]
 fn rejects_malformed_or_cross_platform_updates() {
     let valid = manifest("v1.2.30");
-    assert_eq!(
-        Release::parse(valid.as_bytes()).unwrap().version,
-        [1, 2, 30]
-    );
+    assert_eq!(Release::parse(valid.as_bytes()).unwrap().version, [1, 2, 30]);
     for text in [
         valid.replace(CHANNEL, "other"),
         valid.replace("aaaa", "xyz"),
@@ -31,19 +24,11 @@ fn rejects_malformed_or_cross_platform_updates() {
 fn no_download_for_current_or_older_version() {
     for tag in ["v0.2.0", "v0.1.99"] {
         let tmp = Temp::new(&std::env::temp_dir()).unwrap();
-        let found = check(
-            &tmp.0,
-            Path::new("unused"),
-            [0, 2, 0],
-            |url, dest, limit| {
-                assert_eq!(
-                    url,
-                    format!("latest/download/Aardvarkland-Anthill-Update-v2-{CHANNEL}.txt")
-                );
-                assert_eq!(limit, MAX_NOTES);
-                fs::write(dest, manifest(tag))
-            },
-        )
+        let found = check(&tmp.0, Path::new("unused"), [0, 2, 0], |url, dest, limit| {
+            assert_eq!(url, format!("latest/download/Aardvarkland-Anthill-Update-v2-{CHANNEL}.txt"));
+            assert_eq!(limit, MAX_NOTES);
+            fs::write(dest, manifest(tag))
+        })
         .unwrap();
         assert!(found.is_none());
     }
@@ -55,10 +40,7 @@ fn embedded_public_key_loads() {
     let tmp = Temp::new(&std::env::temp_dir()).unwrap();
     let key = tmp.0.join("key.pem");
     fs::write(&key, PIN).unwrap();
-    run(Command::new("/usr/bin/openssl")
-        .args(["rsa", "-pubin", "-noout", "-in"])
-        .arg(key))
-    .unwrap();
+    run(Command::new("/usr/bin/openssl").args(["rsa", "-pubin", "-noout", "-in"]).arg(key)).unwrap();
 }
 
 #[test]
@@ -82,19 +64,8 @@ fn signed_package_roundtrip() {
     fs::write(&text, &notes).unwrap();
     let openssl = || Command::new("/usr/bin/openssl");
     run(openssl().args(["genrsa", "-out"]).arg(&private).arg("3072")).unwrap();
-    run(openssl()
-        .args(["rsa", "-in"])
-        .arg(&private)
-        .args(["-pubout", "-out"])
-        .arg(&public))
-    .unwrap();
-    run(openssl()
-        .args(["dgst", "-sha256", "-sign"])
-        .arg(&private)
-        .arg("-out")
-        .arg(&sig)
-        .arg(&text))
-    .unwrap();
+    run(openssl().args(["rsa", "-in"]).arg(&private).args(["-pubout", "-out"]).arg(&public)).unwrap();
+    run(openssl().args(["dgst", "-sha256", "-sign"]).arg(&private).arg("-out").arg(&sig).arg(&text)).unwrap();
 
     let fetch = |url: &str, path: &Path, limit: u64| {
         let name = format!("Aardvarkland-Anthill-Update-v2-{CHANNEL}");
@@ -118,22 +89,14 @@ fn signed_package_roundtrip() {
     let other = Temp::new(root).unwrap();
     assert!(check(&other.0, &public, previous, fetch).is_err());
     let [a, b] = slots(root);
-    assert!(install(other, &b, &release, |_, out, _| fs::write(
-        out,
-        b"bad download"
-    ))
-    .is_err());
+    assert!(install(other, &b, &release, |_, out, _| fs::write(out, b"bad download")).is_err());
     assert!(!b.exists());
 
     let save = root.join("campaign-v1.txt");
     let original = b"aardvarkland-3 last-spillway 47 31 273 68 3 269.75 active 1,2,3 backpack\n";
     fs::write(&save, original).unwrap();
     let probe = |exe: &Path| {
-        let result = Command::new(exe)
-            .env("AARDVARKLAND_SAVE_DIR", root)
-            .arg("--probe-checkpoint")
-            .output()
-            .unwrap();
+        let result = Command::new(exe).env("AARDVARKLAND_SAVE_DIR", root).arg("--probe-checkpoint").output().unwrap();
         assert!(result.status.success());
         String::from_utf8(result.stdout).unwrap()
     };

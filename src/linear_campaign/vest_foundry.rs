@@ -29,11 +29,8 @@ pub(crate) fn rack() -> Point {
 
 pub(crate) fn facing(game: &Game, hit: Hit) -> bool {
     game.chapter == Chapter::Foundry
-        && !super::reference_fixtures()
         && hit.distance <= REACH
-        && furnace()
-            .coordinate(hit, game.angle.cos(), game.angle.sin())
-            .is_some()
+        && furnace().coordinate(hit, game.angle.cos(), game.angle.sin()).is_some()
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -87,14 +84,8 @@ impl Job {
     }
 
     pub fn tick(&mut self, now: f32) {
-        if matches!(
-            (*self, self.gauge(now)),
-            (Self::Heating(_), Some(1.0)) | (Self::Cooling(_), Some(0.0))
-        ) {
-            *self = Self::OnRack {
-                bonus: false,
-                since: now,
-            };
+        if matches!((*self, self.gauge(now)), (Self::Heating(_), Some(1.0)) | (Self::Cooling(_), Some(0.0))) {
+            *self = Self::OnRack { bonus: false, since: now };
         }
     }
 
@@ -113,9 +104,7 @@ impl Job {
             Loaded(_) => Some(("CASTING FURNACE", "SPACE - CAST VEST INTO MOULD")),
             Heating(_) => Some(("HEAT TO THE MARK", "SPACE - RELEASE COOLANT")),
             Cooling(_) => Some(("COOL TO THE MARK", "SPACE - STOP COOLANT")),
-            OnRack { bonus: true, .. } => {
-                Some(("TEMPERED VEST + REPAIR PLATE", "SPACE - TAKE FROM RACK"))
-            }
+            OnRack { bonus: true, .. } => Some(("TEMPERED VEST + REPAIR PLATE", "SPACE - TAKE FROM RACK")),
             OnRack { .. } => Some(("CAST VEST READY", "SPACE - TAKE FROM RACK")),
             Worn { .. } => Some(("CASTING FURNACE", "WORK ORDER COMPLETE")),
         }
@@ -129,7 +118,7 @@ impl Game {
         match *job {
             Loaded(_) => {
                 *job = Heating(self.time);
-                self.sound = Some(Sound::Mechanism);
+                self.sounds.sound = Some(Sound::Mechanism);
             }
             Heating(_) | Cooling(_) => {
                 let (lo, hi) = job.band();
@@ -137,44 +126,31 @@ impl Game {
                 *job = if hit && matches!(*job, Heating(_)) {
                     Cooling(self.time)
                 } else {
-                    OnRack {
-                        bonus: hit,
-                        since: self.time,
-                    }
+                    OnRack { bonus: hit, since: self.time }
                 };
-                self.sound = Some(Sound::Quench);
+                self.sounds.sound = Some(Sound::Quench);
             }
             OnRack { bonus, since } if self.time - since >= 0.5 => {
                 self.loadout.armor = self.loadout.armor.max(ARMOR);
                 self.loadout.repair_plate |= bonus;
-                *job = Worn {
-                    bonus,
-                    since: self.time,
-                };
-                self.pickup_flash = Some((0x3c7fce, 0.28));
-                self.sound = Some(Sound::RivetRack);
+                *job = Worn { bonus, since: self.time };
+                self.feedback.pickup_flash = Some((0x3c7fce, 0.28));
+                self.sounds.sound = Some(Sound::RivetRack);
             }
             _ => {}
         }
     }
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check() -> Result<(), String> {
     use crate::{
         maps::PickupKind,
         simulation::{InputFrame, STEP},
     };
     for chapter in [Chapter::Burrow, Chapter::Foundry] {
-        if chapter
-            .definition()
-            .pickups
-            .iter()
-            .any(|p| matches!(p.kind, PickupKind::Armor(_) | PickupKind::Vest(_)))
-        {
-            return Err(format!(
-                "{} issues armor outside the foundry work order",
-                chapter.title()
-            ));
+        if chapter.definition().pickups.iter().any(|p| matches!(p.kind, PickupKind::Armor(_) | PickupKind::Vest(_))) {
+            return Err(format!("{} issues armor outside the foundry work order", chapter.title()));
         }
     }
     let chapter = Chapter::Foundry;
@@ -185,15 +161,7 @@ pub(crate) fn check() -> Result<(), String> {
         .iter()
         .find(|p| matches!(p.kind, PickupKind::VestLiner))
         .ok_or("Missing liner at mould intake")?;
-    let tick = |g: &mut Game, interact| {
-        g.step_player(
-            &map,
-            InputFrame {
-                interact,
-                ..InputFrame::default()
-            },
-        )
-    };
+    let tick = |g: &mut Game, interact| g.step_player(&map, InputFrame { interact, ..InputFrame::default() });
     let wait = |g: &mut Game, duration: f32| {
         for _ in 0..(duration / STEP).round() as u32 {
             tick(g, false);
@@ -241,10 +209,7 @@ pub(crate) fn check() -> Result<(), String> {
                 if delay < COOLING {
                     tick(&mut failed, true);
                 }
-                if !matches!(
-                    failed.map_progress.vest_job,
-                    Job::OnRack { bonus: false, .. }
-                ) {
+                if !matches!(failed.map_progress.vest_job, Job::OnRack { bonus: false, .. }) {
                     return Err("An incomplete quench awarded a plate".into());
                 }
             }
@@ -260,14 +225,7 @@ pub(crate) fn check() -> Result<(), String> {
         wait(&mut game, 0.6);
         if !bonus {
             let mut retry = game.clone();
-            retry.step_player(
-                &map,
-                InputFrame {
-                    interact: true,
-                    sprint: true,
-                    ..Default::default()
-                },
-            );
+            retry.step_player(&map, InputFrame { interact: true, sprint: true, ..Default::default() });
             wait(&mut retry, 2.4);
             tick(&mut retry, true);
             wait(&mut retry, 1.95);

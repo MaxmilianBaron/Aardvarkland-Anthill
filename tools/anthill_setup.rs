@@ -2,17 +2,17 @@
 
 #[path = "../src/desktop_error.rs"]
 mod desktop_error;
-mod setup_ui;
 #[path = "../src/desktop_shortcuts.rs"]
 mod desktop_shortcuts;
 #[path = "../src/file_store.rs"]
 mod file_store;
 #[allow(dead_code)]
-#[path = "../src/release_paths.rs"]
-mod release_paths;
-#[allow(dead_code)]
 #[path = "../src/release_install.rs"]
 mod release_install;
+#[allow(dead_code)]
+#[path = "../src/release_paths.rs"]
+mod release_paths;
+mod setup_ui;
 use desktop_shortcuts::{shortcuts, INSTALL_DIR};
 use release_install::{InstallLock, Stage, GAME, LAUNCHER, MARKER};
 
@@ -30,8 +30,7 @@ const PAYLOAD: &[(&str, &[u8])] = &[
 ];
 
 fn folder(name: &str) -> io::Result<PathBuf> {
-    std::env::var_os(name).map(PathBuf::from)
-        .ok_or_else(|| io::Error::other(format!("{name} is unavailable")))
+    std::env::var_os(name).map(PathBuf::from).ok_or_else(|| io::Error::other(format!("{name} is unavailable")))
 }
 
 fn copy_payload(install: &Path) -> io::Result<String> {
@@ -45,7 +44,9 @@ fn copy_payload(install: &Path) -> io::Result<String> {
         for &(name, payload) in PAYLOAD {
             let file = install.join(name);
             if std::fs::symlink_metadata(&file).is_ok()
-                && !(name == LAUNCHER && file_store::read(&file, payload.len() as u64).is_ok_and(|data| data == payload)) {
+                && !(name == LAUNCHER
+                    && file_store::read(&file, payload.len() as u64).is_ok_and(|data| data == payload))
+            {
                 return Err(io::Error::other("Choose a folder without files from another installation."));
             }
         }
@@ -81,14 +82,13 @@ fn run() -> io::Result<()> {
         match setup_ui::choose(&default)? {
             setup_ui::Choice::Cancel => return Ok(()),
             setup_ui::Choice::Uninstall(existing) => {
-                Command::new(existing.join(LAUNCHER)).arg("--uninstall")
-                    .current_dir(&existing).spawn()?;
+                Command::new(existing.join(LAUNCHER)).arg("--uninstall").current_dir(&existing).spawn()?;
                 return Ok(());
             }
             setup_ui::Choice::Install(path) => path,
         }
     };
-    if !install.is_absolute() || install.file_name().is_none_or(|name|name!=INSTALL_DIR) {
+    if !install.is_absolute() || install.file_name().is_none_or(|name| name != INSTALL_DIR) {
         return Err(io::Error::other("Choose a dedicated Aardvarkland Anthill installation folder."));
     }
     use std::os::windows::fs::MetadataExt;
@@ -114,7 +114,9 @@ fn run() -> io::Result<()> {
 
 fn main() -> ExitCode {
     if let Err(failure) = run() {
-        if std::env::args_os().len() == 1 || std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--from-download")) {
+        if std::env::args_os().len() == 1
+            || std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--from-download"))
+        {
             desktop_error::show_error(&failure);
         } else {
             eprintln!("Setup could not complete: {failure}");

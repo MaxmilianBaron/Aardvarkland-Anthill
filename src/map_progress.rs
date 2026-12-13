@@ -1,5 +1,4 @@
-use crate::{burrow, maps::MapDefinition, world::Map};
-use burrow::lift::Lift;
+use crate::{maps::MapDefinition, world::Map};
 
 pub(super) const OPEN_TIME: f32 = 0.85;
 
@@ -82,8 +81,6 @@ pub(super) fn sliding_motion(phase: f32) -> f32 {
 #[derive(Clone, Default)]
 pub(super) struct MapProgress {
     pub door: f32,
-    pub armory_door: f32,
-    pub cache_door: f32,
     pub core_gate: f32,
     pub sector_gates: [f32; 3],
     pub spillway_gate: [f32; 2],
@@ -97,17 +94,11 @@ pub(super) struct MapProgress {
     pub workshop: crate::linear_campaign::workshop::Progress,
     pub vest_job: crate::linear_campaign::vest_foundry::Job,
     pub secret_progress: Vec<(f32, bool)>,
-    pub survey_exit_prompt: bool,
-    pub secret_exit: bool,
     pub exit_opened_at: Option<f32>,
     pub relay_sent_at: Option<f32>,
     pub archive_opened_at: Option<f32>,
     pub sector_notice: Option<(usize, f32)>,
     pub secret_notice: Option<(&'static str, f32)>,
-    pub armory_found: bool,
-    pub lift_found: bool,
-    pub cache: bool,
-    pub lift: Lift,
 }
 
 impl MapProgress {
@@ -117,8 +108,6 @@ impl MapProgress {
 
     pub fn tick_doors(&mut self, definition: &MapDefinition, core: bool, dt: f32) {
         definition.exit.door.tick(&mut self.door, dt);
-        burrow::ARMORY_GATE.tick(&mut self.armory_door, dt);
-        burrow::CACHE_GATE.tick(&mut self.cache_door, dt);
         for phase in self.spillway_gate.iter_mut().chain(&mut self.sector_gates) {
             tick_opening(phase, dt);
         }

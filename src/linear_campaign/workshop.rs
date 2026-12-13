@@ -38,12 +38,7 @@ impl Bench {
             VaultWorkshop => ((l - 2, y), (-1, 0)),
             _ => unreachable!(),
         };
-        let bay = Self(super::Facade {
-            wall,
-            face,
-            kind: super::Feature::Workshop,
-            width: 4,
-        });
+        let bay = Self(super::Facade { wall, face, kind: super::Feature::Workshop, width: 4 });
         for u in -3..=2 {
             for depth in 0..=5 {
                 let (x, y) = bay.0.tile(u, depth);
@@ -83,8 +78,7 @@ impl Bench {
                     let new_floor = b.tiles[y][x] != b'.';
                     b.room(cell, floor + roof);
                     if new_floor || depth <= 2 {
-                        b.geometry
-                            .set_floor(cell, if depth == 1 { floor + 0.50 } else { floor });
+                        b.geometry.set_floor(cell, if depth == 1 { floor + 0.50 } else { floor });
                     }
                 }
             }
@@ -93,24 +87,17 @@ impl Bench {
     }
 
     pub fn cabinet(self) -> super::Facade {
-        super::Facade {
-            wall: self.0.tile(0, 1),
-            ..self.0
-        }
+        super::Facade { wall: self.0.tile(0, 1), ..self.0 }
     }
 
     pub(super) fn delivery(self) -> Cell {
         self.0.tile(-1, 5)
     }
     pub(crate) fn panel(self, station: Station) -> Cell {
-        self.0
-            .tile(if station == Station::Vise { -1 } else { 1 }, 0)
+        self.0.tile(if station == Station::Vise { -1 } else { 1 }, 0)
     }
     pub(crate) fn approach(self, station: Station) -> Point {
-        center(
-            self.0
-                .tile(if station == Station::Vise { -1 } else { 1 }, 3),
-        )
+        center(self.0.tile(if station == Station::Vise { -1 } else { 1 }, 3))
     }
     pub(crate) fn angle(self) -> f32 {
         (self.0.face.1 as f32).atan2(self.0.face.0 as f32)
@@ -118,21 +105,15 @@ impl Bench {
 }
 
 pub(crate) fn facing(game: &Game, hit: Hit) -> Option<Station> {
-    if super::reference_fixtures() || hit.distance > REACH {
+    if hit.distance > REACH {
         return None;
     }
     let bench = super::mission(game.chapter).workshop?;
-    let u = bench
-        .0
-        .coordinate(hit, game.angle.cos(), game.angle.sin())?;
+    let u = bench.0.coordinate(hit, game.angle.cos(), game.angle.sin())?;
     // At the midpoint, open the next unfinished operation.
     let ready = game.map_progress.workshop.completed(Station::Vise);
     let divide = if ready { 0.40 } else { 0.60 };
-    Some(if u < divide {
-        Station::Vise
-    } else {
-        Station::Press
-    })
+    Some(if u < divide { Station::Vise } else { Station::Press })
 }
 
 // Each sheet has a 328-row tool wall, then the front edge and cabinet.
@@ -206,11 +187,7 @@ impl Progress {
 
     pub(crate) fn completed(self, station: Station) -> bool {
         self.stage == Stage::Complete
-            || (station == Station::Vise
-                && matches!(
-                    self.stage,
-                    Stage::Assembled | Stage::Working(Station::Press)
-                ))
+            || (station == Station::Vise && matches!(self.stage, Stage::Assembled | Stage::Working(Station::Press)))
     }
 
     pub(crate) fn fraction(self, now: f32) -> Option<f32> {
@@ -220,9 +197,6 @@ impl Progress {
         Some(((now - self.since) / station.duration()).clamp(0.0, 1.0))
     }
 
-    pub fn settled(self, now: f32) -> bool {
-        now - self.since >= 1.25
-    }
     pub fn stocked(self) -> bool {
         self.stage != Stage::AwaitingStock
     }
@@ -250,12 +224,7 @@ impl Progress {
         }
     }
 
-    pub fn prompt(
-        self,
-        station: Option<Station>,
-        now: f32,
-        chapter: Chapter,
-    ) -> Option<(&'static str, &'static str)> {
+    pub fn prompt(self, station: Option<Station>, now: f32, chapter: Chapter) -> Option<(&'static str, &'static str)> {
         let recipe = Recipe::for_chapter(chapter)?;
         if self.stage == Stage::Complete && (station.is_some() || now - self.since < 3.0) {
             return Some((recipe.title, recipe.benefit));
@@ -347,9 +316,7 @@ impl Recipe {
 
 impl Game {
     pub(crate) fn free_rivet_space(&self) -> u8 {
-        self.loadout
-            .rivets_capacity()
-            .saturating_sub(self.loadout.rivets)
+        self.loadout.rivets_capacity().saturating_sub(self.loadout.rivets)
     }
 
     pub(crate) fn missing_upgrade_tool(&self) -> Option<&'static str> {
@@ -389,7 +356,7 @@ impl Game {
     pub fn workshop_input(&mut self, aimed: Station) {
         let Some(station) = self.map_progress.workshop.selected else {
             self.map_progress.workshop.selected = Some(aimed);
-            self.sound = Some(Sound::Click);
+            self.sounds.sound = Some(Sound::Click);
             return;
         };
         if self.map_progress.workshop.completed(Station::Press) {
@@ -399,10 +366,8 @@ impl Game {
             if station == Station::Press {
                 if let Some(task) = &mut p.task {
                     if !task.confirm(self.time) {
-                        self.sound = Some(match *task {
-                            Task::Wind { contacts, .. } => {
-                                Sound::SurveyTone((contacts.count_ones() / 2) as u8)
-                            }
+                        self.sounds.sound = Some(match *task {
+                            Task::Wind { contacts, .. } => Sound::SurveyTone((contacts.count_ones() / 2) as u8),
                             Task::Stamp { retry_at, .. } if retry_at > self.time => Sound::Click,
                             Task::Stamp { .. } => Sound::Mechanism,
                         });
@@ -411,14 +376,14 @@ impl Game {
                     p.task = None;
                 } else if let Some(task) = Task::start(self.chapter, self.time) {
                     p.task = Some(task);
-                    self.sound = Some(Sound::Click);
+                    self.sounds.sound = Some(Sound::Click);
                     return;
                 }
             }
             p.enter(Stage::Working(station), self.time);
-            self.sound = Some(Sound::Mechanism);
+            self.sounds.sound = Some(Sound::Mechanism);
         } else {
-            self.sound = Some(Sound::Click);
+            self.sounds.sound = Some(Sound::Click);
         }
     }
 
@@ -429,13 +394,8 @@ impl Game {
         if self.time - self.map_progress.workshop.since < station.duration() {
             return;
         }
-        if self.chapter == Chapter::Burrow
-            && station == Station::Press
-            && self.free_rivet_space() < FIRST_BATCH
-        {
-            self.map_progress
-                .workshop
-                .enter(Stage::Assembled, self.time);
+        if self.chapter == Chapter::Burrow && station == Station::Press && self.free_rivet_space() < FIRST_BATCH {
+            self.map_progress.workshop.enter(Stage::Assembled, self.time);
             return;
         }
         let progress = &mut self.map_progress.workshop;
@@ -470,25 +430,16 @@ impl Game {
                 }
             }
         }
-        self.sound = Some(Sound::RivetRack);
+        self.sounds.sound = Some(Sound::RivetRack);
     }
 }
 
-pub(super) fn try_station(
-    game: &mut Game,
-    map: &crate::world::Map,
-    bench: Bench,
-    station: Station,
-    interact: bool,
-) {
+pub(super) fn try_station(game: &mut Game, map: &crate::world::Map, bench: Bench, station: Station, interact: bool) {
     use crate::simulation::{InputFrame, STEP};
     game.pos = bench.approach(station);
     game.angle = bench.angle();
     if interact {
-        let use_key = || InputFrame {
-            interact: true,
-            ..Default::default()
-        };
+        let use_key = || InputFrame { interact: true, ..Default::default() };
         game.step_player(map, use_key());
         game.step_player(map, InputFrame::default());
         game.step_player(map, use_key());
@@ -506,13 +457,7 @@ pub(super) fn try_station(
             Some(Task::Wind { .. }) => {
                 for i in 0..5 {
                     if i != 0 {
-                        game.step_player(
-                            map,
-                            InputFrame {
-                                strafe: 1.0,
-                                ..Default::default()
-                            },
-                        );
+                        game.step_player(map, InputFrame { strafe: 1.0, ..Default::default() });
                     }
                     game.step_player(map, InputFrame::default());
                     if i != 2 {
@@ -526,23 +471,16 @@ pub(super) fn try_station(
     for _ in 0..(2.0 / STEP) as usize {
         game.step_player(map, InputFrame::default());
     }
-    game.step_player(
-        map,
-        InputFrame {
-            forward: -1.0,
-            ..Default::default()
-        },
-    );
+    game.step_player(map, InputFrame { forward: -1.0, ..Default::default() });
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check() -> Result<(), String> {
     use crate::simulation::InputFrame;
     let chapter = Chapter::Burrow;
     let base = chapter.layout();
     let mut game = chapter.begin(None);
-    let bench = super::mission(chapter)
-        .workshop
-        .ok_or("Missing workbench")?;
+    let bench = super::mission(chapter).workshop.ok_or("Missing workbench")?;
     if game.loadout.owned_tools().count() != 1
         || game.loadout.tool != Tool::Tongue
         || game.loadout.ammo != 0
@@ -550,8 +488,7 @@ pub(crate) fn check() -> Result<(), String> {
     {
         return Err("Amber Run must start with the tongue and empty pockets".into());
     }
-    let use_station =
-        |g: &mut Game, station, interact| try_station(g, &base, bench, station, interact);
+    let use_station = |g: &mut Game, station, interact| try_station(g, &base, bench, station, interact);
     use_station(&mut game, Station::Vise, true);
     if game.owns_tool(Tool::Riveter) {
         return Err("Empty vise granted a weapon".into());
@@ -563,44 +500,19 @@ pub(crate) fn check() -> Result<(), String> {
     visitor.pos = bench.approach(Station::Vise);
     visitor.angle = bench.angle();
     let pos = visitor.pos;
-    visitor.step_player(
-        &base,
-        InputFrame {
-            interact: true,
-            ..Default::default()
-        },
-    );
+    visitor.step_player(&base, InputFrame { interact: true, ..Default::default() });
     for _ in 0..120 {
-        visitor.step_player(
-            &base,
-            InputFrame {
-                forward: 1.0,
-                ..Default::default()
-            },
-        );
+        visitor.step_player(&base, InputFrame { forward: 1.0, ..Default::default() });
     }
-    visitor.step_player(
-        &base,
-        InputFrame {
-            strafe: 1.0,
-            ..Default::default()
-        },
-    );
+    visitor.step_player(&base, InputFrame { strafe: 1.0, ..Default::default() });
     if visitor.map_progress.workshop.selected != Some(Station::Press)
         || crate::distance(visitor.pos, pos) > 0.01
         || visitor.owns_tool(Tool::Riveter)
     {
         return Err("Opening an order moved the player or started assembly".into());
     }
-    visitor.step_player(
-        &base,
-        InputFrame {
-            forward: -1.0,
-            ..Default::default()
-        },
-    );
-    if visitor.map_progress.workshop.selected.is_some() || !visitor.map_progress.workshop.stocked()
-    {
+    visitor.step_player(&base, InputFrame { forward: -1.0, ..Default::default() });
+    if visitor.map_progress.workshop.selected.is_some() || !visitor.map_progress.workshop.stocked() {
         return Err("Leaving the workbench consumed its stock".into());
     }
     use_station(&mut game, Station::Press, true);
@@ -619,34 +531,15 @@ pub(crate) fn check() -> Result<(), String> {
     }
     game.loadout.rivets = 0;
     for _ in 0..3 {
-        game.step_player(
-            &base,
-            InputFrame {
-                interact: true,
-                ..Default::default()
-            },
-        );
+        game.step_player(&base, InputFrame { interact: true, ..Default::default() });
         game.step_player(&base, InputFrame::default());
     }
-    if !matches!(
-        game.map_progress.workshop.task,
-        Some(Task::Stamp { pairs: 0, .. })
-    ) {
+    if !matches!(game.map_progress.workshop.task, Some(Task::Stamp { pairs: 0, .. })) {
         return Err("An early stroke produced a rivet pair".into());
     }
-    game.step_player(
-        &base,
-        InputFrame {
-            forward: -1.0,
-            ..Default::default()
-        },
-    );
+    game.step_player(&base, InputFrame { forward: -1.0, ..Default::default() });
     let p = game.map_progress.workshop;
-    if p.task.is_some()
-        || !p.completed(Station::Vise)
-        || p.completed(Station::Press)
-        || game.loadout.rivets != 0
-    {
+    if p.task.is_some() || !p.completed(Station::Vise) || p.completed(Station::Press) || game.loadout.rivets != 0 {
         return Err("Leaving the press changed the work order".into());
     }
     use_station(&mut game, Station::Press, true);
@@ -658,12 +551,11 @@ pub(crate) fn check() -> Result<(), String> {
     if game.loadout.rivets != FIRST_BATCH - 1 {
         return Err("Press duplicated a spent strip".into());
     }
-    println!(
-        "Workshop verified through player input: tongue, kit, empty assembled Riveter, six rivets once."
-    );
+    println!("Workshop verified through player input: tongue, kit, empty assembled Riveter, six rivets once.");
     Ok(())
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check_roots() -> Result<(), String> {
     use crate::{
         map_progress::OPEN_TIME,
@@ -677,11 +569,7 @@ pub(crate) fn check_roots() -> Result<(), String> {
     let bench = mission.workshop.ok_or("Missing barkwrights' bench")?;
     let mut game = chapter.begin(None);
     if game.owns_tool(Tool::Repeater)
-        || mission
-            .definition
-            .pickups
-            .iter()
-            .any(|p| matches!(p.kind, PickupKind::Repeater(_)))
+        || mission.definition.pickups.iter().any(|p| matches!(p.kind, PickupKind::Repeater(_)))
     {
         return Err("The workshop must issue the first Repeater".into());
     }
@@ -699,10 +587,7 @@ pub(crate) fn check_roots() -> Result<(), String> {
     }
     let before = game.loadout.ammo;
     try_station(&mut game, &base, bench, Station::Press, true);
-    if !game.owns_tool(Tool::Repeater)
-        || game.loadout.tool != Tool::Repeater
-        || game.loadout.ammo != before + 24
-    {
+    if !game.owns_tool(Tool::Repeater) || game.loadout.tool != Tool::Repeater || game.loadout.ammo != before + 24 {
         return Err("Missing Repeater or cells after tuning the coil".into());
     }
     game.loadout.ammo -= 1;
@@ -748,17 +633,8 @@ pub(crate) fn check_roots() -> Result<(), String> {
     if game.finished || game.secrets() != 0 {
         return Err("The terminal must wait for interaction".into());
     }
-    game.step_player(
-        &base,
-        InputFrame {
-            interact: true,
-            ..InputFrame::default()
-        },
-    );
-    if !game.finished
-        || game.map_progress.secret_exit
-        || game.next_chapter() != Some(Chapter::Survey)
-        || Chapter::Survey.next() != Some(Chapter::Relay)
+    game.step_player(&base, InputFrame { interact: true, ..InputFrame::default() });
+    if !game.finished || game.next_chapter() != Some(Chapter::Survey) || Chapter::Survey.next() != Some(Chapter::Relay)
     {
         return Err("Normal Roots exit must lead to Survey without opening any secret".into());
     }

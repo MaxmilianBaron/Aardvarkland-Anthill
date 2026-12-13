@@ -7,7 +7,9 @@ mod windows;
 use windows::*;
 
 #[cfg(windows)]
-fn main() -> std::process::ExitCode { windows::main() }
+fn main() -> std::process::ExitCode {
+    windows::main()
+}
 
 #[cfg(unix)]
 fn main() -> std::io::Result<std::convert::Infallible> {

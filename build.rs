@@ -13,14 +13,23 @@ fn main() {
         for file in ["anthill.rc", "anthill.manifest", "aardvarkland.ico", "aardvarkland-defeated.ico"] {
             println!("cargo:rerun-if-changed=assets/{file}");
         }
-        let prefix = match arch.as_str() { "x86" => "i686", "x86_64" => "x86_64", "aarch64" => "aarch64", _ => panic!("Unsupported Windows CPU") };
+        let prefix = match arch.as_str() {
+            "x86" => "i686",
+            "x86_64" => "x86_64",
+            "aarch64" => "aarch64",
+            _ => panic!("Unsupported Windows CPU"),
+        };
         let msvc = target.ends_with("-msvc");
         let format = if msvc { "res" } else { "coff" };
         let res = out.join(if msvc { "anthill-icon.res" } else { "anthill-icon.o" });
-        run(Command::new(format!("{prefix}-w64-mingw32-windres")).args(["-i", "assets/anthill.rc", "-O", format, "-o"]).arg(&res));
+        run(Command::new(format!("{prefix}-w64-mingw32-windres"))
+            .args(["-i", "assets/anthill.rc", "-O", format, "-o"])
+            .arg(&res));
         println!("cargo:rustc-link-arg={}", res.display());
         if msvc && target.contains("-win7-") {
-            for (bin, subsystem) in [("aardvarkland", "CONSOLE"), ("anthill_launcher", "WINDOWS"), ("anthill-setup", "WINDOWS")] {
+            for (bin, subsystem) in
+                [("aardvarkland", "CONSOLE"), ("anthill_launcher", "WINDOWS"), ("anthill-setup", "WINDOWS")]
+            {
                 println!("cargo:rustc-link-arg-bin={bin}=/SUBSYSTEM:{subsystem},6.01");
             }
         }

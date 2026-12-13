@@ -34,7 +34,9 @@ impl Tool {
         }
     }
 
-    pub const fn save_id(self) -> u8 { self as u8 }
+    pub const fn save_id(self) -> u8 {
+        self as u8
+    }
 
     pub fn from_save_id(id: u8) -> Option<Self> {
         Self::ALL.into_iter().find(|tool| tool.save_id() == id)
@@ -69,12 +71,26 @@ pub(super) struct PlayerLoadout {
 impl PlayerLoadout {
     pub const MAX_SAVED_CELLS: u16 = 999;
 
-    pub fn cells_capacity(&self) -> u16 { if self.backpack { 400 } else { 200 } }
-    pub fn rivets_capacity(&self) -> u8 { if self.backpack { 100 } else { 50 } }
+    pub fn cells_capacity(&self) -> u16 {
+        if self.backpack {
+            400
+        } else {
+            200
+        }
+    }
+    pub fn rivets_capacity(&self) -> u8 {
+        if self.backpack {
+            100
+        } else {
+            50
+        }
+    }
 
     pub fn add_rivets(&mut self, amount: u8) {
         let cap = self.rivets_capacity();
-        if self.rivets < cap { self.rivets = self.rivets.saturating_add(amount).min(cap); }
+        if self.rivets < cap {
+            self.rivets = self.rivets.saturating_add(amount).min(cap);
+        }
     }
 
     pub fn absorb_hit(&mut self, damage: u8) {
@@ -88,7 +104,9 @@ impl PlayerLoadout {
 
     pub fn add_cells(&mut self, amount: u16) {
         let cap = self.cells_capacity();
-        if self.ammo < cap { self.ammo = self.ammo.saturating_add(amount).min(cap); }
+        if self.ammo < cap {
+            self.ammo = self.ammo.saturating_add(amount).min(cap);
+        }
     }
 
     pub fn new() -> Self {
@@ -109,7 +127,9 @@ impl PlayerLoadout {
         loadout
     }
 
-    pub fn owns(&self, tool: Tool) -> bool { self.owned[tool as usize] }
+    pub fn owns(&self, tool: Tool) -> bool {
+        self.owned[tool as usize]
+    }
 
     pub fn owned_tools(&self) -> impl Iterator<Item = Tool> + '_ {
         Tool::ALL.into_iter().filter(|&tool| self.owns(tool))

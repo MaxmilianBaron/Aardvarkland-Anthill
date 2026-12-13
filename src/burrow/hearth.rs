@@ -8,11 +8,11 @@ pub(crate) const FIREWOOD: Point = point(7.64, 33.64);
 pub(crate) const NAME: &str = "Maxmilian Baron Room";
 pub(crate) const PANEL: (usize, usize) = (1, 21);
 pub(crate) const PANEL_TILE: u8 = b'1';
+#[cfg(test)]
 pub(crate) const APPROACH: Point = point(1.5, 20.5);
 pub(crate) const DISCOVERY: Point = point(2.5, 30.5);
-pub(crate) const SECRET: Secret = Secret {
-    name: NAME, door: Door::brickwork(&[PANEL], PANEL_TILE, door::DURATION), discovery: &[DISCOVERY],
-};
+pub(crate) const SECRET: Secret =
+    Secret { name: NAME, door: Door::brickwork(&[PANEL], PANEL_TILE, door::DURATION), discovery: &[DISCOVERY] };
 pub(crate) const LANDMARK: (i32, i32) = (4, 32);
 pub(crate) const ROOM: (usize, usize, usize, usize) = (1, 29, 7, 35);
 pub(crate) const CEILING: f32 = 1.94;
@@ -25,8 +25,7 @@ const RELIEF_SIZE: f32 = FIRE_HEIGHT;
 const RELIEF_SPACING: f32 = (FIRE_WIDTH + RELIEF_SIZE) * 0.5 + 0.11;
 const FIRE_PX: (usize, usize) = (256, 192);
 const FIRE_FRAMES: usize = 8;
-const FIRE: &[u8; FIRE_FRAMES * FIRE_PX.0 * FIRE_PX.1 * 4] =
-    include_bytes!("../../assets/amber-hearth-fireplace.bgra");
+const FIRE: &[u8; FIRE_FRAMES * FIRE_PX.0 * FIRE_PX.1 * 4] = include_bytes!("../../assets/amber-hearth-fireplace.bgra");
 const RELIEF_EDGE: usize = 192;
 const TORCH_RELIEF: &[u8; RELIEF_EDGE * RELIEF_EDGE * 4] =
     include_bytes!("../../assets/amber-hearth-minarchist-relief.bgra");
@@ -70,8 +69,9 @@ pub(crate) fn contains(x: i32, y: i32) -> bool {
 }
 
 pub(crate) fn hidden_on_automap(g: &Game, x: i32, y: i32) -> bool {
-    !g.map_progress.secret_progress[super::HEARTH_SECRET].1
-        && (contains(x, y) || ((1..=2).contains(&x) && (PANEL.1 as i32..ROOM.1 as i32).contains(&y)))
+    !g.map_progress.secret_progress
+        [g.chapter.definition().secrets.iter().position(|s| s.door.material == PANEL_TILE).unwrap()]
+    .1 && (contains(x, y) || ((1..=2).contains(&x) && (PANEL.1 as i32..ROOM.1 as i32).contains(&y)))
 }
 
 pub(crate) fn faces_fireplace(hit: Hit, dx: f32) -> bool {
@@ -105,12 +105,12 @@ fn relief(side: f32, z: f32) -> Option<u32> {
         return None;
     }
     if side < 0.0 {
-        return Some(ancient_burrow::aardvark_relief(1.0-u, v));
+        return Some(ancient_burrow::aardvark_relief(1.0 - u, v));
     }
     let x = (u * RELIEF_EDGE as f32) as usize;
     let y = (v * RELIEF_EDGE as f32) as usize;
     let i = (y * RELIEF_EDGE + x) * 4;
-    Some(rgb(TORCH_RELIEF[i+2].into(), TORCH_RELIEF[i+1].into(), TORCH_RELIEF[i].into()))
+    Some(rgb(TORCH_RELIEF[i + 2].into(), TORCH_RELIEF[i + 1].into(), TORCH_RELIEF[i].into()))
 }
 
 pub(crate) fn chair(observer: Point) -> (usize, &'static [u8], bool) {
@@ -143,11 +143,11 @@ pub(crate) fn rug(x: f32, y: f32) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{burrow, route, sectors, simulation::InputFrame, visible, Chapter};
+    use crate::{route, sectors, simulation::InputFrame, visible, Chapter};
 
     #[test]
     fn hearth_room_is_in_the_grey_zone_away_from_fire_lanes() {
-        let chapter = Chapter::BURROW;
+        let chapter = Chapter::Burrow;
         let map = chapter.layout();
         let mut game = chapter.begin(None);
         assert!(world::clear(&map, SEAT, false));
@@ -155,21 +155,25 @@ mod tests {
         assert_eq!(map.floor(FIREWOOD), map.floor(SEAT));
         assert!(rug(SEAT.x, SEAT.y).is_some());
         assert!(rug(FIREWOOD.x, FIREWOOD.y).is_none());
-        assert!(route(&game.level(&map), burrow::START, SEAT, false).is_empty());
+        assert!(route(&game.level(&map), chapter.definition().entry, SEAT, false).is_empty());
         assert!(hidden_on_automap(&game, LANDMARK.0, LANDMARK.1));
         game.pos = APPROACH;
         game.angle = std::f32::consts::FRAC_PI_2;
         game.step_player(&map, InputFrame { interact: true, ..InputFrame::default() });
         assert!(game.take_sounds().contains(&Some(crate::audio::Sound::HearthStoneDoor)));
-        for _ in 0..60 { game.step_player(&map, InputFrame::default()); }
-        assert!(route(&game.level(&map), burrow::START, SEAT, false).is_empty());
-        for _ in 0..24 { game.step_player(&map, InputFrame::default()); }
+        for _ in 0..60 {
+            game.step_player(&map, InputFrame::default());
+        }
+        assert!(route(&game.level(&map), chapter.definition().entry, SEAT, false).is_empty());
+        for _ in 0..24 {
+            game.step_player(&map, InputFrame::default());
+        }
         let opened = game.level(&map);
-        assert!(!route(&opened, burrow::START, SEAT, false).is_empty());
+        assert!(!route(&opened, chapter.definition().entry, SEAT, false).is_empty());
         assert_eq!(game.secrets(), 0);
         assert!(hidden_on_automap(&game, LANDMARK.0, LANDMARK.1));
         for next in route(&opened, APPROACH, DISCOVERY, false) {
-            game.walk_player(&opened, next.x-game.pos.x, next.y-game.pos.y);
+            game.walk_player(&opened, next.x - game.pos.x, next.y - game.pos.y);
         }
         game.step_player(&map, InputFrame::default());
         assert_eq!(game.secrets(), 1);
@@ -189,10 +193,10 @@ mod tests {
         assert_eq!((above.0, above.2, below.0, below.2), (1, true, 1, false));
         for side in [-RELIEF_SPACING, RELIEF_SPACING] {
             assert!(relief(side, 0.01).is_some());
-            assert!(relief(side, FIRE_HEIGHT-0.01).is_some());
-            assert!(relief(side, FIRE_HEIGHT+0.01).is_none());
+            assert!(relief(side, FIRE_HEIGHT - 0.01).is_some());
+            assert!(relief(side, FIRE_HEIGHT + 0.01).is_none());
             let outer_edge = point(WALL_X as f32, WALL_CENTER + side + side.signum() * (RELIEF_SIZE * 0.5 - 0.01));
-            let (dx,dy) = (outer_edge.x-SEAT.x,outer_edge.y-SEAT.y);
+            let (dx, dy) = (outer_edge.x - SEAT.x, outer_edge.y - SEAT.y);
             let hit = world::trace(&map, SEAT, dx, dy, false, |_, _, _| {});
             assert!(faces_fireplace(hit, dx));
             assert!((hit.along - outer_edge.y).abs() < 0.001);

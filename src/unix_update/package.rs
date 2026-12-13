@@ -9,10 +9,7 @@ use std::process::Command;
 
 #[cfg(target_os = "linux")]
 pub(super) fn name() -> String {
-    format!(
-        "Anthill-Linux-{}.tar.gz",
-        CHANNEL.strip_prefix("linux-").unwrap()
-    )
+    format!("Anthill-Linux-{}.tar.gz", CHANNEL.strip_prefix("linux-").unwrap())
 }
 #[cfg(target_os = "linux")]
 pub(super) fn binary(dir: &Path) -> PathBuf {
@@ -25,11 +22,7 @@ pub(super) fn unpack(archive: &Path, dir: &Path) -> io::Result<()> {
     use std::process::Stdio;
     let exe = binary(dir);
     let output = fs::File::create_new(&exe)?;
-    let tar = if Path::new("/usr/bin/tar").exists() {
-        "/usr/bin/tar"
-    } else {
-        "/bin/tar"
-    };
+    let tar = if Path::new("/usr/bin/tar").exists() { "/usr/bin/tar" } else { "/bin/tar" };
     let status = Command::new(tar)
         .env_remove("TAR_OPTIONS")
         .env("PATH", "/usr/bin:/bin")
@@ -65,17 +58,11 @@ pub(super) fn unpack(archive: &Path, dir: &Path) -> io::Result<()> {
         .args(["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint"])
         .arg(&volume)
         .arg(archive))?;
-    let copied = run(Command::new("/usr/bin/ditto")
-        .arg(volume.join(APP))
-        .arg(&app));
-    run(Command::new("/usr/bin/hdiutil")
-        .args(["detach", "-quiet"])
-        .arg(&volume))?;
+    let copied = run(Command::new("/usr/bin/ditto").arg(volume.join(APP)).arg(&app));
+    run(Command::new("/usr/bin/hdiutil").args(["detach", "-quiet"]).arg(&volume))?;
     if volume.exists() {
         fs::remove_dir(volume)?;
     }
     copied?;
-    run(Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict"])
-        .arg(&app))
+    run(Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(&app))
 }

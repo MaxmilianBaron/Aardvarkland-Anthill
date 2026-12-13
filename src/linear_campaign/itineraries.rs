@@ -42,12 +42,19 @@ pub(super) enum SetPiece {
     CoolingChannel,
     DataStation,
     SurveyArchive,
-    Overlook(isize,isize),
+    Overlook(isize, isize),
 }
 
 impl SetPiece {
     pub(super) fn has_bench(self) -> bool {
-        matches!(self, Self::AmberWorkbench | Self::RootWorkshop | Self::SurveyWorkshop | Self::RelayWorkshop | Self::VaultWorkshop)
+        matches!(
+            self,
+            Self::AmberWorkbench
+                | Self::RootWorkshop
+                | Self::SurveyWorkshop
+                | Self::RelayWorkshop
+                | Self::VaultWorkshop
+        )
     }
 }
 
@@ -55,11 +62,11 @@ pub(crate) const ROOT_TRAIL_START: Cell = (138, 93);
 pub(crate) const ROOT_TRAIL_END: Cell = (155, 116);
 pub(crate) const PUMP_CENTERS: [Cell; 2] = [(19, 140), (101, 57)];
 
-pub(crate) const QUENCH_SUMP: Cell = (145,153);
-pub(crate) const RELAY_GALLERY: Cell = (151,59);
-pub(crate) const SOUNDING_CHAMBER: Cell = (37,91);
-pub(crate) const FLOODWAY: Cell = (133,158);
-pub(crate) const REGENT_BASIN: Cell = (189,147);
+pub(crate) const QUENCH_SUMP: Cell = (145, 153);
+pub(crate) const RELAY_GALLERY: Cell = (151, 59);
+pub(crate) const SOUNDING_CHAMBER: Cell = (37, 91);
+pub(crate) const FLOODWAY: Cell = (133, 158);
+pub(crate) const REGENT_BASIN: Cell = (189, 147);
 
 #[derive(Clone, Copy)]
 pub(super) struct Room {
@@ -76,8 +83,8 @@ const fn room(name: &'static str, center: Cell, radius: Cell, form: Form) -> Roo
 }
 
 impl Room {
-    const fn store(mut self)->Self {
-        self.provisions=true;
+    const fn store(mut self) -> Self {
+        self.provisions = true;
         self
     }
     const fn with(mut self, set_piece: SetPiece) -> Self {
@@ -105,7 +112,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Silt catch", (44, 58), (8, 5), Weir).store(),
                     room("Amber nursery", (29, 81), (9, 8), Grove),
                     room("Wick dryers", (46, 100), (7, 5), Cloister).store(),
-                    room("Lampmakers' square", (79, 88), (10, 9), Terrace).with(SetPiece::Overlook(1,0)),
+                    room("Lampmakers' square", (79, 88), (10, 9), Terrace).with(SetPiece::Overlook(1, 0)),
                     room("Amber workshop", (91, 55), (12, 7), Chapel).with(SetPiece::AmberWorkbench),
                     room("Cart-loading bay", (110, 32), (8, 6), Nave).store(),
                     room("Hanging causeway", (141, 16), (9, 5), Catwalk),
@@ -136,7 +143,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Charge bridge", (191, 25), (9, 5), Catwalk).store(),
                     room("Bellows house", (220, 14), (8, 6), Flue),
                     room("Hot blast stack", (238, 40), (6, 7), Flue),
-                    room("Pouring floor", (216, 67), (9, 7), Court).with(SetPiece::Overlook(0,1)),
+                    room("Pouring floor", (216, 67), (9, 7), Court).with(SetPiece::Overlook(0, 1)),
                     room("Ladle transfer", (185, 58), (8, 5), Catwalk),
                     room("Crucible crane", (152, 69), (8, 7), Cloister).store(),
                     room("Slag weighhouse", (126, 55), (9, 6), Flue).store(),
@@ -174,7 +181,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Split root", (140, 19), (9, 8), Grove),
                     room("Spore drying gallery", (169, 32), (9, 5), Grove).store(),
                     room("Orchard watch", (198, 20), (7, 7), Tower).store(),
-                    room("Hanging nursery", (225, 33), (9, 6), Court).with(SetPiece::Overlook(1,0)),
+                    room("Hanging nursery", (225, 33), (9, 6), Court).with(SetPiece::Overlook(1, 0)),
                     room("Sapfall", (232, 61), (7, 8), Well),
                     room("Wicker crossing", (199, 74), (9, 5), Catwalk).store(),
                     room("Hollow taproot", (163, 58), (8, 7), Grove),
@@ -224,7 +231,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Instrument workshop", (113, 120), (11, 7), Well).with(SetPiece::SurveyWorkshop),
                     room("Acoustic test drift", (147, 103), (9, 5), Ribs).store(),
                     room("Bellstone sample vault", (180, 123), (9, 7), Fan).store(),
-                    room("Buried observatory", (215, 106), (8, 8), Fan).with(SetPiece::Overlook(0,-1)),
+                    room("Buried observatory", (215, 106), (8, 8), Fan).with(SetPiece::Overlook(0, -1)),
                     room("Collapsed meridian", (233, 142), (8, 6), Fan),
                     room("Reel keepers' walk", (198, 155), (9, 5), Catwalk).store(),
                     room("Clay impression beds", (166, 142), (9, 6), Grove),
@@ -251,7 +258,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Lensmakers' workshop", (153, 97), (10, 7), Cloister).with(SetPiece::RelayWorkshop),
                     room("Impulse line", (125, 109), (7, 6), Bridge),
                     room("Echo colonnade", (90, 99), (7, 6), Ribs).store(),
-                    room("Repeating station", (58, 112), (7, 6), Court).with(SetPiece::Overlook(0,1)),
+                    room("Repeating station", (58, 112), (7, 6), Court).with(SetPiece::Overlook(0, 1)),
                     room("West cableway", (29, 99), (7, 6), Catwalk),
                     room("Counterweight well", (18, 70), (7, 6), Well),
                     room("Suspension vault", (43, 60), (10, 7), Ribs).store(),
@@ -290,7 +297,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Pressure bell", (82, 78), (7, 5), Tower).store(),
                     room("East air riser", (61, 57), (8, 6), Nave),
                     room("Bleed valves", (79, 36), (7, 5), Cloister).store(),
-                    room("Header watch", (63, 17), (7, 5), Bridge).with(SetPiece::Overlook(0,-1)),
+                    room("Header watch", (63, 17), (7, 5), Bridge).with(SetPiece::Overlook(0, -1)),
                     room("Gauge stair", (103, 17), (7, 5), Terrace).store(),
                     room("Test manifold", (120, 36), (7, 5), Tower),
                     room("Metering pump", PUMP_CENTERS[1], (11, 8), Kiln).with(SetPiece::PumpBank),
@@ -354,7 +361,7 @@ pub(super) fn itinerary(chapter: Chapter) -> Itinerary {
                     room("Scour gate", (205, 84), (7, 6), Ribs),
                     room("Cable head", (236, 95), (7, 6), Tower).store(),
                     room("Emergency weir", (221, 124), (9, 6), Weir).store(),
-                    room("Spill crest", (189, 116), (8, 5), Bridge).with(SetPiece::Overlook(0,-1)),
+                    room("Spill crest", (189, 116), (8, 5), Bridge).with(SetPiece::Overlook(0, -1)),
                     room("Breakwater teeth", (157, 128), (7, 6), Weir),
                     room("Overflow flume", (126, 117), (8, 5), Weir),
                     room("Fossil eddy", (94, 128), (8, 6), Grotto).store(),

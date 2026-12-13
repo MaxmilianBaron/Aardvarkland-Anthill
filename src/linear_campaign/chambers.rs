@@ -2,19 +2,10 @@ use super::Chapter;
 
 pub(super) fn inscription(chapter: Chapter) -> (&'static str, &'static str) {
     match chapter {
-        Chapter::Burrow => (
-            "LAMPMAKER'S LOG",
-            "ELARA BORROWED A LAMP. SHE LEFT THE AMBER BURNING.",
-        ),
-        Chapter::Foundry => (
-            "CASTER'S MARK",
-            "SIX CASTINGS COOLING. THE SEVENTH WENT DOWN THE SHAFT.",
-        ),
+        Chapter::Burrow => ("LAMPMAKER'S LOG", "ELARA BORROWED A LAMP. SHE LEFT THE AMBER BURNING."),
+        Chapter::Foundry => ("CASTER'S MARK", "SIX CASTINGS COOLING. THE SEVENTH WENT DOWN THE SHAFT."),
         Chapter::Roots => ("ELARA'S CUT", "THIS ROOT GREW OVER MY MARK IN A SINGLE NIGHT."),
-        Chapter::Survey => (
-            "ELARA'S FIELD NOTE",
-            "I AIMED AT THE RELAY. ITS LIGHT BLINKED TWICE BACK.",
-        ),
+        Chapter::Survey => ("ELARA'S FIELD NOTE", "I AIMED AT THE RELAY. ITS LIGHT BLINKED TWICE BACK."),
         Chapter::Relay => ("RELAY LOG", "THE LAST REPLY CAME BEFORE WE SENT THE SIGNAL."),
         Chapter::Vault => ("PUMP LOG", "VALVES CLOSED. THE WHEEL IS TURNING BACKWARDS."),
         Chapter::Spillway => ("HIGH WATER MARK", "CLAW MARKS ABOVE THE HIGHEST FLOOD LINE."),

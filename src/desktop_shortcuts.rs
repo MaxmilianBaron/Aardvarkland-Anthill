@@ -12,8 +12,11 @@ fn desktop_command(install: &Path, testing: Option<&Path>) -> io::Result<Command
     command.creation_flags(0x0800_0000);
     command.current_dir(std::env::temp_dir());
     command.env("ANTHILL_SETUP_HOME", install);
-    if let Some(testing) = testing { command.env("ANTHILL_SHORTCUT_TEST_ROOT", testing); }
-    else { command.env_remove("ANTHILL_SHORTCUT_TEST_ROOT"); }
+    if let Some(testing) = testing {
+        command.env("ANTHILL_SHORTCUT_TEST_ROOT", testing);
+    } else {
+        command.env_remove("ANTHILL_SHORTCUT_TEST_ROOT");
+    }
     Ok(command)
 }
 
@@ -94,16 +97,24 @@ foreach ($name in 'NoModify','NoRepair') {
     New-ItemProperty -LiteralPath $key -Name $name -Value 1 -PropertyType DWord -Force | Out-Null
 }
 "#;
-    let result = command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &format!("{DESKTOP_CONTEXT}{script}")]).output()?;
-    if result.status.success() { Ok(()) }
-    else { Err(io::Error::other(String::from_utf8_lossy(&result.stderr).trim().to_owned())) }
+    let result = command
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &format!("{DESKTOP_CONTEXT}{script}")])
+        .output()?;
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(String::from_utf8_lossy(&result.stderr).trim().to_owned()))
+    }
 }
 
 #[allow(dead_code)]
 pub fn uninstall_command(install: &Path, testing: Option<&Path>, launcher_pid: Option<u32>) -> io::Result<Command> {
     let mut command = desktop_command(install, testing)?;
-    if let Some(pid) = launcher_pid { command.env("ANTHILL_UNINSTALL_PID",pid.to_string()); }
-    else { command.env_remove("ANTHILL_UNINSTALL_PID"); }
+    if let Some(pid) = launcher_pid {
+        command.env("ANTHILL_UNINSTALL_PID", pid.to_string());
+    } else {
+        command.env_remove("ANTHILL_UNINSTALL_PID");
+    }
     let script = r#"
 $shell = New-Object -ComObject WScript.Shell
 $mutex = New-Object Threading.Mutex($false, 'Local\Aardvarkland.Anthill.Install.1')
@@ -208,24 +219,29 @@ try {
 
 #[allow(dead_code)]
 pub fn registered_location() -> Option<std::path::PathBuf> {
-    let win=std::env::var_os("SystemRoot")?;
-    let powershell=Path::new(&win).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let script=r#"
+    let win = std::env::var_os("SystemRoot")?;
+    let powershell = Path::new(&win).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script = r#"
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AardvarklandAnthill'
 [Console]::Write((Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallLocation)
 "#;
-    let result=Command::new(powershell).creation_flags(0x0800_0000)
-        .args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script]).output().ok()?;
-    let path=std::path::PathBuf::from(String::from_utf8(result.stdout).ok()?);
+    let result = Command::new(powershell)
+        .creation_flags(0x0800_0000)
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .ok()?;
+    let path = std::path::PathBuf::from(String::from_utf8(result.stdout).ok()?);
     (result.status.success() && path.is_absolute()).then_some(path)
 }
 
 #[allow(dead_code)]
 pub fn is_registered(install: &Path) -> bool {
     install.file_name().is_some_and(|name| name == INSTALL_DIR)
-        && registered_location().and_then(|path| path.canonicalize().ok())
-            .zip(install.canonicalize().ok()).is_some_and(|(path, install)| path == install)
+        && registered_location()
+            .and_then(|path| path.canonicalize().ok())
+            .zip(install.canonicalize().ok())
+            .is_some_and(|(path, install)| path == install)
 }
 
 #[cfg(test)]
@@ -242,9 +258,13 @@ mod tests {
         let orphan = install.join(format!(".anthill-incoming-{}", crate::file_store::nonce()));
         fs::create_dir(&orphan)?;
         fs::write(orphan.join(".update-notes.md"), b"unfinished download")?;
-        for (dir, names) in [(&install, &["Aardvarkland-Launcher.exe", "ACTIVE-VERSION.txt"][..]),
-            (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "VERSION.txt"][..])] {
-            for name in names { fs::write(dir.join(name), b"game")?; }
+        for (dir, names) in [
+            (&install, &["Aardvarkland-Launcher.exe", "ACTIVE-VERSION.txt"][..]),
+            (&release, &["Aardvarkland-Launcher.exe", "Aardvarkland.exe", "VERSION.txt"][..]),
+        ] {
+            for name in names {
+                fs::write(dir.join(name), b"game")?;
+            }
         }
         fs::write(install.join("my-file.txt"), b"keep")?;
         fs::write(root.join("campaign-v1.txt"), b"player progress")?;

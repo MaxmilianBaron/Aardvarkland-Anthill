@@ -32,9 +32,17 @@ jobs:
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
           (Join-Path $env:RUNNER_TEMP "llvm-mingw-$version-ucrt-x86_64/bin") | Out-File $env:GITHUB_PATH -Append -Encoding utf8
-          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnullvm
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target x86_64-pc-windows-gnullvm
           if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
           'RUSTUP_TOOLCHAIN=1.100.1' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Check formatting and compiler warnings
+        shell: pwsh
+        env:
+          RUSTFLAGS: -Dwarnings
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'Formatting check failed.' }
+          cargo check --locked --offline --all-targets --target x86_64-pc-windows-gnullvm
       - name: Test the game and launcher
         shell: pwsh
         run: ./tools/check-windows.ps1

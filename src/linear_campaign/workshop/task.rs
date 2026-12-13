@@ -2,29 +2,15 @@ use super::Chapter;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Task {
-    Stamp {
-        pairs: u8,
-        since: f32,
-        retry_at: f32,
-    },
-    Wind {
-        contacts: u8,
-        pair: u8,
-    },
+    Stamp { pairs: u8, since: f32, retry_at: f32 },
+    Wind { contacts: u8, pair: u8 },
 }
 
 impl Task {
     pub fn start(chapter: Chapter, now: f32) -> Option<Self> {
         match chapter {
-            Chapter::Burrow => Some(Self::Stamp {
-                pairs: 0,
-                since: now,
-                retry_at: now,
-            }),
-            Chapter::Roots => Some(Self::Wind {
-                contacts: 0b010010,
-                pair: 0,
-            }),
+            Chapter::Burrow => Some(Self::Stamp { pairs: 0, since: now, retry_at: now }),
+            Chapter::Roots => Some(Self::Wind { contacts: 0b010010, pair: 0 }),
             _ => None,
         }
     }
@@ -48,11 +34,7 @@ impl Task {
     pub fn confirm(&mut self, now: f32) -> bool {
         let gauge = self.gauge(now);
         match self {
-            Self::Stamp {
-                pairs,
-                since,
-                retry_at,
-            } => {
+            Self::Stamp { pairs, since, retry_at } => {
                 if now < *retry_at {
                     return false;
                 }
@@ -102,13 +84,7 @@ mod tests {
                     t.move_pair(1);
                 }
             }
-            assert!(matches!(
-                t,
-                Task::Wind {
-                    contacts: 0b010010,
-                    pair: 0
-                }
-            ));
+            assert!(matches!(t, Task::Wind { contacts: 0b010010, pair: 0 }));
             for switch in [0, 1, 3, 4] {
                 if let Task::Wind { pair, .. } = &mut t {
                     *pair = switch;

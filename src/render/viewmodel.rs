@@ -40,9 +40,8 @@ const PULL_STEPS: usize = 8;
 const BASE_POSES: usize = 1 + KICK_STEPS;
 const RESONATOR: PoseAtlas = PoseAtlas::new(include_bytes!("../../assets/resonator-poses.bgra"), 256, 184, BASE_POSES);
 const REPEATER: PoseAtlas = PoseAtlas::new(include_bytes!("../../assets/repeater-poses.bgra"), 304, 240, BASE_POSES);
-const RIVETER: PoseAtlas = PoseAtlas::new(
-    include_bytes!("../../assets/riveter-poses.bgra"), 256, 184, BASE_POSES + LIFT_STEPS + PULL_STEPS,
-);
+const RIVETER: PoseAtlas =
+    PoseAtlas::new(include_bytes!("../../assets/riveter-poses.bgra"), 256, 184, BASE_POSES + LIFT_STEPS + PULL_STEPS);
 
 // Each atlas can extend upwards without moving the wrist at the HUD.
 #[derive(Clone, Copy)]
@@ -103,7 +102,9 @@ impl View<'_> {
         let h = (height * scale).round() as i32;
         let start = left.max(0);
         let end = (left + w).min(stride as i32);
-        if w <= 0 || h <= 0 || end <= start { return; }
+        if w <= 0 || h <= 0 || end <= start {
+            return;
+        }
         let du = ((art.width as i32) << 16) / w;
         for y in top.max(0)..(top + h).min(HUD * self.factor as i32) {
             let v = ((2 * (y - top) + 1) as usize * art.height / (2 * h) as usize) * art.width;
@@ -112,9 +113,11 @@ impl View<'_> {
             for pixel in row {
                 let i = (v + (u >> 16) as usize) * 4;
                 u += du;
-                let [b, g, r, a] = art.bgra[i..i+4].try_into().unwrap();
-                if a < 12 { continue; }
-                let color = rgb((u32::from(r)+glow).min(255), (u32::from(g)+glow/2).min(255), u32::from(b));
+                let [b, g, r, a] = art.bgra[i..i + 4].try_into().unwrap();
+                if a < 12 {
+                    continue;
+                }
+                let color = rgb((u32::from(r) + glow).min(255), (u32::from(g) + glow / 2).min(255), u32::from(b));
                 *pixel = if a >= 250 { color } else { sectors::surfaces::mix(*pixel, color, u32::from(a)) };
             }
         }
@@ -140,20 +143,20 @@ impl View<'_> {
     }
 
     fn resonator(&mut self, g: &Game) -> (f32, f32) {
-        let (kick, flash) = weapon_animation::pistol(g.pulse);
+        let (kick, flash) = weapon_animation::pistol(g.actions.pulse);
         let art = RESONATOR.pose(sample(kick, KICK_STEPS));
-        let intensity = if flash { 1.0 - (1.0 - g.pulse / PULSE_TIME) / 0.24 } else { 0.0 };
+        let intensity = if flash { 1.0 - (1.0 - g.actions.pulse / PULSE_TIME) / 0.24 } else { 0.0 };
         self.pose(&art, intensity, true)
     }
 
     fn riveter(&mut self, g: &Game) {
-        let remaining = g.rivet_reload - (RIVETER_COOLDOWN_TIME - RIVETER_RELOAD_TIME);
+        let remaining = g.actions.rivet_reload - (RIVETER_COOLDOWN_TIME - RIVETER_RELOAD_TIME);
         let pose = weapon_animation::riveter_view(remaining);
         self.pose(&riveter_layer(&pose), pose.flash, false);
     }
 
     fn repeater(&mut self, g: &Game) {
-        let time = combat::REPEATER_COOLDOWN - g.repeat_cd;
+        let time = combat::REPEATER_COOLDOWN - g.actions.repeat_cd;
         let kick = ease(time / 0.029) - ease((time - 0.029) / 0.105);
         let art = REPEATER.pose(sample(kick, KICK_STEPS));
         self.pose(&art, 1.0 - ease(time / 0.067), false);
@@ -161,16 +164,20 @@ impl View<'_> {
 }
 
 pub(crate) fn draw(frame: &mut [u32], g: &Game, factor: usize, phase: f32) {
-    let lower = ease(if g.swap > SWAP_IN { (SWAP_TIME-g.swap)/SWAP_OUT } else { g.swap/SWAP_IN });
+    let lower =
+        ease(if g.actions.swap > SWAP_IN { (SWAP_TIME - g.actions.swap) / SWAP_OUT } else { g.actions.swap / SWAP_IN });
     // Include the overlap so even the flash clears the HUD on an upward stride.
     let drop = if g.loadout.tool == Tool::Repeater { REPEATER.height as f32 } else { 205.0 };
     let mut view = View {
-        frame, factor,
-        center: WIDTH as f32 * 0.5 + g.lean * 7.0 + phase.sin() * g.gait * 5.0,
-        base: HUD as f32 + drop * lower + (phase * 2.0).cos() * g.gait * STRIDE_BOB,
+        frame,
+        factor,
+        center: WIDTH as f32 * 0.5 + g.motion.lean * 7.0 + phase.sin() * g.motion.gait * 5.0,
+        base: HUD as f32 + drop * lower + (phase * 2.0).cos() * g.motion.gait * STRIDE_BOB,
     };
     match g.loadout.tool {
-        Tool::Resonator => { view.resonator(g); }
+        Tool::Resonator => {
+            view.resonator(g);
+        }
         Tool::Riveter => view.riveter(g),
         Tool::Repeater => view.repeater(g),
         Tool::Tongue => {}
@@ -196,11 +203,14 @@ mod tests {
                     let first = row.chunks_exact(4).position(opaque);
                     let last = row.chunks_exact(4).rposition(opaque);
                     if let (Some(a), Some(b)) = (first, last) {
-                        assert!(a > 0 && b < atlas.width - 1 && y > 0,
-                            "{name} pose {i} cropped at row {y}");
-                        if !hud_rows.contains(&y) { continue; }
-                        assert!(row[a*4..(b+1)*4].chunks_exact(4).all(opaque),
-                            "{name} pose {i} loose edge at row {y}");
+                        assert!(a > 0 && b < atlas.width - 1 && y > 0, "{name} pose {i} cropped at row {y}");
+                        if !hud_rows.contains(&y) {
+                            continue;
+                        }
+                        assert!(
+                            row[a * 4..(b + 1) * 4].chunks_exact(4).all(opaque),
+                            "{name} pose {i} loose edge at row {y}"
+                        );
                         let offset = a + b + 1;
                         if name == "Resonator" {
                             assert!(offset > atlas.width, "{name} pose {i} wrist on wrong side");
@@ -222,19 +232,24 @@ mod tests {
         for (name, atlas) in [("Riveter", RIVETER), ("Repeater", REPEATER)] {
             let rest = rest_height(atlas.height);
             for (i, pose) in atlas.bytes.chunks_exact(atlas.frame_bytes()).enumerate() {
-                let top = pose.chunks_exact(atlas.width * 4).take(rest).position(|row| {
-                    let transparent = |p: &&[u8]| p[3] < 128;
-                    let pixels = row.chunks_exact(4);
-                    let left = pixels.clone().take_while(transparent).count();
-                    let right = pixels.rev().take_while(transparent).count();
-                    right >= left + 4 && row[4*left..4*right].chunks_exact(4)
-                        .any(|p| p[3] >= 160 && p[2] > 130 && p[2].saturating_sub(p[1]) >= 47)
-                }).unwrap_or(rest);
+                let top = pose
+                    .chunks_exact(atlas.width * 4)
+                    .take(rest)
+                    .position(|row| {
+                        let transparent = |p: &&[u8]| p[3] < 128;
+                        let pixels = row.chunks_exact(4);
+                        let left = pixels.clone().take_while(transparent).count();
+                        let right = pixels.rev().take_while(transparent).count();
+                        right >= left + 4
+                            && row[4 * left..4 * right]
+                                .chunks_exact(4)
+                                .any(|p| p[3] >= 160 && p[2] > 130 && p[2].saturating_sub(p[1]) >= 47)
+                    })
+                    .unwrap_or(rest);
                 let visible = rest - top;
                 // A low wrist leaves the upper half unobscured, even at peak recoil.
                 let rim = (atlas.pose(i).center_rim() * atlas.height as f32) as usize;
-                assert!((18..=(rest - rim) / 2).contains(&visible),
-                    "{name} pose {i}: {visible} support rows");
+                assert!((18..=(rest - rim) / 2).contains(&visible), "{name} pose {i}: {visible} support rows");
             }
         }
     }
@@ -246,10 +261,7 @@ mod tests {
         let start = riveter_layer(&raised);
         let mut edges = Vec::new();
         for step in 0..=PULL_STEPS {
-            let art = riveter_layer(&RiveterPose {
-                pull: step as f32 / PULL_STEPS as f32,
-                ..raised
-            });
+            let art = riveter_layer(&RiveterPose { pull: step as f32 / PULL_STEPS as f32, ..raised });
             assert_eq!(art.center_rim(), start.center_rim());
             // The centre of the casting must remain registered while the layer
             // behind it moves. Allow tiny differences from alpha resampling.
@@ -257,8 +269,10 @@ mod tests {
             for y in 80..rest {
                 let offset = (y * art.width + art.width / 2 - 16) * 4;
                 let strip = offset..offset + 32 * 4;
-                assert!(art.bgra[strip.clone()].iter().zip(&start.bgra[strip])
-                    .all(|(a, b)| a.abs_diff(*b) <= 3), "housing moved at step {step}, row {y}");
+                assert!(
+                    art.bgra[strip.clone()].iter().zip(&start.bgra[strip]).all(|(a, b)| a.abs_diff(*b) <= 3),
+                    "housing moved at step {step}, row {y}"
+                );
             }
             let bottom = &art.bgra[(rest - 1) * art.width * 4..rest * art.width * 4];
             let edge = bottom.chunks_exact(4).position(|p| p[3] >= 128).unwrap();
@@ -290,8 +304,10 @@ mod tests {
                 let row: Vec<_> = (mid - half..mid + half).map(|x| dark(x, y)).collect();
                 let widths: Vec<_> = row.split(|&v| !v).filter(|s| !s.is_empty()).map(|s| s.len()).collect();
                 assert_eq!(widths.len(), 3, "merged slots in pose {i}, row {y}");
-                assert!(widths.iter().all(|&w| w >= 12 && w > 2 * slot.len()),
-                    "lost horizontal shape in pose {i}, row {y}: {widths:?}");
+                assert!(
+                    widths.iter().all(|&w| w >= 12 && w > 2 * slot.len()),
+                    "lost horizontal shape in pose {i}, row {y}: {widths:?}"
+                );
             }
         }
     }
@@ -321,9 +337,10 @@ mod tests {
                 p[3] >= 225 && p[2].saturating_sub(p[0]) > 45
             };
             let mid = art.width / 2;
-            assert!((rest - 34..rest - 22).any(|y|
-                bronze(mid - 22, y) && !bronze(mid, y) && bronze(mid + 22, y)),
-                "missing rear notch in pose {i}");
+            assert!(
+                (rest - 34..rest - 22).any(|y| bronze(mid - 22, y) && !bronze(mid, y) && bronze(mid + 22, y)),
+                "missing rear notch in pose {i}"
+            );
         }
         assert_eq!(last_height, 148);
     }
@@ -331,15 +348,15 @@ mod tests {
     #[test]
     fn swap_hides_the_entire_pose_and_flash_even_during_stride() {
         let mut g = Game::new();
-        g.gait = 1.0;
-        g.swap = SWAP_IN;
+        g.motion.gait = 1.0;
+        g.actions.swap = SWAP_IN;
         let mut frame = vec![0xff00_0000; WIDTH * HEIGHT];
         for tool in [Tool::Resonator, Tool::Riveter, Tool::Repeater] {
             g.loadout.tool = tool;
             for time in [0.0, 0.015, 0.029, 0.06, 0.12] {
-                g.repeat_cd = (combat::REPEATER_COOLDOWN - time).max(0.0);
-                g.pulse = (PULSE_TIME - time).max(0.0);
-                g.rivet_reload = (RIVETER_COOLDOWN_TIME - time).max(0.0);
+                g.actions.repeat_cd = (combat::REPEATER_COOLDOWN - time).max(0.0);
+                g.actions.pulse = (PULSE_TIME - time).max(0.0);
+                g.actions.rivet_reload = (RIVETER_COOLDOWN_TIME - time).max(0.0);
                 draw(&mut frame, &g, 1, std::f32::consts::FRAC_PI_2);
                 assert!(frame.iter().all(|&pixel| pixel == 0xff00_0000), "{} at {time}", tool.definition().name);
             }
@@ -353,8 +370,7 @@ mod tests {
         for y in 290..301 {
             let row = &profile[(y * 384 + 192) * 4..(y * 384 + 272) * 4];
             let light: Vec<_> = row.chunks_exact(4).map(|p| p[1]).collect();
-            let cells = light.split(|&v| v < 90)
-                .filter(|strip| strip.iter().filter(|&&v| v > 180).count() >= 3);
+            let cells = light.split(|&v| v < 90).filter(|strip| strip.iter().filter(|&&v| v > 180).count() >= 3);
             assert_eq!(cells.count(), 8, "obscured cells at row {y}");
         }
     }
@@ -366,7 +382,7 @@ mod tests {
         const EMPTY: u32 = 0xff00_0000;
         let mut frame = vec![EMPTY; WIDTH * HEIGHT];
         let mut g = Game::new();
-        g.gait = 1.0;
+        g.motion.gait = 1.0;
         for tool in [Tool::Riveter, Tool::Repeater] {
             g.loadout.tool = tool;
             // Use each model's silhouette to stay below its crest and above the paw.
@@ -375,8 +391,8 @@ mod tests {
             let shell_height = (rest_height(atlas.height) - rim as usize) * 4 / 5;
             for tick in 0..=63 {
                 let time = tick as f32 * simulation::STEP;
-                g.rivet_reload = (RIVETER_COOLDOWN_TIME - time).max(0.0);
-                g.repeat_cd = (combat::REPEATER_COOLDOWN - time).max(0.0);
+                g.actions.rivet_reload = (RIVETER_COOLDOWN_TIME - time).max(0.0);
+                g.actions.repeat_cd = (combat::REPEATER_COOLDOWN - time).max(0.0);
                 for step in 0..4 {
                     let phase = step as f32 * std::f32::consts::FRAC_PI_2;
                     let center = WIDTH as i32 / 2 + (phase.sin() * 5.0).round() as i32;
@@ -389,8 +405,16 @@ mod tests {
                         let last = row.iter().rposition(|&p| p != EMPTY).unwrap();
                         let extra = 2 * center - (first + last + 1) as i32;
                         let expected = if dy == 1 { 3..=85 } else { -3..=3 };
-                        assert!(expected.contains(&extra), "{} tick {tick}, step {step}, row {dy}, offset {extra}", tool.definition().name);
-                        assert!(!row[first..=last].contains(&EMPTY), "{} gap at tick {tick}, phase {step}, row {dy}", tool.definition().name);
+                        assert!(
+                            expected.contains(&extra),
+                            "{} tick {tick}, step {step}, row {dy}, offset {extra}",
+                            tool.definition().name
+                        );
+                        assert!(
+                            !row[first..=last].contains(&EMPTY),
+                            "{} gap at tick {tick}, phase {step}, row {dy}",
+                            tool.definition().name
+                        );
                     }
                 }
             }
@@ -413,15 +437,19 @@ mod tests {
                     p[3] > 160 && p[2] > 165 && p[1] > 148 && p[0] > 105
                 });
                 if let Some(x) = tip {
-                    if !previous { bands.push((x, y)); }
+                    if !previous {
+                        bands.push((x, y));
+                    }
                 }
                 previous = tip.is_some();
             }
             let &[(ax, upper), (bx, lower)] = bands.as_slice() else {
                 panic!("Resonator pose {i}: claw tips {bands:?}");
             };
-            assert!((61..=65).contains(&(upper - rim)) && (5..=8).contains(&(lower - upper)),
-                "claw spacing in pose {i}: {bands:?}");
+            assert!(
+                (61..=65).contains(&(upper - rim)) && (5..=8).contains(&(lower - upper)),
+                "claw spacing in pose {i}: {bands:?}"
+            );
             assert!(ax.abs_diff(bx) <= 1, "misaligned claws in pose {i}: {bands:?}");
             // The rounded pad covers the upper wood without a third protruding tip.
             let left_edge = |y: usize| {
@@ -441,21 +469,24 @@ mod tests {
         for factor in [1, 2] {
             for kick in [0.0, 0.35, 0.94] {
                 let mut g = Game::new();
-                let mut frame = vec![0;WIDTH*HEIGHT*factor*factor];
-                let mut view = View {frame:&mut frame, factor, center: WIDTH as f32/2.0, base: HUD as f32};
-                g.pulse = PULSE_TIME * kick;
+                let mut frame = vec![0; WIDTH * HEIGHT * factor * factor];
+                let mut view = View { frame: &mut frame, factor, center: WIDTH as f32 / 2.0, base: HUD as f32 };
+                g.actions.pulse = PULSE_TIME * kick;
                 let (x, y) = view.resonator(&g);
                 // The anchor is at the pixel centre. Rounding would skip the first row at 1x.
                 let pixel = |dy: f32| {
                     let row = ((y + dy) * factor as f32).floor() as usize;
                     frame[(row * WIDTH + x as usize) * factor]
                 };
-                assert_eq!(x, (WIDTH/2) as f32);
+                assert_eq!(x, (WIDTH / 2) as f32);
                 // The worn iron rim is only one or two source rows high.
-                assert!((0..=2).any(|i| {
-                    let c = pixel(i as f32);
-                    (c >> 16) > 110 && (c >> 16) > (c & 255)
-                }), "missing iron rim, {factor}x, {kick}");
+                assert!(
+                    (0..=2).any(|i| {
+                        let c = pixel(i as f32);
+                        (c >> 16) > 110 && (c >> 16) > (c & 255)
+                    }),
+                    "missing iron rim, {factor}x, {kick}"
+                );
                 // Keep the end of the wooden grip above the HUD at rest.
                 let height = (HUD as f32 - y).round() as usize;
                 if kick == 0.0 {
@@ -463,22 +494,25 @@ mod tests {
                 }
                 // The light collar and the smoked lens are cool against warm metal.
                 // Measure them independently so the steel roof never counts as glass.
-                for (name, band, position, size, min_blue) in [
-                    ("collar", 6..14, 8..=11, 1..=3, 115),
-                    ("lens", 25..40, 28..=31, 5..=8, 41),
-                ] {
-                    let rows: Vec<_> = band.filter(|&dy| {
-                        let c = pixel(dy as f32);
-                        let red = c >> 16;
-                        let green = (c >> 8) & 255;
-                        let blue = c & 255;
-                        blue >= min_blue && blue >= red + 8 && green > red && blue >= green
-                    }).collect();
+                for (name, band, position, size, min_blue) in
+                    [("collar", 6..14, 8..=11, 1..=3, 115), ("lens", 25..40, 28..=31, 5..=8, 41)]
+                {
+                    let rows: Vec<_> = band
+                        .filter(|&dy| {
+                            let c = pixel(dy as f32);
+                            let red = c >> 16;
+                            let green = (c >> 8) & 255;
+                            let blue = c & 255;
+                            blue >= min_blue && blue >= red + 8 && green > red && blue >= green
+                        })
+                        .collect();
                     assert!(size.contains(&rows.len()), "{name} size, {factor}x, {kick}: {rows:?}");
                     assert!(position.contains(&rows[0]), "{name} position, {factor}x, {kick}: {rows:?}");
                     assert!(rows.windows(2).all(|p| p[1] == p[0] + 1), "broken {name}, {factor}x, {kick}");
                 }
-                if kick>0.9 {assert!(pixel(-3.0)&255 > 185);}
+                if kick > 0.9 {
+                    assert!(pixel(-3.0) & 255 > 185);
+                }
             }
         }
     }

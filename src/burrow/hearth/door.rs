@@ -11,8 +11,7 @@ const FACES: &[u8; FACE_WIDTH * FACE_HEIGHT * FACE_COUNT * 4] =
     include_bytes!("../../../assets/amber-hearth-brick-faces.bgra");
 const MORTAR: u32 = 0x6a5140;
 
-pub(crate) const TRAVEL: [(f32, f32); ROWS / 2] =
-    [(0.04, 0.54), (0.13, 0.65), (0.26, 0.77), (0.38, 0.89), (0.50, 1.0)];
+pub(crate) const TRAVEL: [(f32, f32); ROWS / 2] = [(0.04, 0.54), (0.13, 0.65), (0.26, 0.77), (0.38, 0.89), (0.50, 1.0)];
 
 #[derive(Clone, Copy)]
 struct Brick {
@@ -38,7 +37,9 @@ impl Column {
                 let direction = if center < 0.5 { -1.0 } else { 1.0 };
                 let slide = direction * travel * (0.78 + (center - 0.5).abs() * 0.17);
                 let from = u - slide;
-                if !(left..right).contains(&from) { return None; }
+                if !(left..right).contains(&from) {
+                    return None;
+                }
                 let x = (from - left) / (right - left);
                 let face_u = match (headers, index) {
                     (true, _) => 0.25 + 0.5 * x,
@@ -66,8 +67,8 @@ impl Column {
         let x = (brick.u * FACE_WIDTH as f32) as usize;
         let y = (v * FACE_HEIGHT as f32) as usize + brick.face * FACE_HEIGHT;
         let i = (y * FACE_WIDTH + x) * 4;
-        let clay = rgb(FACES[i+2].into(), FACES[i+1].into(), FACES[i].into());
-        Some(mix(MORTAR, clay, FACES[i+3].into()))
+        let clay = rgb(FACES[i + 2].into(), FACES[i + 1].into(), FACES[i].into());
+        Some(mix(MORTAR, clay, FACES[i + 3].into()))
     }
 }
 
@@ -94,5 +95,4 @@ mod tests {
         let wider = Column::new(0.6, 0.5);
         assert!(wider.sample(0.25).is_none());
     }
-
 }

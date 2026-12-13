@@ -1,16 +1,15 @@
-
-#[path = "../../desktop_error.rs"]
-pub(super) mod desktop_error;
 #[path = "../../changelog.rs"]
 pub(super) mod changelog;
+#[path = "../../desktop_error.rs"]
+pub(super) mod desktop_error;
 #[path = "../../desktop_shortcuts.rs"]
 pub(super) mod desktop_shortcuts;
 #[path = "../../file_store.rs"]
 pub(super) mod file_store;
-#[path = "../../release_paths.rs"]
-pub(super) mod release_paths;
 #[path = "../../release_install.rs"]
 pub(super) mod release_install;
+#[path = "../../release_paths.rs"]
+pub(super) mod release_paths;
 #[path = "status.rs"]
 pub(super) mod status;
 #[path = "verification.rs"]
@@ -20,9 +19,9 @@ pub(super) mod verification;
 #[path = "stored_zip.rs"]
 mod stored_zip;
 
-use release_install::{InstallLock, Release, Stage, GAME, LAUNCHER, MANIFEST, PACKAGE, SIGNATURE};
 #[cfg(not(feature = "win7"))]
 use release_install::FILES;
+use release_install::{InstallLock, Release, Stage, GAME, LAUNCHER, MANIFEST, PACKAGE, SIGNATURE};
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -55,26 +54,49 @@ fn output(mut command: Command, status: Option<&status::Status>) -> io::Result<V
     } else {
         command.output()?
     };
-    if result.status.success() { return Ok(result.stdout); }
+    if result.status.success() {
+        return Ok(result.stdout);
+    }
     let message = String::from_utf8_lossy(&result.stderr);
     Err(io::Error::other(format!("{} {}", result.status, message.trim())))
 }
 
-fn download(url: &str, path: Option<&Path>, seconds: &str, limit: u64,
-    status: &status::Status) -> io::Result<Vec<u8>> {
+fn download(url: &str, path: Option<&Path>, seconds: &str, limit: u64, status: &status::Status) -> io::Result<Vec<u8>> {
     let mut curl = system("curl.exe")?;
     if !Path::new(curl.get_program()).is_file() {
         let mut ps = system("WindowsPowerShell/v1.0/powershell.exe")?;
         ps.args(["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", include_str!("download.ps1")]);
-        ps.env("ANTHILL_FETCH_URL", url).env("ANTHILL_FETCH_TIMEOUT", seconds)
-            .env("ANTHILL_FETCH_LIMIT", limit.to_string()).env_remove("ANTHILL_FETCH_FILE");
-        if let Some(file) = path { ps.env("ANTHILL_FETCH_FILE", file); }
+        ps.env("ANTHILL_FETCH_URL", url)
+            .env("ANTHILL_FETCH_TIMEOUT", seconds)
+            .env("ANTHILL_FETCH_LIMIT", limit.to_string())
+            .env_remove("ANTHILL_FETCH_FILE");
+        if let Some(file) = path {
+            ps.env("ANTHILL_FETCH_FILE", file);
+        }
         return output(ps, Some(status));
     }
-    curl.args(["--disable", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "6",
-        "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "6", "--max-time", seconds,
-        "--max-filesize"]).arg(limit.to_string());
-    if let Some(path) = path { curl.arg("--output").arg(path); }
+    curl.args([
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "6",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "6",
+        "--max-time",
+        seconds,
+        "--max-filesize",
+    ])
+    .arg(limit.to_string());
+    if let Some(path) = path {
+        curl.arg("--output").arg(path);
+    }
     curl.arg(url);
     output(curl, Some(status))
 }
@@ -86,8 +108,13 @@ fn verify_package(path: &Path, digest: [u8; 32]) -> io::Result<()> {
     Ok(())
 }
 
-fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
-    status: Option<&status::Status>) -> io::Result<()> {
+fn finish_update(
+    root: &Path,
+    stage: &Stage,
+    tag: &str,
+    checksum: [u8; 32],
+    status: Option<&status::Status>,
+) -> io::Result<()> {
     let zip = stage.dir.join(PACKAGE);
     verify_package(&zip, checksum)?;
     if let Some(status) = status {
@@ -107,7 +134,9 @@ fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
         } else {
             let mut ps = system("WindowsPowerShell/v1.0/powershell.exe")?;
             ps.args(["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", include_str!("extract.ps1")])
-                .env("ANTHILL_ARCHIVE", &zip).env("ANTHILL_STAGE", &stage.dir).env("ANTHILL_MEMBERS", FILES.join("|"));
+                .env("ANTHILL_ARCHIVE", &zip)
+                .env("ANTHILL_STAGE", &stage.dir)
+                .env("ANTHILL_MEMBERS", FILES.join("|"));
             output(ps, None)?;
         }
     }
@@ -130,9 +159,8 @@ fn finish_update(root: &Path, stage: &Stage, tag: &str, checksum: [u8; 32],
 }
 
 fn installed_release(root: &Path) -> io::Result<Release> {
-    release_install::current(root).ok_or_else(|| {
-        io::Error::other("Game files are incomplete. Run setup again or extract a fresh portable ZIP.")
-    })
+    release_install::current(root)
+        .ok_or_else(|| io::Error::other("Game files are incomplete. Run setup again or extract a fresh portable ZIP."))
 }
 
 fn is_newer(tag: &str, installed: &Release) -> bool {
@@ -142,63 +170,90 @@ fn is_newer(tag: &str, installed: &Release) -> bool {
 fn log_update(root: &Path, message: impl std::fmt::Display) {
     // A diagnostic must not recreate a removed installation directory.
     if let Ok(_lock) = InstallLock::acquire(0) {
-        if release_install::current(root).is_some() { release_install::log(root, message); }
+        if release_install::current(root).is_some() {
+            release_install::log(root, message);
+        }
     }
 }
 
 fn offer_update(root: &Path, tag: &str, status: &status::Status) -> io::Result<bool> {
-    let remote=(||->io::Result<String> {
-        let stage=Stage::new(root)?;
-        let file=stage.dir.join(".update-notes.md");
-        download(&format!("{CHANGELOG_URL}/{tag}/CHANGELOG.md"),Some(&file),"6",changelog::MAX_NOTES_BYTES,status)?;
-        let bytes=file_store::read(&file,changelog::MAX_NOTES_BYTES)?;
+    let remote = (|| -> io::Result<String> {
+        let stage = Stage::new(root)?;
+        let file = stage.dir.join(".update-notes.md");
+        download(&format!("{CHANGELOG_URL}/{tag}/CHANGELOG.md"), Some(&file), "6", changelog::MAX_NOTES_BYTES, status)?;
+        let bytes = file_store::read(&file, changelog::MAX_NOTES_BYTES)?;
         String::from_utf8(bytes).map_err(io::Error::other)
-    })().unwrap_or_default();
-    if status.cancelled() {return Ok(false);}
+    })()
+    .unwrap_or_default();
+    if status.cancelled() {
+        return Ok(false);
+    }
     let (subtitle, mut prompt) = {
         // Pin the currently active executable until it has started. The player
         // may take any amount of time to choose while other launches proceed.
         let _lock = InstallLock::acquire(10_000)?;
         let installed = installed_release(root)?;
-        if !is_newer(tag, &installed) { return Ok(false); }
+        if !is_newer(tag, &installed) {
+            return Ok(false);
+        }
         let from = changelog::version(&installed.tag).ok_or_else(|| io::Error::other("Invalid installed version"))?;
         let through = changelog::version(tag).ok_or_else(|| io::Error::other("Invalid available version"))?;
         // Keep the child environment small and let the game display notes as plain text.
         let notes: String = changelog::notes(&remote, from, through).chars().take(12_000).collect();
         status.waiting_for_choice();
         let subtitle = format!("{} -> {tag}", installed.tag);
-        let prompt = Command::new(installed.dir.join(GAME)).arg("--offer-update").current_dir(root)
-            .creation_flags(HIDDEN).env("ANTHILL_OFFER_VERSION", &subtitle)
-            .env("ANTHILL_OFFER_NOTES", notes).spawn()?;
+        let prompt = Command::new(installed.dir.join(GAME))
+            .arg("--offer-update")
+            .current_dir(root)
+            .creation_flags(HIDDEN)
+            .env("ANTHILL_OFFER_VERSION", &subtitle)
+            .env("ANTHILL_OFFER_NOTES", notes)
+            .spawn()?;
         (subtitle, prompt)
     };
     let result = prompt.wait()?;
     let accepted = changelog::choice(result.code()).unwrap_or_else(|_| desktop_error::confirm_update(&subtitle));
-    if !accepted { log_update(root, format!("Skipped {tag}. Playing the installed version.")); }
+    if !accepted {
+        log_update(root, format!("Skipped {tag}. Playing the installed version."));
+    }
     Ok(accepted)
 }
 
-fn update(root: &Path, installed: &Release, status: &status::Status, consent:bool) -> io::Result<()> {
+fn update(root: &Path, installed: &Release, status: &status::Status, consent: bool) -> io::Result<()> {
     let latest = format!("{RELEASES_URL}/latest/download");
     let bytes = download(&format!("{latest}/{MANIFEST}"), None, "10", verification::MANIFEST_BYTES, status)?;
     // Fetch by the version URL after parsing only the canonical version field.
     // Publication of a newer tag during this check cannot mix two releases.
-    let tag = std::str::from_utf8(&bytes).ok().and_then(|text| text.lines().nth(1))
+    let tag = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| text.lines().nth(1))
         .filter(|tag| release_install::parse_version(tag).is_some())
         .ok_or_else(|| io::Error::other("Invalid update metadata"))?;
-    let signature = download(&format!("{RELEASES_URL}/download/{tag}/{SIGNATURE}"), None, "10",
-        verification::SIGNATURE_BYTES, status)?;
+    let signature = download(
+        &format!("{RELEASES_URL}/download/{tag}/{SIGNATURE}"),
+        None,
+        "10",
+        verification::SIGNATURE_BYTES,
+        status,
+    )?;
     let (tag, checksum) = verification::manifest(&bytes, &signature)?;
     if !is_newer(tag, installed) {
         log_update(root, format!("Installed version {} is up to date.", installed.tag));
         return Ok(());
     }
-    if consent && !offer_update(root, tag, status)? { return Ok(()); }
+    if consent && !offer_update(root, tag, status)? {
+        return Ok(());
+    }
     status.downloading();
     let stage = Stage::new(root)?;
     let zip = stage.dir.join(PACKAGE);
-    download(&format!("{RELEASES_URL}/download/{tag}/{PACKAGE}"), Some(&zip), "120",
-        verification::MAX_PACKAGE_BYTES, status)?;
+    download(
+        &format!("{RELEASES_URL}/download/{tag}/{PACKAGE}"),
+        Some(&zip),
+        "120",
+        verification::MAX_PACKAGE_BYTES,
+        status,
+    )?;
     finish_update(root, &stage, tag, checksum, Some(status))
 }
 
@@ -221,7 +276,9 @@ fn adopt_installed_marker(root: &Path, installed: &Release) -> io::Result<()> {
 }
 
 fn disk_manifest(args: &[std::ffi::OsString]) -> io::Result<(String, [u8; 32])> {
-    let [manifest, signature] = args else { return Err(io::Error::other("Expected a manifest and signature")); };
+    let [manifest, signature] = args else {
+        return Err(io::Error::other("Expected a manifest and signature"));
+    };
     let bytes = file_store::read(Path::new(manifest), verification::MANIFEST_BYTES)?;
     let signature = file_store::read(Path::new(signature), verification::SIGNATURE_BYTES)?;
     let (tag, digest) = verification::manifest(&bytes, &signature)?;
@@ -265,8 +322,11 @@ fn start() -> io::Result<()> {
         release_install::cleanup(root);
         let installed = installed_release(root)?;
         if exe_dir == root && installed.dir != root && !offline {
-            let mut active = Command::new(installed.dir.join(LAUNCHER)).args(&args)
-                .current_dir(root).creation_flags(HIDDEN).spawn()?;
+            let mut active = Command::new(installed.dir.join(LAUNCHER))
+                .args(&args)
+                .current_dir(root)
+                .creation_flags(HIDDEN)
+                .spawn()?;
             drop(lock);
             return if (only || package) && !active.wait()?.success() {
                 Err(io::Error::other("Update failed"))
@@ -295,7 +355,9 @@ fn start() -> io::Result<()> {
         let status = status::Status::new(!only);
         if let Err(failure) = update(root, &installed, &status, !only) {
             log_update(root, format!("Update unavailable. {failure}"));
-            if only { return Err(failure); }
+            if only {
+                return Err(failure);
+            }
         }
     }
     if !only {
@@ -309,7 +371,8 @@ fn start() -> io::Result<()> {
 pub(super) fn main() -> ExitCode {
     if let Err(failure) = start() {
         if std::env::args_os().len() == 1
-            || std::env::args_os().nth(1).is_some_and(|arg| arg == "--offline" || arg == "--uninstall") {
+            || std::env::args_os().nth(1).is_some_and(|arg| arg == "--offline" || arg == "--uninstall")
+        {
             desktop_error::show_error(&failure);
         }
         return ExitCode::FAILURE;

@@ -22,11 +22,7 @@ impl Bank {
 }
 
 pub(crate) fn facing(game: &Game, hit: Hit) -> Option<Bank> {
-    if game.chapter != Chapter::Vault
-        || super::reference_fixtures()
-        || hit.distance > 3.3
-        || hit.side
-    {
+    if game.chapter != Chapter::Vault || hit.distance > 3.3 || hit.side {
         return None;
     }
     [Bank::Intake, Bank::Meter].into_iter().find(|bank| {
@@ -57,8 +53,8 @@ impl Circuit {
         self.selector = super::Selector::default();
     }
     pub fn select(&mut self, axis: f32, mouse: f32) {
-        self.valve = (self.valve as i32 + self.selector.poll(axis, mouse))
-            .rem_euclid(Self::LABELS.len() as i32) as usize;
+        self.valve =
+            (self.valve as i32 + self.selector.poll(axis, mouse)).rem_euclid(Self::LABELS.len() as i32) as usize;
     }
     pub fn preview(mut self) -> (u8, u8) {
         self.stroke();
@@ -113,7 +109,7 @@ impl Circuit {
 impl Game {
     pub(crate) fn operate_pump(&mut self, bank: Bank) {
         let circuit = &mut self.map_progress.pumps;
-        self.sound = Some(match bank {
+        self.sounds.sound = Some(match bank {
             Bank::Intake if !circuit.primed => {
                 circuit.primed = true;
                 Sound::Mechanism
@@ -138,6 +134,7 @@ impl Game {
     }
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check() -> Result<(), String> {
     use super::{
         mission,
@@ -148,10 +145,7 @@ pub(crate) fn check() -> Result<(), String> {
     let base = chapter.layout();
     let bench = mission(chapter).workshop.ok_or("Missing hydraulic press")?;
     let mut game = chapter.begin(None);
-    let press = || InputFrame {
-        interact: true,
-        ..Default::default()
-    };
+    let press = || InputFrame { interact: true, ..Default::default() };
     let use_bank = |g: &mut Game, bank: Bank| {
         g.pos = bank.stand();
         g.angle = std::f32::consts::FRAC_PI_2;
@@ -168,13 +162,7 @@ pub(crate) fn check() -> Result<(), String> {
         return Err("Metering panel unreachable".into());
     }
     game.step_player(&base, press());
-    game.step_player(
-        &base,
-        InputFrame {
-            forward: -1.0,
-            ..Default::default()
-        },
-    );
+    game.step_player(&base, InputFrame { forward: -1.0, ..Default::default() });
     if game.map_progress.pumps.active || game.map_progress.pumps.main != 5 {
         return Err("Meter lost its contents on leaving".into());
     }
@@ -203,25 +191,12 @@ pub(crate) fn check() -> Result<(), String> {
         }
     }
     // Drain the first overflow, retain the two-litre remainder and top up until exactly four remain.
-    for (valve, main, drain) in [
-        (1, 2, 3),
-        (1, 2, 3),
-        (2, 2, 0),
-        (1, 0, 2),
-        (0, 5, 2),
-        (1, 4, 3),
-    ] {
+    for (valve, main, drain) in [(1, 2, 3), (1, 2, 3), (2, 2, 0), (1, 0, 2), (0, 5, 2), (1, 4, 3)] {
         for _ in 0..Circuit::LABELS.len() {
             if game.map_progress.pumps.valve == valve {
                 break;
             }
-            game.step_player(
-                &base,
-                InputFrame {
-                    strafe: 1.0,
-                    ..Default::default()
-                },
-            );
+            game.step_player(&base, InputFrame { strafe: 1.0, ..Default::default() });
             game.step_player(&base, InputFrame::default());
         }
         if game.map_progress.pumps.valve != valve {
@@ -264,34 +239,26 @@ pub(crate) fn check() -> Result<(), String> {
         trial.loadout.guided_riveter = guided;
         trial.loadout.tool = Tool::Riveter;
         let ammo = trial.loadout.rivets;
-        for ant in &mut trial.ants {
+        for ant in &mut trial.encounter.ants {
             ant.hp = 0;
         }
         trial.angle = 0.0;
-        trial.ants[0] = crate::Ant::new(
-            crate::point(trial.pos.x + 5.0, trial.pos.y),
-            crate::AntKind::Worker,
-        );
-        trial.active_ants[0] = true;
-        let hp = trial.ants[0].hp;
-        trial.step_player(
-            &base,
-            InputFrame {
-                fire_press: true,
-                ..Default::default()
-            },
-        );
+        trial.encounter.ants[0] = crate::Ant::new(crate::point(trial.pos.x + 5.0, trial.pos.y), crate::AntKind::Worker);
+        trial.encounter.ants[0].active = true;
+        let hp = trial.encounter.ants[0].hp;
+        trial.step_player(&base, InputFrame { fire_press: true, ..Default::default() });
         if trial.loadout.rivets + 1 != ammo {
             return Err("Guided shot changed the ammo cost".into());
         }
-        damage.push(hp - trial.ants[0].hp);
+        damage.push(hp - trial.encounter.ants[0].hp);
     }
     if damage[0] == 0 || damage[0] >= damage[1] {
-        return Err(format!(
-            "Guide did not tighten the midrange group: {damage:?}"
-        ));
+        return Err(format!("Guide did not tighten the midrange group: {damage:?}"));
     }
-    println!("Pump controls verified, four litres delivered. Riveter at five tiles with one round: {} vs {} damage.",damage[0],damage[1]);
+    println!(
+        "Pump controls verified, four litres delivered. Riveter at five tiles with one round: {} vs {} damage.",
+        damage[0], damage[1]
+    );
     check_running_alarm()
 }
 
@@ -306,7 +273,7 @@ fn check_running_alarm() -> Result<(), String> {
     let def = chapter.definition();
     let first = def.spawns.len();
     let mut game = chapter.begin(None);
-    for ant in &mut game.ants[..first] {
+    for ant in &mut game.encounter.ants[..first] {
         ant.hp = 0;
     }
     let core = def
@@ -319,8 +286,7 @@ fn check_running_alarm() -> Result<(), String> {
     for _ in 0..90 {
         game.step_player(&base, InputFrame::default());
     }
-    if game.core || game.pressure_warning.is_some() || game.active_ants[first..].iter().any(|a| *a)
-    {
+    if game.core || game.encounter.pressure_warning.is_some() || game.encounter.ants[first..].iter().any(|a| a.active) {
         return Err("Vault alarm started before collecting the core".into());
     }
     game.pos = core;
@@ -328,14 +294,12 @@ fn check_running_alarm() -> Result<(), String> {
     game.pos = def.waves[0].stand;
     for _ in 0..60 {
         game.step_player(&base, InputFrame::default());
-        if game.pressure_warning.is_some() {
+        if game.encounter.pressure_warning.is_some() {
             break;
         }
     }
-    let (index, _) = game
-        .pressure_warning
-        .ok_or("Core did not arm a visible vent")?;
-    let origin = game.ants[index].pos;
+    let (index, _) = game.encounter.pressure_warning.ok_or("Core did not arm a visible vent")?;
+    let origin = game.encounter.ants[index].pos;
     let mut blocked = game.clone();
     blocked.pos = origin;
     for _ in 0..65 {
@@ -347,19 +311,9 @@ fn check_running_alarm() -> Result<(), String> {
     let start = game.pos;
     game.angle = (start.y - origin.y).atan2(start.x - origin.x);
     for _ in 0..62 {
-        game.step_player(
-            &base,
-            InputFrame {
-                forward: 1.0,
-                sprint: true,
-                ..Default::default()
-            },
-        );
+        game.step_player(&base, InputFrame { forward: 1.0, sprint: true, ..Default::default() });
     }
-    if distance(game.pos, start) < 2.0
-        || !game.enemy_active(index)
-        || game.ants[index].emergence <= 0.0
-    {
+    if distance(game.pos, start) < 2.0 || !game.enemy_active(index) || game.encounter.ants[index].emergence <= 0.0 {
         return Err("Running away cancelled a safe, announced burrow".into());
     }
     println!("Core alarm verified while sprinting and with the announced vent occupied.");

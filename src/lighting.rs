@@ -16,8 +16,7 @@ impl Light {
         }
         let warm = f32::from(self.torch) * variation;
         self.lamp = std::array::from_fn(|i| {
-            (f32::from(self.lamp[i]) * (0.45 + 0.40 * variation) + warm * [0.49, 0.28, 0.12][i])
-                as u8
+            (f32::from(self.lamp[i]) * (0.45 + 0.40 * variation) + warm * [0.49, 0.28, 0.12][i]) as u8
         });
         self
     }
@@ -25,11 +24,7 @@ impl Light {
     fn glow(self, fire_level: u32) -> u32 {
         let heat = u32::from(self.fire) * fire_level / 255;
         let [r, g, b] = self.lamp.map(u32::from);
-        rgb(
-            (r + heat).min(255),
-            (g + heat * 43 / 100).min(255),
-            (b + heat / 18).min(255),
-        )
+        rgb((r + heat).min(255), (g + heat * 43 / 100).min(255), (b + heat / 18).min(255))
     }
 }
 
@@ -40,13 +35,13 @@ fn fire_level(time: f32) -> u32 {
 fn bake(chapter: Chapter, map: &Map) -> Vec<Light> {
     let (columns, rows) = chapter.extent();
     let lamp = match chapter {
-        Chapter::BURROW => [69, 39, 19],
-        Chapter::FOUNDRY => [64, 45, 26],
-        Chapter::ROOTS => [30, 56, 30],
-        Chapter::RELAY => [23, 45, 65],
-        Chapter::VAULT => [34, 52, 61],
-        Chapter::SPILLWAY => [52, 46, 26],
-        Chapter::SURVEY => [54, 32, 63],
+        Chapter::Burrow => [69, 39, 19],
+        Chapter::Foundry => [64, 45, 26],
+        Chapter::Roots => [30, 56, 30],
+        Chapter::Relay => [23, 45, 65],
+        Chapter::Vault => [34, 52, 61],
+        Chapter::Spillway => [52, 46, 26],
+        Chapter::Survey => [54, 32, 63],
     };
     let mut field = vec![Light::default(); W * H];
     #[derive(PartialEq, Clone, Copy)]
@@ -63,10 +58,7 @@ fn bake(chapter: Chapter, map: &Map) -> Vec<Light> {
         if solid(map, sx, sy, true) {
             return;
         }
-        let origin = point(
-            sx as f32 + 0.5 - dx as f32 * 0.39,
-            sy as f32 + 0.5 - dy as f32 * 0.39,
-        );
+        let origin = point(sx as f32 + 0.5 - dx as f32 * 0.39, sy as f32 + 0.5 - dy as f32 * 0.39);
         for py in (sy - radius).max(0)..=(sy + radius).min(rows as i32 - 1) {
             for px in (sx - radius).max(0)..=(sx + radius).min(columns as i32 - 1) {
                 if solid(map, px, py, true) {
@@ -78,9 +70,7 @@ fn bake(chapter: Chapter, map: &Map) -> Vec<Light> {
                     continue;
                 }
                 let falloff = weight * weight;
-                let forward = ((target.x - origin.x) * dx as f32
-                    + (target.y - origin.y) * dy as f32)
-                    .max(0.0);
+                let forward = ((target.x - origin.x) * dx as f32 + (target.y - origin.y) * dy as f32).max(0.0);
                 let beam = falloff * (0.78 + 0.22 * (forward / 2.0).min(1.0));
                 let cell = &mut field[py as usize * W + px as usize];
                 if fire {
@@ -99,55 +89,36 @@ fn bake(chapter: Chapter, map: &Map) -> Vec<Light> {
         }
     };
     for mount in torches::mounts(chapter) {
-        emit(
-            mount.tile.0,
-            mount.tile.1,
-            mount.facing.0,
-            mount.facing.1,
-            Sconce,
-        );
+        emit(mount.tile.0, mount.tile.1, mount.facing.0, mount.facing.1, Sconce);
     }
     for y in 1..rows - 1 {
         for x in 1..columns - 1 {
             let glow = map[y][x] == linear_campaign::PIER
-                && matches!(
-                    chapter,
-                    Chapter::Burrow | Chapter::Foundry | Chapter::Survey
-                );
+                && matches!(chapter, Chapter::Burrow | Chapter::Foundry | Chapter::Survey);
             if map[y][x] == b'X' || glow {
                 for (dx, dy) in [(0, -1), (-1, 0), (0, 1), (1, 0)] {
-                    emit(
-                        x as i32,
-                        y as i32,
-                        dx,
-                        dy,
-                        if !glow || chapter == Chapter::Foundry {
-                            Fire
-                        } else {
-                            Sconce
-                        },
-                    );
+                    emit(x as i32, y as i32, dx, dy, if !glow || chapter == Chapter::Foundry { Fire } else { Sconce });
                 }
             }
         }
     }
-    if !linear_campaign::reference_fixtures() {
-        use linear_campaign::Feature;
-        for face in &linear_campaign::mission(chapter).facades {
-            let (dx, dy) = face.face;
-            let (span, source) = match face.kind {
-                Feature::Kiln => (-2..=2, Fire),
-                Feature::Vista => (-2..=2, Sconce),
-                Feature::Workshop if chapter == Chapter::Burrow => (-1..=0, Fire),
-                Feature::Workshop => (-1..=0, Instrument),
-                _ => continue,
-            };
-            for u in span {
-                let (x, y) = face.tile(u, 0);
-                emit(x as i32, y as i32, -dx as i32, -dy as i32, source);
-            }
+
+    use linear_campaign::Feature;
+    for face in &linear_campaign::mission(chapter).facades {
+        let (dx, dy) = face.face;
+        let (span, source) = match face.kind {
+            Feature::Kiln => (-2..=2, Fire),
+            Feature::Vista => (-2..=2, Sconce),
+            Feature::Workshop if chapter == Chapter::Burrow => (-1..=0, Fire),
+            Feature::Workshop => (-1..=0, Instrument),
+            _ => continue,
+        };
+        for u in span {
+            let (x, y) = face.tile(u, 0);
+            emit(x as i32, y as i32, -dx as i32, -dy as i32, source);
         }
     }
+
     field
 }
 
@@ -160,8 +131,7 @@ struct Corner {
 }
 
 fn corners(chapter: Chapter) -> &'static [Corner] {
-    static CORNERS: [OnceLock<Vec<Corner>>; Chapter::COUNT] =
-        [const { OnceLock::new() }; Chapter::COUNT];
+    static CORNERS: [OnceLock<Vec<Corner>>; Chapter::COUNT] = [const { OnceLock::new() }; Chapter::COUNT];
     CORNERS[chapter.index()].get_or_init(|| {
         let map = chapter.layout();
         let field = bake(chapter, &map);
@@ -179,25 +149,15 @@ fn corners(chapter: Chapter) -> &'static [Corner] {
                         strongest = light.torch;
                         phase = light.phase;
                     }
-                    for (dst, src) in total
-                        .iter_mut()
-                        .zip(light.lamp.into_iter().chain([light.torch, light.fire]))
-                    {
+                    for (dst, src) in total.iter_mut().zip(light.lamp.into_iter().chain([light.torch, light.fire])) {
                         *dst += u32::from(src);
                     }
                     n += 1;
                 }
                 if n > 0 && total != [0; 5] {
                     let [r, g, b, torch, fire] = total.map(|sum| ((sum + n / 2) / n) as u8);
-                    result.push(Corner {
-                        index: y * STRIDE + x,
-                        source: Light {
-                            lamp: [r, g, b],
-                            fire,
-                            torch,
-                            phase,
-                        },
-                    });
+                    result
+                        .push(Corner { index: y * STRIDE + x, source: Light { lamp: [r, g, b], fire, torch, phase } });
                 }
             }
         }
@@ -218,11 +178,7 @@ impl Illumination {
             self.colors.resize(STRIDE * (H + 1), 0);
             self.chapter = Some(chapter);
         }
-        let fire = fire_level(if chapter == Chapter::Burrow {
-            hearth_time
-        } else {
-            time
-        });
+        let fire = fire_level(if chapter == Chapter::Burrow { hearth_time } else { time });
         let phases: [f32; 256] = std::array::from_fn(|i| torches::flicker(time, i as u8));
         for corner in corners(chapter) {
             let source = corner.source;

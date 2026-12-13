@@ -7,26 +7,15 @@ pub(super) fn overlook(b: &mut Builder, room: Room, face: (isize, isize), floor:
     let (cx, cy) = room.center;
     let (dx, dy) = face;
     let distance = if dx != 0 { room.radius.0 } else { room.radius.1 };
-    let wall = (
-        cx.wrapping_add_signed(dx * (distance as isize + 1)),
-        cy.wrapping_add_signed(dy * (distance as isize + 1)),
-    );
-    let window = Facade {
-        kind: Feature::Vista,
-        wall,
-        face,
-        width: 7,
-    };
+    let wall =
+        (cx.wrapping_add_signed(dx * (distance as isize + 1)), cy.wrapping_add_signed(dy * (distance as isize + 1)));
+    let window = Facade { kind: Feature::Vista, wall, face, width: 7 };
     for across in -4isize..=4 {
         for depth in 0..=4 {
             let (x, y) = window.tile(across, depth);
             let area = (x, y, x, y);
             if depth == 0 {
-                assert!(
-                    matches!(b.tiles[y][x], b'#' | b'I'),
-                    "Open passage behind {}",
-                    room.name
-                );
+                assert!(matches!(b.tiles[y][x], b'#' | b'I'), "Open passage behind {}", room.name);
                 b.tiles[y][x] = b'M';
             } else if across.abs() == 4 {
                 if depth <= 2 {
@@ -103,14 +92,8 @@ pub(super) fn profile(room: Room, dx: usize, dy: usize) -> Option<(f32, f32)> {
             },
         ),
         Grove => (-0.14 * rim.min(3) as f32, 1.85 + 0.22 * (w - dx).min(5) as f32),
-        Ribs => (
-            0.12 * rim.min(2) as f32,
-            if dx == 0 || dx == 4 { 1.64 } else { 3.05 },
-        ),
-        Weir => (
-            -0.18 * rim.min(dy).min(3) as f32,
-            if dy == 0 { 2.8 } else { 2.05 },
-        ),
+        Ribs => (0.12 * rim.min(2) as f32, if dx == 0 || dx == 4 { 1.64 } else { 3.05 }),
+        Weir => (-0.18 * rim.min(dy).min(3) as f32, if dy == 0 { 2.8 } else { 2.05 }),
         Fan => (0.16 * rim.min(3) as f32, 1.9 + 0.38 * rim.min(5) as f32),
         _ => return None,
     };

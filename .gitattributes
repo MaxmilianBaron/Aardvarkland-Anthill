@@ -6,7 +6,7 @@
 *.py text eol=lf
 
 # Source and build configuration (GitHub Linguist).
-*.rs linguist-language=Rust linguist-detectable -linguist-documentation
+*.rs text eol=lf linguist-language=Rust linguist-detectable -linguist-documentation
 *.c linguist-language=C linguist-detectable -linguist-documentation
 *.h linguist-language=C linguist-detectable -linguist-documentation
 *.m linguist-language=Objective-C linguist-detectable -linguist-documentation

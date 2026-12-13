@@ -42,9 +42,7 @@ struct Release {
 
 impl Release {
     fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let mut lines = std::str::from_utf8(bytes)
-            .map_err(|_| invalid())?
-            .splitn(5, '\n');
+        let mut lines = std::str::from_utf8(bytes).map_err(|_| invalid())?.splitn(5, '\n');
         let header = lines.next().ok_or_else(invalid)?;
         let tag = lines.next().ok_or_else(invalid)?;
         let version = changelog::version(tag).ok_or_else(invalid)?;
@@ -65,13 +63,7 @@ impl Release {
         if notes.contains('\0') {
             return Err(invalid());
         }
-        Ok(Self {
-            tag: tag.into(),
-            version,
-            archive,
-            binary,
-            notes: notes.into(),
-        })
+        Ok(Self { tag: tag.into(), version, archive, binary, notes: notes.into() })
     }
 }
 
@@ -126,12 +118,7 @@ fn download(relative: &str, path: &Path, max: u64) -> io::Result<()> {
 }
 
 fn run(cmd: &mut Command) -> io::Result<()> {
-    if cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .status()?
-        .success()
-    {
+    if cmd.stdin(Stdio::null()).stdout(Stdio::null()).status()?.success() {
         Ok(())
     } else {
         Err(invalid())
@@ -142,10 +129,7 @@ fn digest(file: &Path) -> io::Result<String> {
     if !file.symlink_metadata()?.is_file() {
         return Err(invalid());
     }
-    let sum = Command::new("/usr/bin/openssl")
-        .args(["dgst", "-sha256", "-binary"])
-        .arg(file)
-        .output()?;
+    let sum = Command::new("/usr/bin/openssl").args(["dgst", "-sha256", "-binary"]).arg(file).output()?;
     if !sum.status.success() || sum.stdout.len() != 32 {
         return Err(invalid());
     }
@@ -156,10 +140,7 @@ fn digest(file: &Path) -> io::Result<String> {
 fn authenticate(dir: &Path, key: &Path) -> io::Result<Release> {
     let manifest = dir.join("release.txt");
     let sig = dir.join("release.sig");
-    if !manifest.symlink_metadata()?.is_file()
-        || !sig.symlink_metadata()?.is_file()
-        || sig.metadata()?.len() != 384
-    {
+    if !manifest.symlink_metadata()?.is_file() || !sig.symlink_metadata()?.is_file() || sig.metadata()?.len() != 384 {
         return Err(invalid());
     }
     let bytes = file_store::read(&manifest, MAX_NOTES)?;
@@ -188,11 +169,7 @@ fn check(
     if candidate.version <= current {
         return Ok(None);
     }
-    get(
-        &format!("download/{}/{name}.sig", candidate.tag),
-        &dir.join("release.sig"),
-        384,
-    )?;
+    get(&format!("download/{}/{name}.sig", candidate.tag), &dir.join("release.sig"), 384)?;
     let release = authenticate(dir, key)?;
     if release.version != candidate.version {
         return Err(invalid());
@@ -225,9 +202,7 @@ fn cached(root: &Path, key: &Path, current: Version) -> Option<PathBuf> {
         })
         .collect();
     installed.sort_by_key(|(_, r)| std::cmp::Reverse(r.version));
-    installed
-        .into_iter()
-        .find_map(|(dir, info)| checked_exe(&dir, &info).ok())
+    installed.into_iter().find_map(|(dir, info)| checked_exe(&dir, &info).ok())
 }
 
 fn install(
@@ -237,20 +212,14 @@ fn install(
     get: impl Fn(&str, &Path, u64) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
     let archive = stage.0.join(package::name());
-    get(
-        &format!("download/{}/{}", info.tag, package::name()),
-        &archive,
-        MAX_ARCHIVE,
-    )?;
+    get(&format!("download/{}/{}", info.tag, package::name()), &archive, MAX_ARCHIVE)?;
     if digest(&archive)? != info.archive {
         return Err(invalid());
     }
     package::unpack(&archive, &stage.0)?;
     fs::remove_file(archive)?;
     let exe = checked_exe(&stage.0, info)?;
-    run(Command::new(&exe)
-        .arg("--check-installed-version")
-        .arg(&info.tag))?;
+    run(Command::new(&exe).arg("--check-installed-version").arg(&info.tag))?;
     if slot.try_exists()? {
         if !slot.symlink_metadata()?.is_dir()
             || !(slot.join("release.sig").is_file() || slot.join("release.txt").is_file())
@@ -281,11 +250,7 @@ pub(super) fn prepare(profile: &Path) -> Option<PathBuf> {
     }
     let current = changelog::version(env!("CARGO_PKG_VERSION"))?;
     let root = profile.join("updates").join(CHANNEL);
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&root)
-        .ok()?;
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&root).ok()?;
     let root = root.canonicalize().ok()?;
     if !root.starts_with(profile.canonicalize().ok()?) {
         return None;

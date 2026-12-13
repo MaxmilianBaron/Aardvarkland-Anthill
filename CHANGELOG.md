@@ -1,3 +1,9 @@
+## v0.2.2
+
+- This maintenance update keeps your saved campaign and controls. Signed updates are available for Windows, Linux and macOS.
+- The seven Ancient Burrow missions now share one campaign catalog for progression, practice starts and save IDs.
+- Automated checks now use the same maps as the game, including workshop puzzles, sector gates, reinforcements and the final exit.
+
 ## v0.2.1
 
 - Linux and macOS now check for a signed update when you launch Anthill. Read the release notes and choose Update or Continue Without Update.

@@ -1,4 +1,7 @@
-use std::{fs, io, path::{Path, PathBuf}};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 pub const GAME: &str = "Aardvarkland.exe";
 pub const LAUNCHER: &str = "Aardvarkland-Launcher.exe";
@@ -9,8 +12,13 @@ pub const RELEASES: &str = ".anthill-releases";
 
 pub fn parse_version(tag: &str) -> Option<[u32; 3]> {
     fn component(value: &str) -> Option<u32> {
-        if value.is_empty() || value.len() > 10 || !value.bytes().all(|b| b.is_ascii_digit())
-            || (value.len() > 1 && value.starts_with('0')) { return None; }
+        if value.is_empty()
+            || value.len() > 10
+            || !value.bytes().all(|b| b.is_ascii_digit())
+            || (value.len() > 1 && value.starts_with('0'))
+        {
+            return None;
+        }
         value.parse().ok()
     }
     let mut parts = tag.strip_prefix('v')?.split('.');
@@ -29,7 +37,9 @@ pub fn marker_path(directory: &Path) -> PathBuf {
 }
 
 pub fn install_root(exe_dir: &Path) -> &Path {
-    exe_dir.parent().filter(|dir| dir.file_name().is_some_and(|name| name == RELEASES))
+    exe_dir
+        .parent()
+        .filter(|dir| dir.file_name().is_some_and(|name| name == RELEASES))
         .and_then(Path::parent)
         .filter(|_| exe_dir.file_name().and_then(|tag| tag.to_str()).and_then(parse_version).is_some())
         .unwrap_or(exe_dir)

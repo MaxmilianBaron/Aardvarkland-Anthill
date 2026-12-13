@@ -13,18 +13,11 @@ pub(crate) struct Reading {
 
 impl Reading {
     pub(crate) fn new(index: usize, origin: Point) -> Self {
-        Self {
-            index,
-            origin,
-            sample: 0.0,
-            pulse: 0.0,
-        }
+        Self { index, origin, sample: 0.0, pulse: 0.0 }
     }
 
     pub(crate) fn signal_origin() -> Point {
-        let bench = mission(Chapter::Survey)
-            .workshop
-            .expect("Survey instrument workshop");
+        let bench = mission(Chapter::Survey).workshop.expect("Survey instrument workshop");
         center(bench.panel(super::workshop::Station::Press))
     }
 
@@ -60,19 +53,12 @@ impl Reading {
     }
     pub fn ready(self, heading: f32) -> bool {
         let (a, b) = self.window();
-        self.aligned(heading)
-            && self.sample >= 1.0
-            && (self.index == 0 || (a..=b).contains(&self.pulse()))
+        self.aligned(heading) && self.sample >= 1.0 && (self.index == 0 || (a..=b).contains(&self.pulse()))
     }
 
     pub fn listen(&mut self, heading: f32, dt: f32) {
-        self.pulse = if self.sample >= 1.0 && self.aligned(heading) {
-            self.pulse + dt
-        } else {
-            0.0
-        };
-        self.sample =
-            (self.sample + dt * if self.aligned(heading) { 2.0 } else { -3.0 }).clamp(0.0, 1.0);
+        self.pulse = if self.sample >= 1.0 && self.aligned(heading) { self.pulse + dt } else { 0.0 };
+        self.sample = (self.sample + dt * if self.aligned(heading) { 2.0 } else { -3.0 }).clamp(0.0, 1.0);
     }
     pub(crate) fn in_range(self, position: Point) -> bool {
         crate::distance(self.origin, position) < 1.65
@@ -82,13 +68,13 @@ impl Reading {
 impl Game {
     pub(crate) fn log_bearing(&mut self, reading: Reading) {
         if !reading.ready(self.angle) {
-            self.sound = Some(Sound::Click);
+            self.sounds.sound = Some(Sound::Click);
             return;
         }
         self.map_progress.reading = None;
         self.map_progress.bearing_logged_at = Some(self.time);
         self.map_progress.survey_markers += 1;
-        self.sound = Some(Sound::SurveyTone(reading.index as u8));
+        self.sounds.sound = Some(Sound::SurveyTone(reading.index as u8));
         if self.map_progress.survey_markers == 3 {
             self.map_progress.archive_opened_at = Some(self.time);
             self.map_progress.workshop.unpack(self.time);
@@ -96,6 +82,7 @@ impl Game {
     }
 }
 
+#[cfg_attr(test, test)]
 pub(crate) fn check() -> Result<(), String> {
     use super::{
         workshop::{try_station, Station},
@@ -108,16 +95,13 @@ pub(crate) fn check() -> Result<(), String> {
     let base = chapter.layout();
     let bench = mission.workshop.ok_or("Missing instrument bench")?;
     let mut game = chapter.begin(None);
-    let mut stations = mission.receiver_stands.iter().zip(&mission.markers)
-        .map(|(&stand, &tile)| (center(stand), center(tile)));
+    let mut stations =
+        mission.receiver_stands.iter().zip(&mission.markers).map(|(&stand, &tile)| (center(stand), center(tile)));
     try_station(&mut game, &base, bench, Station::Vise, true);
     if game.map_progress.workshop.completed(Station::Vise) {
         return Err("Missing bearings accepted".into());
     }
-    let use_key = || InputFrame {
-        interact: true,
-        ..Default::default()
-    };
+    let use_key = || InputFrame { interact: true, ..Default::default() };
     for index in 0..3 {
         let (stand, panel) = stations.next().ok_or("Missing field station")?;
         let aim = |p: Point| (p.y - stand.y).atan2(p.x - stand.x);
@@ -147,11 +131,7 @@ pub(crate) fn check() -> Result<(), String> {
                 game.step_player(&base, InputFrame::default());
             }
             game.step_player(&base, use_key());
-            if !game
-                .map_progress
-                .reading
-                .is_some_and(|r| r.echo(game.angle).is_some() && r.sample == 0.0)
-            {
+            if !game.map_progress.reading.is_some_and(|r| r.echo(game.angle).is_some() && r.sample == 0.0) {
                 return Err("A reflected signal provided a sample".into());
             }
         }
@@ -169,11 +149,7 @@ pub(crate) fn check() -> Result<(), String> {
                 return Err("Reading accepted between pulses".into());
             }
             for _ in 0..180 {
-                if game
-                    .map_progress
-                    .reading
-                    .is_some_and(|r| r.ready(game.angle))
-                {
+                if game.map_progress.reading.is_some_and(|r| r.ready(game.angle)) {
                     break;
                 }
                 game.step_player(&base, InputFrame::default());
@@ -206,8 +182,6 @@ pub(crate) fn check() -> Result<(), String> {
     if !upgraded.tuned_repeater || upgraded != game.loadout {
         return Err("Invalid upgraded loadout or repeated issue".into());
     }
-    println!(
-        "Three bearings, rejected false readings, walk-away, single coil installation verified."
-    );
+    println!("Three bearings, rejected false readings, walk-away, single coil installation verified.");
     Ok(())
 }

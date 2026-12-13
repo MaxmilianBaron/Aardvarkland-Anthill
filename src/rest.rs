@@ -34,7 +34,7 @@ impl Game {
     }
 
     pub(super) fn facing_hearth_chair(&self, map: &Map) -> bool {
-        if self.chapter != Chapter::BURROW || self.finished || self.loadout.hp == 0 {
+        if self.chapter != Chapter::Burrow || self.finished || self.loadout.hp == 0 {
             return false;
         }
         let dx = hearth::SEAT.x - self.pos.x;
@@ -50,9 +50,9 @@ impl Game {
             return false;
         }
         self.chair_rest = Some(ChairRest { position: self.pos, angle: self.angle, ticks: 0, rising: false });
-        self.velocity = point(0.0, 0.0);
-        self.gait = 0.0;
-        self.lean = 0.0;
+        self.motion.velocity = point(0.0, 0.0);
+        self.motion.gait = 0.0;
+        self.motion.lean = 0.0;
         true
     }
 
@@ -64,8 +64,10 @@ impl Game {
 
         let blend = rest.blend();
         let turn = (hearth::ANGLE - rest.angle + PI).rem_euclid(TAU) - PI;
-        self.pos = point(rest.position.x + (hearth::SEAT.x - rest.position.x) * blend,
-                         rest.position.y + (hearth::SEAT.y - rest.position.y) * blend);
+        self.pos = point(
+            rest.position.x + (hearth::SEAT.x - rest.position.x) * blend,
+            rest.position.y + (hearth::SEAT.y - rest.position.y) * blend,
+        );
         self.angle = (rest.angle + turn * blend).rem_euclid(TAU);
         self.chair_rest = (!rest.rising || rest.ticks > 0).then_some(rest);
     }
@@ -78,7 +80,7 @@ mod tests {
 
     #[test]
     fn chair_pauses_combat_and_returns_to_the_approach_without_consuming_ammo() {
-        let map = Chapter::BURROW.layout();
+        let map = Chapter::Burrow.layout();
         let mut game = Game::new();
         let interact = || InputFrame { interact: true, ..InputFrame::default() };
         game.step_player(&map, interact());
@@ -97,10 +99,16 @@ mod tests {
         game.step_player(&map, interact());
         assert!(game.is_resting());
         for _ in 0..TRANSITION_TICKS + 8 {
-            game.step_player(&map, InputFrame {
-                forward: 1.0, mouse_turn: 1.5, fire_hold: true, equip: Some(Tool::Tongue),
-                ..InputFrame::default()
-            });
+            game.step_player(
+                &map,
+                InputFrame {
+                    forward: 1.0,
+                    mouse_turn: 1.5,
+                    fire_hold: true,
+                    equip: Some(Tool::Tongue),
+                    ..InputFrame::default()
+                },
+            );
         }
         assert_eq!(game.pos, hearth::SEAT);
         assert_eq!(game.angle, hearth::ANGLE);
