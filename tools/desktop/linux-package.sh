@@ -26,6 +26,7 @@ EOF
 # The archive also works on distributions without an RPM/DEB package manager.
 tar czf "$out/Anthill-Linux-$arch.tar.gz" -C "$root" usr
 mkdir "$root/DEBIAN"
+# Debian supplies tar and gzip as Essential host tools, including on multiarch systems.
 cat > "$root/DEBIAN/control" <<EOF
 Package: $name
 Version: $version
@@ -34,7 +35,7 @@ Maintainer: Aardvarkland <281639680+MaxmilianBaron@users.noreply.github.com>
 Description: Aardvarkland Anthill single-player retro FPS
 Section: games
 Priority: optional
-Depends: libc6 (>= 2.31), libx11-6, libasound2 | libasound2t64, curl, ca-certificates, openssl, tar, gzip
+Depends: libc6 (>= 2.31), libx11-6, libasound2 | libasound2t64, curl, ca-certificates, openssl
 EOF
 dpkg-deb --build --root-owner-group "$root" "$out/Anthill-Linux-$arch.deb"
 # rpmbuild generates the shared-library dependencies from the native executable.
