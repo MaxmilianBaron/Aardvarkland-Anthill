@@ -69,6 +69,9 @@ case "$kind" in
         elif have zypper; then as_root zypper install --allow-unsigned-rpm "$tmp/$name"
         else as_root yum localinstall "$tmp/$name"; fi;;
     tar.gz)
+        if [ ! -x /usr/bin/curl ] || [ ! -x /usr/bin/openssl ]; then
+            printf '%s\n' 'Install curl and OpenSSL for signed in-game updates. You can still play offline.' >&2
+        fi
         [ "$(id -u)" != 0 ] || die 'A portable installation belongs to a regular user. Run without sudo.'
         [ ! -e "$lib" ] || [ -f "$lib/.anthill-install" ] || die "Unrecognized existing folder: $lib"
         [ ! -e "$bin" ] || [ "$(readlink "$bin" || :)" = "$lib/aardvarkland" ] || die "Existing command: $bin"

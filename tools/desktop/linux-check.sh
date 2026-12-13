@@ -19,7 +19,7 @@ echo 'deb [check-valid-until=no] https://archive.debian.org/debian bullseye main
 echo 'deb [check-valid-until=no] https://archive.debian.org/debian-security bullseye-security main' >> /etc/apt/sources.list
 echo 'Acquire::https::CaInfo "/tmp/host-ca.pem"; Acquire::Retries "3";' > /etc/apt/apt.conf.d/98-build-snapshot
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev "libc6-dev:$deb" xauth xvfb xdotool \
+apt-get install -y -qq --no-install-recommends ca-certificates curl openssl gcc libc6-dev "libc6-dev:$deb" xauth xvfb xdotool \
     "libx11-dev:$deb" "libasound2-dev:$deb" rpm dpkg-dev python3 file "${extra[@]}"
 if [[ -n "$triplet" ]]; then
     export CC="$triplet-gcc"
@@ -33,6 +33,7 @@ fi
 curl --fail --silent --show-error --proto '=https' --tlsv1.2 https://sh.rustup.rs -o /tmp/rustup.sh
 sh /tmp/rustup.sh -y --profile minimal --default-toolchain 1.100.1 --target "$target"
 source "$HOME/.cargo/env"
+export ANTHILL_DESKTOP_UPDATES=1
 export RUSTFLAGS="--remap-path-prefix=$PWD=."
 cargo test --release --locked --offline --target "$target" --bin aardvarkland
 cargo build --release --locked --offline --target "$target" --bin aardvarkland
@@ -47,6 +48,10 @@ echo 'pcm.!default { type null }' > "$HOME/.asoundrc"
 "${run[@]}" "$game" --check-audio
 if [[ "$arch" != armhf ]]; then xvfb-run -a sh tools/desktop/linux-menu-check.sh "$game"; fi
 sh tools/desktop/linux-package.sh "$game" dist "$arch" "$deb" "$rpm"
+if [[ "$arch" != armhf ]]; then
+    ANTHILL_TEST_PACKAGE="$PWD/dist/Anthill-Linux-$arch.tar.gz" ANTHILL_TEST_BINARY="$game" \
+        cargo test --release --locked --offline --target "$target" --bin aardvarkland signed_package_roundtrip -- --ignored --nocapture
+fi
 dpkg -i "dist/Anthill-Linux-$arch.deb"
 "${run[@]}" /usr/bin/aardvarkland-anthill --check-run
 dpkg --remove aardvarkland-anthill

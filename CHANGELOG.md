@@ -1,3 +1,9 @@
+## v0.2.1
+
+- Linux and macOS now check for a signed update when you launch Anthill. Read the release notes and choose Update or Continue Without Update.
+- Updates run from your user account and keep your saved campaign and controls. You can play offline and skip the check with Esc.
+- On Linux and Mac, install v0.2.1 once to get the new update screen. Earlier versions still need a manual upgrade.
+
 ## v0.2.0
 
 - Take a new route through all seven maps of Ancient Burrow. Elara’s Lost Survey now follows Whispering Roots in the main campaign. Follow the beacon trail to The Echo Relay and open shortcuts with the seed and crystal.

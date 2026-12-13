@@ -44,6 +44,7 @@ jobs:
     runs-on: ${{ matrix.host }}
     timeout-minutes: 20
     env:
+      ANTHILL_DESKTOP_UPDATES: '1'
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.minimum }}
       AARDVARKLAND_SAVE_DIR: ${{ github.workspace }}/test-profile
     steps:
@@ -73,7 +74,10 @@ jobs:
         with: { pattern: 'mac-*', path: binaries }
       - run: |
           for arch in x64 arm64; do (cd binaries/mac-$arch && tar xzf game.tar.gz); done
-          sh tools/desktop/macos-package.sh binaries/mac-x64/aardvarkland binaries/mac-arm64/aardvarkland dist
+          sh tools/desktop/macos-package.sh binaries/mac-x64/aardvarkland binaries/mac-arm64/aardvarkland dist "$PWD/test-game"
+          rustup toolchain install 1.100.1 --profile minimal
+          ANTHILL_TEST_PACKAGE="$PWD/dist/Aardvarkland-Anthill-Mac.dmg" ANTHILL_TEST_BINARY="$PWD/test-game" \
+            cargo +1.100.1 test --release --locked --offline --bin aardvarkland signed_package_roundtrip -- --ignored --nocapture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: mac-installer, path: dist/ }
   windows:

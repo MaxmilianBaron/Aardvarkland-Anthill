@@ -44,7 +44,7 @@ The game contains stylized insect violence and gore.
 | **Linux** | In your download folder, run `sh Aardvarkland-Anthill-Linux.sh`. It detects your CPU and installs a `.deb`, `.rpm` or per-user package. On x64 you can also open the [Debian/Ubuntu package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Anthill-Linux-x64.deb) or [Fedora/openSUSE package](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Anthill-Linux-x64.rpm) directly. |
 | **macOS** | Open `Aardvarkland-Anthill-Mac.dmg` and drag the game into `Applications`. One app supports Intel Macs running macOS 10.13+ and Apple Silicon running macOS 11+. |
 
-**Linux requirements.** The game supports x86 with SSE2, x64, ARMv7 hard-float and ARM64 desktops with `glibc 2.31+`, X11 or XWayland, and ALSA. Pass `--uninstall` to the installer to remove the game.
+**Linux requirements.** The game supports x86 with SSE2, x64, ARMv7 hard-float and ARM64 desktops with `glibc 2.31+`, X11 or XWayland, and ALSA. Portable installations need curl, OpenSSL, tar, gzip and system CA certificates for updates. Pass `--uninstall` to the installer to remove the game.
 
 **Mac first launch.** The app is ad-hoc signed. Gatekeeper may ask you to approve it on first launch. [Apple’s guide](https://support.apple.com/en-us/102445)
 
@@ -62,7 +62,8 @@ At a workshop, follow the work order and the controls on each instrument. Finish
 
 - **Windows.** Launch the game from the desktop shortcut. The current launcher verifies signed updates and lets you choose `Update` or `Continue Without Update`.
 - **Windows v0.1.6–v0.1.11.** These launchers can download the v0.1.19 game, but cannot replace themselves. To switch to the signed update channel, run the [current Windows installer](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe) once and select your existing installation folder. This also refreshes the desktop shortcut.
-- **Linux.** Run the latest installer again. **macOS.** Replace the app in `Applications` with the one from the latest disk image.
+- **Linux and macOS.** Starting with v0.2.1, Anthill checks for a signed update on launch. Choose `Update` to install it for your account or `Continue Without Update` to keep playing. You can also press `Esc` to skip the check. The game works offline.
+- **Upgrading from v0.2.0 or earlier on Linux or Mac.** Run the current Linux installer once, or replace the Mac app in Applications from the latest disk image. The next update will appear in the game.
 
 Your campaign, controls, and sound settings are stored separately from the game files. Older checkpoints still load, and the final exit saves your completed campaign and total time. [Release notes](CHANGELOG.md) · [All downloads](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest)
 

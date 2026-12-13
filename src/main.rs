@@ -4,6 +4,8 @@ mod combat;
 mod enemy_ai;
 mod settings;
 mod update_notes;
+#[cfg(unix)]
+mod unix_update;
 mod changelog;
 mod file_store;
 mod profile_store;
@@ -90,9 +92,15 @@ fn play(start:Option<Chapter>)->Result<(),String> {
             return Err(failure.to_string());
         }
     };
+    #[cfg(unix)]
+    let channel=path.as_ref().ok().and_then(|path| path.parent()).and_then(unix_update::prepare);
     desktop::detach_console();
     let mut win=desktop::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
+    #[cfg(unix)]
+    if let Some(channel)=channel {
+        if !unix_update::startup(channel,&mut win,&mut frame) {return Ok(());}
+    }
     if !update_notes::show_pending(&mut win,&mut frame) { return Ok(()); }
     let mut direct=start.map(|chapter|Start::Practice(chapter,None));
     let maps=Chapter::all().map(Chapter::layout).collect::<Vec<_>>();
@@ -269,6 +277,13 @@ fn save_checkpoint(path:&std::io::Result<std::path::PathBuf>,checkpoint:checkpoi
     false
 }
 fn main() -> Result<(), String> {
+    #[cfg(unix)]
+    if std::env::args_os().nth(1).is_some_and(|arg|arg=="--check-installed-version") {
+        return if option_env!("ANTHILL_DESKTOP_UPDATES")==Some("1")
+            && std::env::args_os().nth(2).is_some_and(|tag|tag==concat!("v",env!("CARGO_PKG_VERSION"))) {
+            Ok(())
+        } else {Err("Unexpected installed version".into())};
+    }
     if std::env::args_os().nth(1).is_some_and(|arg|arg=="--offer-update") {
         let title=std::env::var("ANTHILL_OFFER_VERSION").ok().filter(|s|s.len()<=64)
             .ok_or("Missing update version")?;

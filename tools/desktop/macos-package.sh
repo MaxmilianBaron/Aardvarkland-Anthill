@@ -39,3 +39,4 @@ ditto "$tmp/mounted/Aardvarkland Anthill.app" "$tmp/Installed.app"
 hdiutil detach -quiet "$tmp/mounted"
 codesign --verify --strict "$tmp/Installed.app"
 "$tmp/Installed.app/Contents/MacOS/aardvarkland" --check-combat
+if [ -n "${4:-}" ]; then cp "$tmp/Installed.app/Contents/MacOS/aardvarkland" "$4"; fi

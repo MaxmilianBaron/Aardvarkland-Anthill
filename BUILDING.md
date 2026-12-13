@@ -67,8 +67,16 @@ cargo build --release --locked --offline --bin aardvarkland
 
 The Linux build uses X11 (including XWayland) and the default ALSA PCM device. The release workflow tests the game, installs its DEB, and builds the equivalent RPM and portable package. The per-user installer is selected explicitly with `--portable` or automatically on distributions without a supported native package manager. Profiles are stored under `$XDG_DATA_HOME/aardvarkland-anthill` or `~/.local/share/aardvarkland-anthill`.
 
+## Signed Linux and macOS updates
+
+The release builds set ANTHILL_DESKTOP_UPDATES=1 at compile time. Local source builds, command-line diagnostics and isolated save profiles do not request updates. Each architecture uses a signed manifest with the version, SHA-256 digests of the archive and executable, and release notes. The public verification key is shared with the Windows launcher.
+
+The Linux updater extracts only the game executable from the matching tar archive. macOS mounts the verified disk image read-only, copies the app and checks its code signature. Both keep up to two builds in the profile's updates directory, outside the system installation. At startup the game verifies the signature and executable before starting a newer build. Removing the updates directory while the game is closed restores the system installation without removing saves.
+
 ## macOS
 
 Install Rust and the Xcode Command Line Tools, then run the same Cargo command as on Linux. The Cocoa window and Core Audio output use system frameworks. On an Intel Mac set `MACOSX_DEPLOYMENT_TARGET=10.13` when building for the release baseline. For Apple Silicon set it to `11.0`.
 
 The desktop workflow tests each native executable on its own processor, combines the two slices with `lipo`, ad-hoc signs the app and verifies a copy installed from the mounted DMG. The profile lives in `~/Library/Application Support/Aardvarkland`. The `AARDVARKLAND_SAVE_DIR` override works on every platform for isolated tests.
+
+Use PowerShell 7 and `tools/sign-update.ps1` with `-Architecture` set to `linux-x64`, `linux-x86`, `linux-arm64`, `linux-armhf` or `macos`. Pass the distribution archive as `-Package` and the executable extracted from it as `-GameExecutable`. For macOS use the universal executable in the signed app. Publish both `Aardvarkland-Anthill-Update-v2-<channel>.txt` and its matching `.sig` alongside the package for each channel.

@@ -456,6 +456,32 @@ pub fn update_screen(win:&mut desktop::Window,frame:&mut [u32],subtitle:&str,not
     false
 }
 
+#[cfg(unix)]
+pub fn update_progress(frame:&mut [u32],label:&str,skip:bool,ms:u128) {
+    draw_panel(frame,"Anthill",label);
+    let step=((ms/4)%704) as i32;
+    ui_rect(frame,1,304,298,448,8,0x493026);
+    ui_rect(frame,1,304+352-(352-step).abs(),298,96,8,0xffcf8f);
+    ui_center(frame,1,528,455,if skip {"Esc - Skip"} else {"Checking files before restart"},2,0xe4c3a7);
+}
+
+#[cfg(unix)]
+pub fn update_failure(win:&mut desktop::Window,frame:&mut [u32])->bool {
+    draw_panel(frame,"Update paused","The installed game is still available");
+    ui_center(frame,1,528,276,"Could not install this update.",2,0xe4c3a7);
+    ui_center(frame,1,528,310,"Try again next time you start Anthill.",2,0xe4c3a7);
+    ui_center(frame,1,528,455,"Space - Continue",2,0xffcf8f);
+    let mut pacer=desktop::FramePacer::new();
+    while win.poll() {
+        if win.pressed(32) || win.pressed(13) || win.pressed(27) || win.primary_click_in_frame().is_some() {
+            return true;
+        }
+        win.present(frame,WIDTH,HEIGHT);
+        pacer.wait();
+    }
+    false
+}
+
 pub fn preview_update()->Result<(),String> {
     let mut frame=vec![0;WIDTH*HEIGHT];
     let sample=changelog::notes(include_str!("../CHANGELOG.md"),[0,1,14],[0,1,15]);

@@ -34,7 +34,7 @@ Maintainer: Aardvarkland <281639680+MaxmilianBaron@users.noreply.github.com>
 Description: Aardvarkland Anthill single-player retro FPS
 Section: games
 Priority: optional
-Depends: libc6 (>= 2.31), libx11-6, libasound2 | libasound2t64
+Depends: libc6 (>= 2.31), libx11-6, libasound2 | libasound2t64, curl, ca-certificates, openssl, tar, gzip
 EOF
 dpkg-deb --build --root-owner-group "$root" "$out/Anthill-Linux-$arch.deb"
 # rpmbuild generates the shared-library dependencies from the native executable.
@@ -45,8 +45,9 @@ Version: $version
 Release: 1
 Summary: Aardvarkland Anthill single-player retro FPS
 License: LicenseRef-Aardvarkland
+Requires: /usr/bin/curl, /usr/bin/openssl, /usr/bin/tar, gzip, ca-certificates
 %description
-Explore four maps beneath Aardvarkland.
+Explore seven maps beneath Libertaria.
 %install
 mkdir -p %{buildroot}
 cp -a "$root/usr" %{buildroot}/usr
