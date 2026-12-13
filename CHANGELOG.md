@@ -1,3 +1,15 @@
+## v0.2.0
+
+- Take a new route through all seven maps of Ancient Burrow. Elara’s Lost Survey now follows Whispering Roots in the main campaign. Follow the beacon trail to The Echo Relay and open shortcuts with the seed and crystal.
+- Start with your tongue and pick up the Resonator in the first room. Fit the frame of the Riveter in The Amber Run and stamp your first six rivets. In Whispering Roots, power all six contacts to finish the Repeater.
+- Cast your first vest in The Molting Works. Time the quench to earn a repair plate. Each workshop has its own instruments, work orders and progress display.
+- Triangulate Elara’s signal to upgrade the Repeater, tune the transmitter for a Resonator lens and balance the tanks in The Signal Vault for a Riveter guide.
+- Look for ammunition in supply rooms. The Riveter and Repeater now come exclusively from workshops. The HUD shows only equipment you own, and the exit warns you about unfinished work.
+- Ants reposition when blocked and account for sideways movement. Watch the ground for staggered reinforcements after taking the core. The Flood Regent now has 500 HP.
+- See all three ranged weapons with new first-person artwork and animations. Explore reworked lighting, landmarks and supply rooms to an updated metal soundtrack and new effects.
+- Choose Fast, Full or Fine scene detail. The renderer shares work across CPU cores and smooths distant surfaces. Fine renders two horizontal samples for each output pixel.
+- Keep your campaign progress and backpack from v0.1.26. Map selection respects the weapons already earned in earlier workshops.
+
 ## v0.1.26
 
 - Military backpacks double your ammunition capacity from 200 to 400 Cells and from 50 to 100 Rivets on the first pickup. Every pack also supplies 24 Cells and 8 Rivets.

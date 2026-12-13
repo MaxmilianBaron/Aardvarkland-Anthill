@@ -1,7 +1,7 @@
 mod encounters;
 
 use super::audio::{AntSound, AntVoice, Sound};
-use super::combat::{absorb_damage, death_slime, Acid, REGENT_ACID_DAMAGE, PLAYER_HURT_TIME, PORTRAIT_HURT_TIME};
+use super::combat::{death_slime, Acid, REGENT_ACID_DAMAGE, PLAYER_HURT_TIME, PORTRAIT_HURT_TIME};
 #[cfg(test)]
 use super::maps::Activation;
 use super::world::{
@@ -27,8 +27,9 @@ pub(super) const BURROW_WARNING_TIME: f32 = 0.42;
 pub(super) const BURROW_CLIMB_TIME: f32 = 1.24;
 pub(super) const EMERGENCE_TIME: f32 = BURROW_WARNING_TIME + BURROW_CLIMB_TIME;
 pub(super) const BURROW_INTERVAL: f32 = EMERGENCE_TIME + 0.75;
-const SIGHT_RANGE: f32 = 12.0;
-pub(super) const ENCOUNTER_INTERVAL: f32 = 0.75;
+const WORKER_WALK_SPEED:f32=3.40;
+const SIGHT_RANGE: f32 = 15.0;
+pub(super) const ENCOUNTER_INTERVAL: f32 = 0.46;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EnemyTactics {
     Pursuit,
@@ -95,7 +96,7 @@ impl Ant {
                 AntKind::Worker => WORKER_HP,
                 AntKind::Guard | AntKind::Spitter => GUARD_HP,
                 AntKind::Warden => tougher(90),
-                AntKind::Regent => tougher(232),
+                AntKind::Regent => tougher(400),
             },
             windup: 0.0,
             recovery: 0.0,
@@ -158,8 +159,12 @@ impl Ant {
     ) -> bool {
         let delta = point(target.x - self.pos.x, target.y - self.pos.y);
         let length = delta.x.hypot(delta.y);
-        let speed = if !self.is_worker() { 1.8 } else { 1.6 }
-            * if self.is_spitter() || self.is_regent() { 1.0 } else { 1.5 };
+        let speed = match self.kind {
+            AntKind::Worker => WORKER_WALK_SPEED,
+            AntKind::Guard | AntKind::Warden => 3.10,
+            AntKind::Spitter => 2.45,
+            AntKind::Regent => 2.55,
+        };
         let fraction = (dt * speed / length.max(0.001)).min(1.0);
         let before = self.pos;
         walk_blocked(
@@ -179,6 +184,12 @@ impl Ant {
         true
     }
 
+    fn leave_flank(&mut self) {
+        self.combat_position = None;
+        self.flank_step = None;
+        self.repath = 0.0;
+    }
+
     fn move_to_combat_position(
         &mut self,
         map: &Map,
@@ -186,11 +197,23 @@ impl Ant {
         dt: f32,
         core: bool,
         slot: usize,
-        obscured: bool,
         blocked: &impl Fn(Point, Point) -> bool,
         occupied: &impl Fn(Point) -> bool,
     ) -> bool {
-        if self.combat_position.is_none() && self.rethink == 0.0 && (obscured || !self.is_spitter()) {
+        // The player may have left the original lane. Reconsider using only the
+        // last observed position, without searching for a fresh path every tick.
+        if self.rethink == 0.0 {
+            if let Some(goal) = self.combat_position {
+                let range = distance(goal, target);
+                let useful = if self.is_spitter() { 1.8..8.25 } else { 0.8..3.25 };
+                if !useful.contains(&range) || !visible(map,goal,target,core) || occupied(goal) {
+                    self.leave_flank();
+                } else {
+                    self.rethink = 0.4;
+                }
+            }
+        }
+        if self.combat_position.is_none() && self.rethink == 0.0 {
             self.combat_position = combat_position(map, self.pos, target, core, self.is_spitter(), slot,occupied);
             self.rethink = 1.20;
             self.flank_step = None;
@@ -200,8 +223,7 @@ impl Ant {
             return false;
         };
         if distance(self.pos, destination) < 0.20 {
-            self.combat_position = None;
-            self.flank_step = None;
+            self.leave_flank();
             self.rethink = 1.35;
             return false;
         }
@@ -252,6 +274,30 @@ fn next_open_step(map:&Map,from:Point,target:Point,core:bool,blocked:&impl Fn(Po
     None
 }
 
+// Commit to a point at the start of the tell. Only lead visible lateral movement,
+// never a hidden destination or a runner who has already changed direction.
+fn spit_aim(map: &Map, from: Point, player: Point, velocity: Point, core: bool) -> Point {
+    let d = distance(from, player).max(0.01);
+    let tangent = point((from.y - player.y) / d, (player.x - from.x) / d);
+    let lateral = velocity.x * tangent.x + velocity.y * tangent.y;
+    let lead = (lateral * 0.19).clamp(-0.74, 0.74);
+    let aim = point(player.x + tangent.x * lead, player.y + tangent.y * lead);
+    if lead.abs() > 0.08 && crate::clear(map, aim, core) && map.legal_step(player, aim)
+        && visible(map, from, aim, core) && visible(map, player, aim, core)
+    { aim } else { player }
+}
+
+fn blocks_volley(from: Point, target: Point, ally: &Ant) -> bool {
+    if ally.emergence > 0.0 { return false; }
+    let dx = target.x - from.x;
+    let dy = target.y - from.y;
+    let ax = ally.pos.x - from.x;
+    let ay = ally.pos.y - from.y;
+    let along = ax * dx + ay * dy;
+    let length2 = dx * dx + dy * dy;
+    along > 0.0 && along < length2 && (ax * dy - ay * dx).powi(2) < (ally.radius() + 0.09).powi(2) * length2
+}
+
 fn combat_position(
     map: &Map,
     from: Point,
@@ -296,7 +342,7 @@ fn combat_position(
             continue;
         }
         for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-            if solid(map, nx, ny, core) || (map.floor_at(x, y) - map.floor_at(nx, ny)).abs() > 0.235
+            if solid(map, nx, ny, core) || !map.legal_step(candidate,point(nx as f32 + 0.5,ny as f32 + 0.5))
             {
                 continue;
             }
@@ -360,11 +406,82 @@ mod tests {
         assert!(game.ants[0].alerted && game.ants[1].dormant);
         assert_eq!(game.ants[1].last_seen,Some(game.pos));
         assert_eq!(game.ants[2].last_seen,None);
-        for _ in 0..(ENCOUNTER_INTERVAL*60.0) as usize {game.tick_enemies(&map,STEP);}
+        for _ in 0..(ENCOUNTER_INTERVAL/STEP).ceil() as usize {game.tick_enemies(&map,STEP);}
         assert!(game.ants[1].alerted && game.ants[2].dormant);
         game.core=true;
         game.hear_player(&map,10);
         assert_eq!(game.ants[2].last_seen,Some(game.pos));
+    }
+
+    #[test]
+    fn moving_targets_can_dodge_a_locked_volley_and_walls_limit_the_lead() {
+        let mut map = test_rooms();
+        let shooter = point(4.5, 6.5);
+        let player = point(10.5, 6.5);
+        let aim = spit_aim(&map, shooter, player, point(0., 5.), false);
+        assert!(aim.y > 7.0 && aim.y < 7.3);
+        assert_eq!(spit_aim(&map, shooter, player, point(5., 0.), false), player);
+        map[7][10] = b'#';
+        assert_eq!(spit_aim(&map, shooter, player, point(0., 5.), false), player);
+    }
+
+    #[test]
+    fn screened_spitter_changes_lane_and_yields_after_its_volley() {
+        let map = test_rooms();
+        let mut g = Chapter::FOUNDRY.begin(None);
+        for ant in &mut g.ants { ant.hp = 0; }
+        g.pos = point(11.5, 6.5);
+        g.ants[0] = Ant::new(point(5.5, 6.5), AntKind::Spitter);
+        g.ants[1] = Ant::new(point(8.5, 6.5), AntKind::Guard);
+        g.active_ants[..2].fill(true);
+        g.tick_enemies(&map, STEP);
+        assert!(g.ants[0].spit_target.is_none() && g.ants[0].combat_position.is_some());
+        g.ants[1].hp = 0;
+        g.ants[0].pos = point(9., 6.5);
+        g.ants[0].attack_cd = 1.;
+        g.ants[0].recovery = 0.8;
+        g.tick_enemies(&map, STEP);
+        assert!(g.ants[0].pos.x < 9. && g.ants[0].moving);
+    }
+
+    #[test]
+    fn waiting_spitter_takes_a_side_lane_then_commits_to_its_tell() {
+        let map = test_rooms();
+        let mut game = Chapter::FOUNDRY.begin(None);
+        for ant in &mut game.ants { ant.hp=0; }
+        game.pos=point(10.5,6.5);
+        for (i,y) in [5.5,7.5].into_iter().enumerate() {
+            game.ants[i]=Ant::new(point(5.5,y),AntKind::Spitter);
+            game.active_ants[i]=true;
+        }
+        game.tick_enemies(&map,STEP);
+        assert_eq!(game.ants[0].spit_target,Some(game.pos));
+        assert!(game.ants[1].moving && game.ants[1].combat_position.is_some());
+        assert_eq!(game.ants[1].spit_target,None);
+        let initial=game.pos;
+        game.pos.y=7.5;
+        game.tick_enemies(&map,STEP);
+        assert_eq!(game.ants[0].spit_target,Some(initial));
+        game.spit_cd=0.0;
+        game.tick_enemies(&map,STEP);
+        assert_eq!(game.ants[1].spit_target,Some(game.pos));
+        assert!(game.ants[1].combat_position.is_none() && !game.ants[1].moving);
+    }
+
+    #[test]
+    fn a_close_encounter_supersedes_a_stale_detour() {
+        let map = test_rooms();
+        let mut game = Chapter::FOUNDRY.begin(None);
+        for ant in &mut game.ants { ant.hp=0; }
+        game.pos=point(6.5,6.5);
+        game.ants[0]=Ant::new(point(7.5,6.5), AntKind::Worker);
+        game.active_ants[0]=true;
+        game.ants[0].combat_position=Some(point(11.5,5.5));
+        game.ants[0].flank_step=Some(point(8.5,6.5));
+        game.tick_enemies(&map,STEP);
+        let ant=&game.ants[0];
+        assert!(ant.windup>0.0 && !ant.moving);
+        assert!(ant.combat_position.is_none() && ant.flank_step.is_none());
     }
 
     #[test]
@@ -387,7 +504,7 @@ mod tests {
         let boss=g.ants.iter().position(|ant|ant.is_regent()).unwrap();
         for (i,ant) in g.ants.iter_mut().enumerate() {if i!=boss {ant.hp=0;}}
         let pos=point(6.5,6.5);
-        assert_eq!(g.ants[boss].hp,290);
+        assert_eq!(g.ants[boss].hp,500);
         assert!(g.ants[boss].patrol);
         g.ants[boss].pos=pos;
         g.ants[boss].dormant=false;
@@ -451,7 +568,7 @@ mod tests {
         assert_ne!(next.y,start.y);
         let mut ant=Ant::new(start, AntKind::Worker);
         assert!(ant.step_toward(&map,next,STEP,false,&blocked));
-        assert!(distance(start,ant.pos)<=2.4*STEP+0.0001);
+        assert!(distance(start,ant.pos)<=WORKER_WALK_SPEED*STEP+0.0001);
     }
 
     #[test]
@@ -488,12 +605,12 @@ mod tests {
         game.angle=0.0;
         let mut last_wake=None;
         let mut woken=0;
-        for frame in 0..120 {
+        for frame in 0_usize..120 {
             game.step_player(&map,InputFrame{forward:1.0,sprint:true,..InputFrame::default()});
             let awake=patrols.iter().filter(|&&index|!game.ants[index].dormant).count();
             if awake>woken {
                 assert_eq!(awake,woken+1);
-                assert!(last_wake.is_none_or(|last|frame-last>=45));
+                assert!(last_wake.is_none_or(|last|frame-last>=(ENCOUNTER_INTERVAL/STEP).ceil() as usize));
                 last_wake=Some(frame);
                 woken=awake;
             }
@@ -707,8 +824,8 @@ impl Game {
                     } else {
                         WORKER_BITE
                     };
-                    let damage=if ant.patrol && !ant.is_regent() { (damage/3).max(1) } else { damage };
-                    absorb_damage(&mut self.loadout.hp, &mut self.loadout.armor, damage);
+                    let damage=if ant.patrol && !ant.is_regent() { (damage/2).max(1) } else { damage };
+                    self.loadout.absorb_hit(damage);
                     self.hurt = PLAYER_HURT_TIME;
                     self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side =
@@ -756,8 +873,18 @@ impl Game {
                             .get_or_insert(Sound::Ant(AntSound::Snap, ant.voice()));
                     }
                 }
+            } else if tactical && ant.is_spitter() && sight && ant.recovery > 0.0
+                && ant.flinch == 0.0 && ant.attack_cd > 0.0 && d < 3.2 {
+                // Yield the front line after spitting. Keep facing the player and
+                // use the regular walk collision rules, even near stairs and gates.
+                let away = point(ant.pos.x - player.x, ant.pos.y - player.y);
+                let side = if i % 2 == 0 { 0.65 } else { -0.65 };
+                let escape = point(ant.pos.x + away.x - side * away.y, ant.pos.y + away.y + side * away.x);
+                ant.step_toward(map, escape, dt * 0.74, self.core, &block);
+                ant.heading = (player.y - ant.pos.y).atan2(player.x - ant.pos.x);
             } else if ant.recovery <= 0.0 {
                 if ant.is_regent() && sight && (3.3..6.3).contains(&d) && ant.attack_cd==0.0 {
+                    ant.leave_flank();
                     ant.heading=(self.pos.y-ant.pos.y).atan2(self.pos.x-ant.pos.x);
                     ant.spit_target=Some(self.pos);
                     ant.windup=REGENT_VOLLEY_WINDUP;
@@ -766,6 +893,7 @@ impl Game {
                     continue;
                 }
                 if ant.has_shell() && sight && d < 3.25 && ant.attack_cd == 0.0 {
+                    ant.leave_flank();
                     ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
                     ant.windup = if ant.is_regent() { REGENT_LUNGE_WINDUP } else { 0.76 * ATTACK_TIME_FACTOR };
                     self.ant_sound
@@ -776,25 +904,30 @@ impl Game {
                     let Some(target) = ant.last_seen else {
                         continue;
                     };
-                    let at_spit_range = ant.is_spitter() && sight && (2.0..6.0).contains(&d);
-                    if !sight || ant.combat_position.is_some() || (!ant.is_spitter() && d > 2.65) {
-                        if ant
-                            .move_to_combat_position(map, target, dt, self.core, i, !sight, &block,&occupied)
-                        {
-                            continue;
-                        }
-                    }
-                    if at_spit_range {
-                        if ant.attack_cd == 0.0 && self.spit_cd == 0.0 {
-                            ant.heading = (self.pos.y - ant.pos.y).atan2(self.pos.x - ant.pos.x);
-                            ant.spit_target = Some(self.pos);
-                            ant.windup = 0.79 * ATTACK_TIME_FACTOR;
-                            self.spit_cd = SPIT_INTERVAL;
-                            self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, ant.voice()));
-                        }
+                    let at_spit_range = ant.is_spitter() && sight && (1.8..8.25).contains(&d);
+                    // A shared volley timer staggers attacks, not movement. A second
+                    // spitter can find another lane while the first one winds up.
+                    let clear_aim = (at_spit_range && ant.attack_cd == 0.0 && self.spit_cd == 0.0)
+                        .then(|| spit_aim(map, ant.pos, target, self.velocity, self.core))
+                        .filter(|&aim| !allies().any(|(ally,_)| blocks_volley(ant.pos, aim, ally)));
+                    if let Some(aim) = clear_aim {
+                        ant.leave_flank();
+                        ant.heading = (aim.y - ant.pos.y).atan2(aim.x - ant.pos.x);
+                        ant.spit_target = Some(aim);
+                        ant.windup = 0.79 * ATTACK_TIME_FACTOR;
+                        self.spit_cd = SPIT_INTERVAL;
+                        self.ant_sound = Some(Sound::Ant(AntSound::SpitWindup, ant.voice()));
                         continue;
                     }
-                    if sight && d < 2.0 && ant.attack_cd > 0.0 {
+                    if sight && d < 2.0 && !at_spit_range {
+                        ant.leave_flank();
+                    } else if (!sight || ant.combat_position.is_some() || at_spit_range
+                        || (!ant.is_spitter() && d > 2.65))
+                        && ant.move_to_combat_position(map, target, dt, self.core, i, &block, &occupied)
+                    {
+                        continue;
+                    }
+                    if at_spit_range || (sight && d < 2.0 && ant.attack_cd > 0.0) {
                         continue;
                     }
                 }

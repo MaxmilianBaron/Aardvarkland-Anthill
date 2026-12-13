@@ -16,14 +16,27 @@ fn sample(tile: usize, u: f32, v: f32) -> u32 {
     )
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool) -> u32 {
+pub(crate) fn plane(x: f32, y: f32, roof: bool, depth: f32) -> u32 {
     let repeat = |value: f32| {
         let period = (value * 0.62).rem_euclid(2.0);
         period.min(2.0 - period)
     };
+    if !crate::linear_campaign::reference_fixtures() {
+        // The same exposed root crosses the path, arches overhead, and meets the seed.
+        let ((ax,ay),(bx,by))=(crate::linear_campaign::ROOT_TRAIL_START,crate::linear_campaign::ROOT_TRAIL_END);
+        let progress=(y-(ay as f32+0.5))/(by as f32-ay as f32);
+        if (0.0..=1.0).contains(&progress) {
+            let axis=ax as f32+0.5+(bx as f32-ax as f32)*progress;
+            let overhead=(0.24..0.74).contains(&progress);
+            if roof==overhead && (x-axis).abs()<0.94 {
+                return sample(1, ((x-axis+0.94)/1.88).clamp(0.0,1.0), repeat(y));
+            }
+        }
+        return crate::ancient_burrow::paving(crate::Chapter::ROOTS,x,y,roof,depth);
+    }
     let ancestor_gallery=(48.0..63.0).contains(&x) && y<10.0;
     if !roof && ancestor_gallery { sample(2,repeat(x),repeat(y)) }
-    else { crate::ancient_burrow::paving(crate::Chapter::ROOTS,x,y,roof) }
+    else { crate::ancient_burrow::paving(crate::Chapter::ROOTS,x,y,roof,depth) }
 }
 
 pub(crate) fn wall(u: f32, v: f32, scar: bool) -> u32 {

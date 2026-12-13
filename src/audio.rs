@@ -16,7 +16,7 @@ use crate::burrow::hearth::door;
 
 pub const RATE: usize=22_050;
 #[derive(Clone,Copy,PartialEq,Eq)]
-pub enum Sound { Click, Lash, Pulse, Mechanism, HearthStoneDoor, RivetShot, RivetRack, Aardvark(bool), Ant(AntSound,AntVoice), SurveyTone(u8), Burrow, RepeatShot, RegentWindup }
+pub enum Sound { Click, Lash, Pulse, Mechanism, HearthStoneDoor, RivetShot, RivetRack, Aardvark(bool), Ant(AntSound,AntVoice), SurveyTone(u8), Burrow, RepeatShot, RegentWindup, Quench }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum AntSound { Alert, Windup, Snap, Hurt, Death, Spit, SpitWindup }
@@ -32,7 +32,7 @@ impl AntSound {
     const ALL: [Self;7]=[Self::Alert,Self::Windup,Self::Snap,Self::Hurt,Self::Death,Self::Spit,Self::SpitWindup];
 }
 
-const ANT_CLIP_BASE: usize=15;
+const ANT_CLIP_BASE: usize=16;
 
 impl Sound {
     fn is_priority_cue(self) -> bool {
@@ -47,7 +47,7 @@ impl Sound {
             Self::Aardvark(dead)=>6+usize::from(dead),
             Self::Burrow=>8,Self::RepeatShot=>9,Self::RegentWindup=>10,
             Self::SurveyTone(index)=>11+usize::from(index.min(2)),
-            Self::HearthStoneDoor=>14,
+            Self::HearthStoneDoor=>14, Self::Quench=>15,
             Self::Ant(cue,voice)=>ANT_CLIP_BASE+cue as usize*AntVoice::ALL.len()+voice as usize,
         }
     }
@@ -75,7 +75,7 @@ pub fn wave(samples:&[i16])->Vec<u8> {
 fn synth(sound:Sound)->Vec<i16> {
     let seconds=match sound {
         Sound::Click=>0.20,Sound::Lash=>0.29,Sound::Pulse=>0.31,Sound::Mechanism=>0.99,Sound::RivetShot=>0.45,Sound::RivetRack=>0.36,
-        Sound::HearthStoneDoor=>door::DURATION+0.16,
+        Sound::HearthStoneDoor=>door::DURATION+0.16, Sound::Quench=>0.92,
         Sound::Aardvark(false)=>0.40,Sound::Aardvark(true)=>0.83,Sound::SurveyTone(_)=>0.78,Sound::Burrow=>0.62,Sound::RepeatShot=>0.155,Sound::RegentWindup=>0.98,
         Sound::Ant(AntSound::Alert,_)=>0.54,Sound::Ant(AntSound::Windup,_)=>0.39,
         Sound::Ant(AntSound::Snap,_)=>0.19,Sound::Ant(AntSound::Hurt,_)=>0.25,
@@ -113,6 +113,11 @@ fn synth(sound:Sound)->Vec<i16> {
                 let receiver=(grain*0.17+tone(248.0,-80.0)*0.12)*ring(0.091,74.0);
                 discharge+body+coil+receiver
             },
+            Sound::Quench => {
+                let valve = (tone(182.0,-54.0)*0.45 + bass*0.52)*ring(0.0,30.0);
+                let steam = (grain-smooth)*0.53 + rasp*0.30;
+                valve + steam*(1.0-(-t*28.0).exp())*(-t*5.0).exp()
+            }
             Sound::Mechanism => {
                 let travel=((t-0.045)/0.82).clamp(0.0,1.0);
                 let motion=(std::f32::consts::PI*travel).sin();
@@ -145,13 +150,14 @@ fn synth(sound:Sound)->Vec<i16> {
                 let body=(tone(67.0,-45.0)*0.76+tone(101.0,-71.0)*0.24+bass*1.75)*ring(0.0,10.5);
                 let chamber=(rasp*0.29+tone(191.0,-44.0)*0.16)*ring(0.042,36.0);
                 let bounce=(bass*0.72+rasp*0.23)*ring(0.113,27.0);
-                blast+body+chamber+bounce
+                let wall_return=(rasp*0.13+bass*0.32)*ring(0.158,18.0);
+                blast+body+chamber+bounce+wall_return
             },
             Sound::RivetRack => {
                 let slide=(t*56.0).min(1.0)*ring(0.0,12.0);
-                let latch=(rasp*0.38+bass*1.08+tone(119.0,-62.0)*0.24)*ring(0.093,57.0);
-                let forward=(rasp*0.43+tone(155.0,-85.0)*0.13)*ring(0.19,42.0);
-                let lock=(grain*0.25+bass*1.13+tone(98.0,-29.0)*0.26)*ring(0.262,64.0);
+                let latch=(rasp*0.38+bass*1.08+tone(119.0,-62.0)*0.24)*ring(crate::weapon_animation::CATCH,57.0);
+                let forward=(rasp*0.43+tone(155.0,-85.0)*0.13)*ring(crate::weapon_animation::RETURN,42.0);
+                let lock=(grain*0.25+bass*1.13+tone(98.0,-29.0)*0.26)*ring(crate::weapon_animation::LOCK,64.0);
                 (rasp*0.66+bass*0.46)*slide+latch+forward+lock
             }
             Sound::RegentWindup => {
@@ -171,7 +177,8 @@ fn synth(sound:Sound)->Vec<i16> {
                 let first_crack = (rasp * 0.75 + grain * 0.22) * ring(0.055, 61.0);
                 let second_crack = (rasp * 0.63 + grain * 0.15) * ring(0.175, 47.0);
                 let rumble = (bass * 1.5 + tone(84.0, -72.0) * 0.20) * scrape * ring(0.0, 4.5);
-                rasp * scrape * 0.42 + first_crack + second_crack + rumble
+                let falling_grit=(grain*0.16+rasp*0.17)*ring(0.29,13.0);
+                rasp * scrape * 0.42 + first_crack + second_crack + rumble + falling_grit
             }
             Sound::SurveyTone(index) => {
                 let hz=[196.0,246.94,329.63][usize::from(index.min(2))];
@@ -375,8 +382,7 @@ pub fn render_timeline(length: usize, music_track: Track, events: impl IntoItera
 }
 
 /// Render the rest interaction through the live mixer, with times in audio samples.
-#[cfg(test)]
-fn render_rest_preview(track: Track, length: usize, sit_at: usize, stand_at: usize,
+pub fn render_rest_preview(track: Track, length: usize, sit_at: usize, stand_at: usize,
     events: impl IntoIterator<Item = (usize, Sound)>) -> Vec<i16> {
     let score = music::samples(track);
     let mut mix = RestMix::new();
@@ -430,7 +436,7 @@ const FRAMES:usize=384;
 const BLOCKS:usize=4;
 fn playback(receiver:std::sync::mpsc::Receiver<Sound>) {
     use std::{sync::mpsc::RecvTimeoutError,time::{Duration,Instant}};
-    for sound in [Sound::Click,Sound::Lash,Sound::Pulse,Sound::Mechanism,Sound::HearthStoneDoor,
+    for sound in [Sound::Click,Sound::Lash,Sound::Pulse,Sound::Mechanism,Sound::Quench,Sound::HearthStoneDoor,
                   Sound::RivetShot,Sound::RivetRack,Sound::RepeatShot,Sound::Aardvark(false),Sound::Aardvark(true),
                   Sound::Burrow,Sound::RegentWindup] {
         samples(sound);

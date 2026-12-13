@@ -23,6 +23,10 @@ pub const SAP_PANEL: (usize, usize) = (23, 16);
 pub const SURVEY_PANEL: (usize, usize) = (39, 59);
 pub const BONUS_PANEL: (usize, usize) = (71, 28);
 pub const LOST_SURVEY_PANEL: (usize, usize) = (82, 27);
+
+pub fn is_survey_exit(tile: (usize, usize)) -> bool {
+    linear_campaign::reference_fixtures() && (tile == LOST_SURVEY_PANEL || tile == forward_route::SURVEY_BRANCH)
+}
 pub const LOST_SURVEY_SECRET: usize = Secret::index_of_material(SECRETS, GLOWHEART_VAULT_MATERIAL);
 const GLOWHEART_VAULT_MATERIAL: u8 = b'4';
 pub const SURVEY_ENTRANCE: Point = point(81.5, 27.5);
@@ -31,7 +35,15 @@ pub const SAP_CELLS: Point = point(18.5, 16.5);
 pub const SURVEY_RIVETS: Point = point(43.5, 60.5);
 pub const BONUS_ARMOR: Point = point(77.5, 27.5);
 pub const BONUS_AID: Point = point(78.5, 29.5);
+pub const SECRET_APPROACH: [Point; 4] = [
+    point(13.45, 32.5),
+    point(24.45, 16.5),
+    point(38.45, 59.5),
+    point(70.45, 28.5),
+];
 pub const LEVER: (usize, usize) = (28, 54);
+pub const LEVER_APPROACH: Point = point(29.5, 54.5);
+pub const EXIT_LANDING: Point = point(20.5, 60.5);
 const EXIT_GATES: &[(usize, usize)] = &[(28, 55), (28, 56), (28, 57), (28, 58)];
 
 const SECRETS: &[Secret] = &[
@@ -110,6 +122,9 @@ const fn supplies() -> [Pickup; SUPPLY_COUNT] {
 
 pub const SUPPLIES: &[Pickup] = &supplies();
 
+pub fn layout() -> Map {
+    Chapter::ROOTS.layout()
+}
 
 const SPAWNS: &[Spawn] = &[
     Spawn::worker(point(64.5, 60.5), Always),
@@ -204,7 +219,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::spitter(point(61.5, 75.5), Nearby),
     Spawn::guard(point(64.5, 74.5), Nearby),
     Spawn::spitter(point(68.5, 75.5), Nearby),
-    Spawn::spitter(point(69.5, 78.5), Nearby),
+    Spawn::spitter(point(70.5, 76.5), Nearby),
     Spawn::spitter(point(57.5, 82.5), Nearby),
     Spawn::worker(point(60.5, 82.5), Nearby),
     Spawn::spitter(point(64.5, 81.5), Nearby),
@@ -288,9 +303,9 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     carry_min_cells: 0,
     radio: Some(radio),
     enemy_tactics: EnemyTactics::Tactical,
-    spawns: SPAWNS,
+    spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Roots).count() }>(Chapter::Roots, SPAWNS),
     waves: &[],
-    pickups: SUPPLIES,
+    pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Roots).supply_count() }>(Chapter::Roots, SUPPLIES),
     exit: Exit {
         door: Door::sliding(LEVER, EXIT_GATES, b'F'), lever: true,
         requires: Objective,
@@ -314,7 +329,7 @@ fn radio(g:&Game)->Option<RadioCue> {
             ("SABLE","THE SEED OPENS THE SHORTCUT BACK TO THE COUNCIL TREE.")]);
     }
     transmission(g.time,&[("CELINE","ELARA WENT BACK TO SURVEY. SHE NEVER CAME HOME."),
-        ("SABLE","LOOK FOR THE COUNCIL TREE CARVING AT THE FORK.")])
+        ("SABLE","AT THE COUNCIL TREE, TAKE THE NURSERY PATH.")])
 }
 
 fn loadout(g: &mut Game) {

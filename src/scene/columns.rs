@@ -3,7 +3,7 @@ use super::materials::{Plane, Wall, WallFace};
 
 #[derive(Clone, Copy)]
 struct Ray {
-    x: usize,
+    x: f32,
     cy: f32,
     dx: f32,
     dy: f32,
@@ -12,7 +12,6 @@ struct Ray {
     focal: f32,
     eye: f32,
     ray_length: f32,
-    fire_level: u32,
     shade: fn(u32, Point, f32, bool) -> u32,
 }
 
@@ -27,15 +26,13 @@ impl Ray {
 }
 
 impl Scene {
-    pub(super) fn draw_ray(&self, x: usize, column: &mut [u32], depth: &mut [f32; RAY_HEIGHT]) -> f32 {
+    pub(super) fn draw_ray(&self, x: f32, column: &mut [u32], depth: &mut [f32; RAY_HEIGHT]) -> f32 {
         let (cx, cy, dx, dy, focal) = (self.cx, self.cy, self.dx, self.dy, self.focal);
-        let u = (x as f32 - cx) / focal;
+        let u = (x - cx) / focal;
         let (rx, ry) = (dx - dy * u, dy + dx * u);
         let eye = self.floor + 0.56;
-        let fire_time = if self.chapter == Chapter::BURROW { self.hearth_time } else { self.time };
         let ray = Ray {
             x, cy, dx, dy, rx, ry, focal, eye, ray_length: rx.hypot(ry),
-            fire_level: lighting::fire_level(fire_time),
             shade: self.chapter.definition().shade,
         };
         let column = &mut column[..self.rows];
@@ -63,9 +60,10 @@ impl Scene {
         let dark = self.dark;
         let map_definition = self.chapter.definition();
         let sectors = sectors::zones(self.chapter);
-        let lights = lighting::field(self.chapter);
-        let fire_level = ray.fire_level;
+
         let layout = sectors::plan(self.chapter);
+        let mission=(!linear_campaign::reference_fixtures()).then(||linear_campaign::mission(self.chapter));
+        let cabinet=mission.and_then(|m|m.workshop).map(|bench|bench.cabinet());
         let room = &layout.room;
         let portal = &layout.exit;
         let mut enter = 0.024;
@@ -74,7 +72,11 @@ impl Scene {
             let in_hearth=self.chapter==Chapter::BURROW && burrow::hearth::contains(tx,ty);
             let room_style=room.contains(tx,ty).then_some(room.style);
             let portal_orientation=in_portal.then_some(portal.approach.x!=portal.stand.x);
-            let room_light=lighting::at(lights,tx,ty).torchlight(self.time);
+            let room_light=self.illumination.patch(tx,ty);
+            let sector=sectors::at(sectors,tx,ty);
+            let hole=if (0..W as i32).contains(&tx) && (0..H as i32).contains(&ty) {
+                self.open_burrows[ty as usize*W+tx as usize]
+            } else {None};
             let exit=edge.distance.max(enter);
             let low=self.ground_at(tx,ty);
             let high=self.map.ceiling_at(tx,ty);
@@ -86,10 +88,18 @@ impl Scene {
                 let far=project(height,exit);
                 let first=near.min(far).ceil().max(0.0) as usize;
                 let end=near.max(far).ceil().min(hud as f32) as usize;
+                if first >= end { continue; }
                 let on_lift=map_definition.burrow_mechanisms && !is_roof
                     && (tx,ty)==(LIFT_ENTRY.0 as i32,LIFT_ENTRY.1 as i32);
-                let plane=Plane::select(self.chapter,room_style,portal_orientation,on_lift,
-                    map_definition.burrow_mechanisms && !in_hearth);
+                let desk = cabinet.filter(|c| {
+                    if is_roof { return false; }
+                    let x=tx-c.wall.0 as i32;
+                    let y=ty-c.wall.1 as i32;
+                    let (dx,dy)=(c.face.0 as i32,c.face.1 as i32);
+                    dx*x+dy*y==0 && (-2..=1).contains(&(dx*y-dy*x))
+                });
+                let plane = if let Some(c) = desk {Plane::Counter(self.chapter,c)} else {Plane::select(self.chapter,room_style,portal_orientation,on_lift,
+                    map_definition.burrow_mechanisms && !in_hearth)};
                 for y in first..end {
                     let t=(eye-height)*focal/(y as f32-cy);
                     if t>=depth[y] { continue; }
@@ -102,8 +112,8 @@ impl Scene {
                             c=sectors::surfaces::mix(c,cloth,alpha);
                         }
                     }
-                    if !is_roof && (0..W as i32).contains(&tx) && (0..H as i32).contains(&ty) {
-                        if let Some(burrow)=self.open_burrows[ty as usize*W+tx as usize] {
+                    if !is_roof {
+                        if let Some(burrow)=hole {
                             const HOLE:&[u8;128*128*4]=include_bytes!("../../assets/burrow-hole.bgra");
                             let u=(wx-burrow.x)/0.88+0.5;
                             let v=(wy-burrow.y)/0.88+0.5;
@@ -118,7 +128,6 @@ impl Scene {
                     if dark {
                         let lit=ray.shade_at(c,point(wx,wy),t,is_roof);
                         c=if in_portal {sectors::surfaces::mix(lit,c,115)} else {lit};
-                        let sector=sectors::at(sectors,tx,ty);
                         if sector>0 && !in_portal { c=sectors::surfaces::mix(c,sectors::COLORS[sector],if is_roof {13} else {22}); }
                         if map_definition.burrow_mechanisms && !is_roof && is_nursery(wx,wy) {
                             let pooled=(wx*1.7).sin()+(wy*1.23).cos()>1.05;
@@ -134,11 +143,19 @@ impl Scene {
                             }
                         }
                     }
-                    column[y]=if dark {room_light.shade(c,fire_level)} else {c};
+                    column[y]=if dark {
+                        lighting::illuminate(c,room_light.sample(wx-tx as f32,wy-ty as f32))
+                    } else {c};
                 }
             }
             let material=tile(&self.map,edge.x,edge.y);
-            let origin_front=ancient_burrow::origin_front(self.chapter,edge);
+            let next_low=self.ground_at(edge.x,edge.y);
+            let next_high=self.map.ceiling_at(edge.x,edge.y);
+            if material==b'.' && next_low==low && next_high==high && !solid(&self.view_map,edge.x,edge.y,self.core) {
+                enter=exit;
+                return;
+            }
+            let origin_front=linear_campaign::reference_fixtures() && ancient_burrow::origin_front(self.chapter,edge);
             let blocked=solid(&self.view_map,edge.x,edge.y,self.core);
             let relief = if blocked {
                 ancient_burrow::relief_on_face(self.chapter, edge, rx, ry)
@@ -151,7 +168,7 @@ impl Scene {
             let sector_mark=sectors::gate_index(material).or_else(||sectors::panel_index(material))
                 .map(|index|sectors::COLORS[index+1]);
             let face=(edge.x as usize,edge.y as usize);
-            let survey_hatch=self.survey_exit_visible && face==roots::LOST_SURVEY_PANEL;
+            let survey_hatch=self.survey_exit_visible && roots::is_survey_exit(face);
             let hidden_handle=matches!(material,b'1'..=b'4'|b'n') && map_definition.secrets.iter().any(|secret| {
                 secret.door.material==material && if secret.door.tiles.len()<=2 {secret.door.tiles.contains(&face)}
                     else {secret.door.tiles[secret.door.tiles.len()/2]==face}
@@ -161,8 +178,6 @@ impl Scene {
                 (margin<0.23).then_some(margin/0.23)
             });
             let portal_lintel=!blocked && portal.contains(edge.x,edge.y);
-            let next_low=self.ground_at(edge.x,edge.y);
-            let next_high=self.map.ceiling_at(edge.x,edge.y);
             let bars=material==b'W';
             let sill=low.max(next_low).max(if edge.x==LIFT_VIEW.0 as i32 && edge.y==LIFT_VIEW.1 as i32 {0.44} else {0.0})+0.04;
             let lintel=(sill+0.69).min(high.min(next_high));
@@ -188,7 +203,13 @@ impl Scene {
                 scene:self,edge,u,facing_u,material,depth:exit,room_style,direction:point(rx,ry),
                 full_window,hidden_handle,
             };
+            let facade = if blocked || next_high < high {
+                mission.and_then(|m| m.facades.iter().find_map(|f|
+                    f.coordinate(edge,rx,ry).map(|u| Wall::Facade(f.kind,u))))
+            } else {None};
+            let drawer=if next_low-low>0.4 {cabinet.and_then(|c|c.coordinate(edge,rx,ry))} else {None};
             let portal_wall=match material {
+                _ if facade.is_some() => facade,
                 b'?' if portal.faces_panel(edge,rx,ry)=>Some(Wall::Exit),
                 _ if origin_front=>Some(Wall::Origin),
                 _ if survey_hatch=>Some(Wall::SurveyHatch),
@@ -196,6 +217,8 @@ impl Scene {
                 _=>jamb.map(Wall::Portal),
             };
             let in_portal_wall=portal_wall.is_some();
+            let position=point(self.pos.x+rx*exit,self.pos.y+ry*exit);
+            let wall_glow=room_light.sample(position.x-tx as f32,position.y-ty as f32);
             for (low,high,lift) in bands {
                 if high-low<=0.001 { continue; }
                 // Hardware stays at reach height in galleries with a taller roof.
@@ -206,7 +229,7 @@ impl Scene {
                 let first=top.ceil().max(0.0) as usize;
                 let end=bottom.ceil().min(hud as f32) as usize;
                 let tag=if door.is_some() && lift.is_none() {b'.'} else {material};
-                let texture=portal_wall.unwrap_or_else(|| {
+                let texture=drawer.filter(|_|low==floor && !blocked).map(Wall::Cabinet).or(portal_wall).unwrap_or_else(|| {
                     if let Some((index,face))=&gate { Wall::SectorGate { index:*index, face } }
                     else if let Some((tag, u)) = relief { Wall::Relief { tag, u } }
                     else { Wall::for_tile(&surface,tag,layout) }
@@ -229,15 +252,13 @@ impl Scene {
                         continue;
                     }
                     if dark {
-                        let position=point(self.pos.x+rx*exit,self.pos.y+ry*exit);
                         let lit=ray.shade_at(color,position,exit,false);
                         color=if in_portal_wall {sectors::surfaces::mix(lit,color,174)} else {lit};
-                        let sector=sectors::at(sectors,tx,ty);
                         if sector>0 && !in_portal_wall && !matches!(material,b'@'|b'%'|b'&'|b'+'|b'='|b'*') {
                             color=sectors::surfaces::mix(color,sectors::COLORS[sector],13);
                         }
                     }
-                    column[y]=if dark {room_light.shade(color,fire_level)} else {color};
+                    column[y]=if dark {lighting::illuminate(color,wall_glow)} else {color};
                 }
             }
             enter=exit;
@@ -278,7 +299,6 @@ impl Scene {
     fn draw_props(&self, ray: Ray, column: &mut [u32], depth: &mut [f32], wall_distance: f32) {
         let Ray { x, cy, rx, ry, focal, eye, ray_length, .. } = ray;
         let hud = column.len() as i32;
-        let fire_level = ray.fire_level;
         let dark = self.dark;
         for loot in &self.props {
             let z=loot.depth;
@@ -297,7 +317,7 @@ impl Scene {
                     let q=((wx-loot.pos.x).powi(2)+(wy-loot.pos.y).powi(2))/(radius*radius);
                     if q<1.0 {
                         let c=column[y];
-                        let gain=255-(58.0*(1.0-q)) as u32;
+                        let gain=255-(96.0*(1.0-q)) as u32;
                         let dim=|shift:u32| ((c>>shift)&255)*gain/255;
                         column[y]=rgb(dim(16),dim(8),dim(0));
                     }
@@ -307,7 +327,7 @@ impl Scene {
             if z>=wall_distance { continue; }
             let scale=loot.texel_scale;
             let bounds=loot.bounds;
-            let offset=(x as f32-loot.x)/scale;
+            let offset=(x-loot.x)/scale;
             let source_x=bounds.anchor()+if loot.mirror {-offset} else {offset};
             if source_x<bounds.left as f32 || source_x>=bounds.right as f32 { continue; }
             let foot=cy+focal*height/z;
@@ -318,15 +338,19 @@ impl Scene {
             for y in first..end {
                 if z>depth[y] { continue; }
                 let sy=(((y as f32+0.5-top)/scale) as usize).min(bounds.bottom-1);
-                let i=(sy*loot.edge+source_x as usize)*4;
-                if loot.pixels[i+3]<PROP_ALPHA { continue; }
+                let i=((sy>>loot.mip_shift)*loot.edge+(source_x as usize>>loot.mip_shift))*4;
+                let a=loot.pixels[i+3];
+                if a < 40 { continue; }
                 let sample=|offset:usize| (loot.pixels[i+offset] as f32*light).min(255.0) as u32;
                 let source=rgb(sample(2),sample(1),sample(0));
-                column[y]=if dark {
+                let lit=if dark {
                     let ambient=ray.shade_at(source,loot.pos,z*0.35,false);
                     let readable=sectors::surfaces::mix(source,ambient,85);
-                    loot.room_light.shade(readable,fire_level)
+                    lighting::illuminate(readable,loot.room_glow)
                 } else {source};
+                column[y]=if a==255 {lit} else {
+                    sectors::surfaces::mix(column[y],lit,u32::from(a))
+                };
                 depth[y]=z;
             }
         }
@@ -339,10 +363,10 @@ impl Scene {
         for (drop,center,z) in &self.spray {
             let (center,z)=(*center,*z);
             let radius=(drop.size*focal/z).clamp(1.0,110.0);
-            let d=(x as f32-center).abs();
+            let d=(x-center).abs();
             if d>=radius { continue; }
             let ground=self.ground_at(drop.pos.x.floor() as i32,drop.pos.y.floor() as i32);
-            let u=(x as f32-center)/radius;
+            let u=(x-center)/radius;
             let h=radius*if drop.landed {
                 match drop.fragment {1=>0.62,2=>0.48,_=>0.51}
             } else {0.72};
@@ -404,12 +428,12 @@ impl Scene {
             let (ant_x,z,mirror)=(*ant_x,*z,*mirror);
             if z>=wall_distance { continue; }
             let ant_w=focal*(if ant.is_regent() {1.52} else if ant.has_shell() {1.30} else if !ant.is_worker() {1.18} else {0.9})/z;
-            if (x as f32-ant_x).abs()>=ant_w*0.5 { continue; }
+            if (x-ant_x).abs()>=ant_w*0.5 { continue; }
             let ant_h=ant_w*0.85*pose.height;
             let bottom=cy+focal*(self.floor+0.56-self.map.floor(ant.pos))/z;
             let baseline=87.0/88.0;
             let top=bottom-ant_h*(baseline-pose.below_ground);
-            let sx=(((x as f32-ant_x+ant_w*0.5)/ant_w*ant_w_px as f32) as usize).min(ant_w_px-1);
+            let sx=(((x-ant_x+ant_w*0.5)/ant_w*ant_w_px as f32) as usize).min(ant_w_px-1);
             let sx=if mirror {ant_w_px-1-sx} else {sx};
             for y in top.max(0.0) as usize..bottom.min(hud as f32) as usize {
                 let sy=(((y as f32-top)/ant_h*ant_h_px as f32) as usize).min(ant_h_px-1);
@@ -465,7 +489,7 @@ impl Scene {
             const SOIL:&[u8;192*80*4*4]=include_bytes!("../../assets/burrow-emergence.bgra");
             if z>=wall_distance { continue; }
             let width=focal*0.846/z;
-            let u=(x as f32-center)/width+0.5;
+            let u=(x-center)/width+0.5;
             if !(0.0..1.0).contains(&u) {continue;}
             let height=width*80.0/192.0;
             let bottom=cy+focal*(eye-self.map.floor(pos))/z;
@@ -490,7 +514,7 @@ impl Scene {
             let (center,z)=(*center,*z);
             let progress=if acid.splash {1.0-acid.time/0.24} else {0.0};
             let radius=(focal*(0.054+progress*0.19)/z).clamp(2.0,65.0);
-            let across=(x as f32-center).abs()/radius;
+            let across=(x-center).abs()/radius;
             if across>=1.0 { continue; }
             let extent=(1.0-across*across).sqrt()*radius*if acid.splash {0.55} else {1.0};
             let row=cy+(eye-acid.height)*focal/z;
@@ -498,7 +522,7 @@ impl Scene {
                 if z>=depth[y] { continue; }
                 let up=(row-y as f32)/radius;
                 let color=if acid.splash {
-                    if progress>0.72 || ((y+x/2)%7)>2 { continue; }
+                    if progress>0.72 || ((y+x as usize/2)%7)>2 { continue; }
                     0xacbe52
                 } else if across*across+(up-0.30).powi(2)*2.1<0.17 {0xf6efab}
                 else if across*across+up*up<0.55 {0xb6d65d}

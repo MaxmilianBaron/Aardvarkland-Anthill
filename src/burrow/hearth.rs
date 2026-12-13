@@ -8,15 +8,14 @@ pub(crate) const FIREWOOD: Point = point(7.64, 33.64);
 pub(crate) const NAME: &str = "Maxmilian Baron Room";
 pub(crate) const PANEL: (usize, usize) = (1, 21);
 pub(crate) const PANEL_TILE: u8 = b'1';
-#[cfg(test)]
-const APPROACH: Point = point(1.5, 20.5);
+pub(crate) const APPROACH: Point = point(1.5, 20.5);
 pub(crate) const DISCOVERY: Point = point(2.5, 30.5);
-pub(super) const SECRET: Secret = Secret {
+pub(crate) const SECRET: Secret = Secret {
     name: NAME, door: Door::brickwork(&[PANEL], PANEL_TILE, door::DURATION), discovery: &[DISCOVERY],
 };
-pub(super) const LANDMARK: (i32, i32) = (4, 32);
-pub(super) const ROOM: (usize, usize, usize, usize) = (1, 29, 7, 35);
-pub(super) const CEILING: f32 = 1.94;
+pub(crate) const LANDMARK: (i32, i32) = (4, 32);
+pub(crate) const ROOM: (usize, usize, usize, usize) = (1, 29, 7, 35);
+pub(crate) const CEILING: f32 = 1.94;
 
 const WALL_X: usize = ROOM.2 + 1;
 const WALL_CENTER: f32 = SEAT.y;
@@ -43,7 +42,7 @@ const RUG_SIZE: Point = point(2.8, 1.75);
 const RUG_PX: (usize, usize) = (256, 160);
 const RUG: &[u8; RUG_PX.0 * RUG_PX.1 * 4] = include_bytes!("../../assets/amber-hearth-rug.bgra");
 
-pub(super) fn carve(tiles: &mut world::Tiles) {
+pub(crate) fn carve(tiles: &mut world::Tiles) {
     let (left, top, right, bottom) = ROOM;
     for row in &mut tiles[23..top] {
         row[1..=2].fill(b'.');

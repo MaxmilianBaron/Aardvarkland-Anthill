@@ -9,6 +9,9 @@ const EXTENT: (usize, usize) = (159, 135);
 pub const ENTRY: Point = point(80.5, 125.5);
 pub const CORE: Point = point(120.5, 31.5);
 pub const LEVER: (usize, usize) = (141, 101);
+pub const LEVER_APPROACH: Point = point(140.5, 101.5);
+pub const EXIT_LANDING: Point = point(154.5, 118.5);
+pub const PRESSURE_GATE: (usize, usize) = (141, 45);
 const EXIT: &[(usize, usize)] = &[
     (136, 104),
     (137, 104),
@@ -26,6 +29,13 @@ pub const CACHES: [Point; 5] = [
     point(39.5, 11.5),
     point(145.5, 17.5),
     point(107.5, 112.5),
+];
+pub const APPROACH: [Point; 5] = [
+    point(39.5, 113.5),
+    point(12.5, 63.5),
+    point(40.5, 17.5),
+    point(138.5, 21.5),
+    point(112.5, 102.5),
 ];
 const SECRETS: &[Secret] = &[
     Secret {
@@ -341,9 +351,9 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     carry_min_cells: 0,
     radio: Some(radio),
     enemy_tactics: EnemyTactics::Tactical,
-    spawns: SPAWNS,
+    spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Vault).count() }>(Chapter::Vault, SPAWNS),
     waves: REINFORCEMENTS,
-    pickups: SUPPLIES,
+    pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Vault).supply_count() }>(Chapter::Vault, SUPPLIES),
     exit: Exit {
         door: Door::sliding(LEVER, EXIT, b'F'), lever: true,
         requires: Objective,
@@ -377,5 +387,5 @@ fn radio(g:&Game)->Option<RadioCue> {
             ("CELINE","I CAN HEAR THE SURGE IN THE COUNCIL TREE ROOTS.")]);
     }
     transmission(g.time,&[("CELINE","THE BUREAU ORDERED OUR OWN PUMPS TO DROWN US."),
-        ("SABLE","THE CORE IS PAST CONTROL. PULL IT TO CUT THEIR LINE.")])
+        ("SABLE","FOLLOW THE PUMPS TO CONTROL. PULL THE SIGNAL CORE.")])
 }

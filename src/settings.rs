@@ -26,15 +26,30 @@ impl Action {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Detail { Fast, Full, Fine }
+
+impl Detail {
+    pub fn cycle(self, previous:bool) -> Self {
+        use Detail::*;
+        match (self, previous) {
+            (Fast,false) | (Fine,true) => Full,
+            (Full,false) | (Fast,true) => Fine,
+            (Fine,false) | (Full,true) => Fast,
+        }
+    }
+}
+
 #[derive(Clone,Copy)]
 pub struct Settings {
     keys:[u8;Action::ALL.len()],
     pub master:u8,
     pub music:u8,
+    pub detail:Detail,
 }
 
 impl Default for Settings {
-    fn default()->Self { Self{keys:[b'W',b'S',b'A',b'D',37,39,16,32,9,b'R',b'1',b'2',b'3',119,b'4'],master:100,music:100} }
+    fn default()->Self { Self{keys:[b'W',b'S',b'A',b'D',37,39,16,32,9,b'R',b'1',b'2',b'3',119,b'4'],master:100,music:100,detail:Detail::Full} }
 }
 
 impl Settings {
@@ -53,11 +68,16 @@ impl Settings {
         if lines.next()? != "anthill-settings-2" { return None; }
         let mut settings=Self::default();
         let mut bindings=[None; Action::ALL.len()];
+        let mut supersample=false;
         let mut seen_master=false;
         let mut seen_music=false;
         for line in lines {
             let (id, value)=line.split_once('=')?;
-            if id == "master-volume" || id == "music-volume" {
+            if id == "full-detail" {
+                settings.detail=if value.parse().ok()? {Detail::Full} else {Detail::Fast};
+            } else if id == "supersample" {
+                supersample=value.parse().ok()?;
+            } else if id == "master-volume" || id == "music-volume" {
                 let (volume, seen)=if id == "master-volume" { (&mut settings.master, &mut seen_master) }
                     else { (&mut settings.music, &mut seen_music) };
                 *volume=value.parse().ok()?;
@@ -69,6 +89,7 @@ impl Settings {
                 bindings[action as usize]=Some(code);
             }
         }
+        if supersample && settings.detail==Detail::Full { settings.detail=Detail::Fine; }
         for (action, code) in Action::ALL.into_iter().zip(bindings) {
             if let Some(code)=code {settings.rebind(action, code);}
         }
@@ -94,6 +115,8 @@ impl Settings {
         use std::fmt::Write;
         let mut text=String::from("anthill-settings-2\n");
         for action in Action::ALL { let _=writeln!(text, "{}={}", action.id(), self.key(action)); }
+        let _=writeln!(text, "full-detail={}",self.detail!=Detail::Fast);
+        if self.detail==Detail::Fine { text.push_str("supersample=true\n"); }
         let _=writeln!(text, "master-volume={}\nmusic-volume={}", self.master,self.music);
         text
     }
@@ -147,10 +170,18 @@ mod tests {
         let mut config=Settings::default();
         config.rebind(Action::Interact,b'W');
         assert_eq!(config.key(Action::Forward),32);
+        assert_eq!(Settings::parse("anthill-settings-2\nmusic-volume=72\n").unwrap().detail,Detail::Full);
+        for detail in [Detail::Fast,Detail::Full,Detail::Fine] {
+            config.detail=detail;
+            assert_eq!(detail.cycle(true).cycle(false),detail);
+            assert_eq!(Settings::parse(&config.encode()).unwrap().detail,detail);
+        }
+        config.detail=Detail::Fast;
         config.music=42;
         let decoded=Settings::parse(&config.encode()).unwrap();
         assert_eq!(decoded.key(Action::Interact),b'W' as usize);
         assert_eq!(decoded.music,42);
+        assert_eq!(decoded.detail,Detail::Fast);
         assert!(Settings::parse("invalid").is_none());
     }
 

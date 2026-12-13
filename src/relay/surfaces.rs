@@ -12,11 +12,16 @@ fn sample(tile: usize, u: f32, v: f32) -> u32 {
     rgb(ATLAS[i + 2].into(), ATLAS[i + 1].into(), ATLAS[i].into())
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool) -> u32 {
+pub(crate) fn plane(x: f32, y: f32, roof: bool, depth: f32) -> u32 {
     let repeat = |value: f32| (value * 0.7).rem_euclid(1.0);
-    let recessed_bypass=x<22.0 && (24.0..33.0).contains(&y);
+    let recessed_bypass=if crate::linear_campaign::reference_fixtures() {
+        x<22.0 && (24.0..33.0).contains(&y)
+    } else {
+        let (cx,cy)=crate::linear_campaign::RELAY_GALLERY;
+        (x-cx as f32-0.5).abs()<7.0 && (y-cy as f32-0.5).abs()<3.0
+    };
     if !roof && recessed_bypass { sample(2,repeat(x),repeat(y)) }
-    else { crate::ancient_burrow::paving(crate::Chapter::RELAY,x,y,roof) }
+    else { crate::ancient_burrow::paving(crate::Chapter::RELAY,x,y,roof,depth) }
 }
 
 pub(crate) fn wall(along: f32, v: f32) -> u32 {
@@ -28,7 +33,10 @@ pub(crate) fn gate(along: f32, v: f32) -> u32 {
 }
 
 pub(crate) fn mast(hit: Hit, v: f32, time: f32) -> u32 {
-    let u = if hit.x<22 {(hit.along*0.5).rem_euclid(1.0)}
+    let u = if !crate::linear_campaign::reference_fixtures() {
+        let (x,_)=crate::linear_campaign::RELAY_GALLERY;
+        if hit.side { hit.along.rem_euclid(1.0) } else { (hit.along-(x-6) as f32)/3.0 }
+    } else if hit.x<22 {(hit.along*0.5).rem_euclid(1.0)}
         else if hit.side {
         (hit.along - 21.0) / 4.0
     } else {

@@ -16,7 +16,7 @@ pub(super) struct Link {
     pub destination: &'static str,
     pub panel: (usize,usize),
     pub stand: Point,
-    gate_groups: &'static [&'static [(usize,usize)]],
+    pub(super) gate_groups: &'static [&'static [(usize,usize)]],
 }
 
 impl Link {
@@ -56,7 +56,7 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
-    const fn new((x,y):(usize,usize),(dx,dy):(isize,isize))->Self {
+    pub(super) const fn new((x,y):(usize,usize),(dx,dy):(isize,isize))->Self {
         let next=(x.wrapping_add_signed(dx),y.wrapping_add_signed(dy));
         Self {
             panel:(next.0.wrapping_add_signed(dx),next.1.wrapping_add_signed(dy)),

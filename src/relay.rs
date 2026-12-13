@@ -10,17 +10,23 @@ pub const ENTRY: Point = point(15.5, 50.5);
 pub const LEDGER: Point = point(64.5, 15.5);
 pub const LEVER: (usize, usize) = (35, 57);
 pub const TRANSMITTER_MARK: (i32, i32) = (35, 56);
+pub const LEVER_APPROACH: Point = point(35.5, 56.5);
 pub const EXIT_LANDING: Point = point(26.5, 58.5);
 const EXIT_GATES: &[(usize, usize)] = &[(34, 54), (34, 55), (34, 56), (34, 57)];
+pub const RETURN_GATES: &[(usize, usize)] = &[(67, 28), (68, 28), (69, 28)];
+pub const BRIDGE_APPROACH: Point = point(68.5, 27.5);
 pub const BRIDGE: Point = point(68.5, 33.5);
 pub const LISTENING_PANEL: (usize, usize) = (14, 19);
 pub const INSULATOR_PANEL: (usize, usize) = (48, 54);
 pub const DEAD_DROP_PANEL: (usize, usize) = (70, 15);
+pub const PANEL_APPROACH: [Point; 3] = [point(15.5, 19.5), point(48.5, 53.5), point(69.5, 15.5)];
 pub const LISTENING_AID: Point = point(10.5, 19.5);
 pub const LISTENING_CELLS: Point = point(9.5, 17.5);
 pub const CACHE_ARMOR: Point = point(49.5, 59.5);
 pub const DROP_RIVETS: Point = point(74.5, 14.5);
 pub const DROP_ARMOR: Point = point(76.5, 15.5);
+pub const FRONT_LANE: Point = point(35.5, 20.5);
+pub const FLANK_LANE: Point = point(43.5, 31.5);
 
 const SECRETS: &[Secret] = &[
     Secret {
@@ -158,7 +164,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::spitter(point(64.5, 84.5), Nearby),
     Spawn::guard(point(70.5, 84.5), Nearby),
     Spawn::spitter(point(58.5, 87.5), Nearby),
-    Spawn::spitter(point(62.5, 87.5), Nearby),
+    Spawn::spitter(point(71.5, 85.5), Nearby),
     Spawn::spitter(point(66.5, 88.5), Nearby),
     Spawn::worker(point(70.5, 90.5), Nearby),
     Spawn::spitter(point(57.5, 92.5), Nearby),
@@ -242,9 +248,9 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     carry_min_cells: 0,
     radio: Some(radio),
     enemy_tactics: EnemyTactics::Tactical,
-    spawns: SPAWNS,
+    spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Relay).count() }>(Chapter::Relay, SPAWNS),
     waves: &[],
-    pickups: SUPPLIES,
+    pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Relay).supply_count() }>(Chapter::Relay, SUPPLIES),
     exit: Exit {
         door: Door::sliding(LEVER, EXIT_GATES, b'F'), lever: true,
         requires: Objective,
@@ -282,5 +288,5 @@ fn radio(g:&Game)->Option<RadioCue> {
             ("CELINE","USE THE LIFT PANEL. I CAN COPY IT FROM HERE.")]);
     }
     transmission(g.time,&[("CELINE","THIS WAS ELARA'S LISTENING POST. THE WIRE IS WARM."),
-        ("MILO","THE BUREAU USED HER LINE. LOOK FOR THEIR LEDGER.")])
+        ("MILO","FOLLOW ELARA'S CABLE TO THE LEDGER ARCHIVE.")])
 }

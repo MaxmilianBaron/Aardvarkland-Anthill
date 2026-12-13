@@ -293,23 +293,20 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,sett
     frame[start..].copy_from_slice(base);
     let mut surface=StatusSurface { frame, factor };
     let weapon = g.loadout.tool.definition();
-    let (ammo, ammo_label) = if weapon.ammo == crate::weapons::Ammo::Rivets {
-        (u16::from(g.loadout.rivets), "Rivets")
-    } else {
-        (g.loadout.ammo, "Cells")
+    let (count, ammo_label) = match weapon.ammo {
+        crate::weapons::Ammo::None => ("-".to_owned(), "Melee"),
+        crate::weapons::Ammo::Cells => (g.loadout.ammo.to_string(), "Cells"),
+        crate::weapons::Ammo::Rivets => (g.loadout.rivets.to_string(), "Rivets"),
     };
-    let count=ammo.to_string();
     let hp=format!("{}%",g.loadout.hp);
     surface.center_sized(73,STATUS_Y+14,&count,(33,44),0xffde69);
     surface.center_sized(225,STATUS_Y+14,&hp,(33,44),if g.loadout.hp<=25 {0x8dd16b} else {0xa8f28c});
     surface.center(73,STATUS_Y+65,ammo_label,2,0xe2d6c3);
     surface.center(225,STATUS_Y+65,"Health",2,0xe2d6c3);
 
-    let minimum = if g.chapter.definition().burrow_mechanisms { 2 } else { 3 };
-    let unlocked_slots = Tool::ALL.iter().rposition(|&tool| g.owns_tool(tool)).map_or(0, |index| index + 1);
-    let slots = minimum.max(unlocked_slots);
+    let slots = g.loadout.owned_tools().count();
     let (columns, width, height, gap, top, scale) = match slots {
-        2 => (2, 36, 37, 20, 16, 3),
+        0..=2 => (slots as i32, 36, 37, 20, 16, 3),
         3 => (3, 36, 37, 9, 16, 3),
         _ => {
             let columns = slots.div_ceil(2) as i32;
@@ -317,11 +314,10 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,sett
         }
     };
     let left = 386 - (columns * (width + gap) - gap) / 2;
-    for (index, tool) in Tool::ALL.into_iter().take(slots).enumerate() {
+    for (index, tool) in g.loadout.owned_tools().enumerate() {
         let x = left + (index as i32 % columns) * (width + gap);
         let y = top + (index as i32 / columns) * (height + 3);
-        let unlocked=g.owns_tool(tool);
-        let empty=unlocked && !g.has_ammo(tool);
+        let empty=!g.has_ammo(tool);
         let key=settings::gear_key_name(settings.key(tool.definition().binding));
         let top=STATUS_Y+y;
         let selected=g.loadout.tool==tool;
@@ -329,14 +325,15 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,sett
         surface.rect(x+2,top+2,width-4,height-4,if empty {0xa52d30} else if selected {0xa16242} else {0x65402f});
         let cell_width=(6*scale).min((width-6)/key.len() as i32);
         surface.center_sized(x+width/2,top+(height-8*scale)/2,&key,(cell_width,8*scale),
-            if selected {0xffdf8b} else if unlocked {0xdad1c0} else {0x8c827b});
+            if selected {0xffdf8b} else {0xdad1c0});
     }
     surface.center(386,STATUS_Y+65,"Gear",2,0xe2d6c3);
 
     surface.portrait(g,468);
     if g.loadout.hp==0 { surface.falling_cigar(g.death_age); }
 
-    surface.center(823,STATUS_Y+36,weapon.name,2,0xffd797);
+    let weapon_label = if g.loadout.tool == Tool::Riveter && g.loadout.guided_riveter { "RIVETER +" } else if g.loadout.tool == Tool::Repeater && g.loadout.tuned_repeater { "REPEATER +" } else if g.loadout.tool == Tool::Resonator && g.loadout.focused_resonator { "RESONATOR +" } else { weapon.name };
+    surface.center(823,STATUS_Y+36,weapon_label,2,0xffd797);
     surface.center(981,STATUS_Y+19,g.chapter.definition().exit.status,2,0xe6d6c4);
     let state=if !g.chapter.definition().burrow_mechanisms {if g.door_open() {"OPEN"} else {"SEALED"}} else if g.core {"SECURED"} else {"MISSING"};
     let signal=if g.core || (!g.chapter.definition().burrow_mechanisms && g.door_open()) {0x90dcb2} else {0xffc478};
@@ -344,7 +341,7 @@ pub(super) fn render_status(frame:&mut [u32],g:&Game,dark:bool,factor:usize,sett
     surface.label(942,STATUS_Y+44,state,2,signal);
     let armor=format!("{}%",g.loadout.armor);
     surface.center_sized(664,STATUS_Y+14,&armor,(28,37),0x83bbff);
-    surface.center(664,STATUS_Y+65,"Armor",2,0xe2d6c3);
+    surface.center(664,STATUS_Y+65,if g.loadout.repair_plate {"Armor +1"} else {"Armor"},2,0xe2d6c3);
 
 }
 
@@ -360,6 +357,27 @@ pub(super) fn render_rest_status(frame:&mut [u32],g:&Game,factor:usize,key:&str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_owned_bindings_are_centered_in_gear() {
+        let mut game=Chapter::BURROW.begin(None);
+        game.loadout=crate::weapons::PlayerLoadout::new();
+        let mut frame=vec![0;WIDTH*HEIGHT];
+        let slots=|frame:&[u32]| {
+            let row=(STATUS_Y as usize+16)*WIDTH;
+            (314..458).filter(|&x|frame[row+x]==0x35211d && frame[row+x-1]!=0x35211d).collect::<Vec<_>>()
+        };
+        let mut config=settings::Settings::default();
+        render_status(&mut frame,&game,true,1,&config);
+        assert_eq!(slots(&frame),vec![368]);
+        let before=frame.clone();
+        config.rebind(settings::Action::Resonator,b'Q');
+        render_status(&mut frame,&game,true,1,&config);
+        assert_eq!(&before[..],&frame[..]);
+        game.loadout.grant(Tool::Repeater);
+        render_status(&mut frame,&game,true,1,&config);
+        assert_eq!(slots(&frame),vec![340,396]);
+    }
 
     #[test]
     fn four_weapon_slots_stay_in_the_gear_panel() {

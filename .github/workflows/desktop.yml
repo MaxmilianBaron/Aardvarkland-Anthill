@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
         with: { persist-credentials: false }
-      - name: Build, play through four maps, and install the native packages
+      - name: Build, check the campaign and install the native packages
         run: docker run --rm -v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.pem:ro -v "$PWD:/work" -w /work debian:bullseye bash tools/desktop/linux-check.sh "${{ matrix.arch }}"
       - name: Install the RPM on Fedora and run the game checks
         if: matrix.arch == 'x64'

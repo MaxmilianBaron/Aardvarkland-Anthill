@@ -180,6 +180,7 @@ impl Game {
         {
             return;
         }
+        self.fire_buffer = 0;
         self.next_tool = Some(tool);
         self.swap = SWAP_TIME;
     }
@@ -316,6 +317,7 @@ impl Game {
             if self.rivet_reload > 0.000_001 || self.loadout.rivets == 0 || !self.owns_tool(Tool::Riveter) {
                 return;
             }
+            self.fire_buffer = 0;
             self.rivet_reload = RIVETER_COOLDOWN_TIME;
             self.loadout.rivets -= 1;
             self.sound = Some(Sound::RivetShot);
@@ -325,8 +327,9 @@ impl Game {
                     (map.floor(pos)+0.48-self.shot_height(map))/distance(self.pos,pos).max(0.01)
                 }).unwrap_or(0.0);
             let mut damage = vec![0u16; self.ants.len()];
+            let spread_factor = if self.loadout.guided_riveter { 0.65 } else { 1.0 };
             for spread in RIVETER_SPREAD {
-                if let Some(i) = self.target_on_slope(map, self.angle + spread, 6.2, 0.28,Some(aim)) {
+                if let Some(i) = self.target_on_slope(map, self.angle + spread * spread_factor, 6.2, 0.28,Some(aim)) {
                     let range = distance(self.pos, self.ants[i].pos);
                     damage[i] += if range <= 2.15 {
                         RIVETER_PELLET_DAMAGE
@@ -358,16 +361,17 @@ impl Game {
                 self.pulse = PULSE_TIME;
                 self.pulse_cd = PULSE_COOLDOWN;
                 self.sound = Some(Sound::Pulse);
-                (PULSE_REACH, PULSE_DAMAGE, 0.40)
+                (if self.loadout.focused_resonator { 16.0 } else { PULSE_REACH }, PULSE_DAMAGE, 0.40)
             }
             Tool::Repeater if self.owns_tool(Tool::Repeater) && self.loadout.ammo>0 && self.repeat_cd<=0.000_001 => {
                 self.loadout.ammo-=1;
                 self.repeat_cd=REPEATER_COOLDOWN;
                 self.sound=Some(Sound::RepeatShot);
-                (REPEATER_REACH,REPEATER_DAMAGE,0.36)
+                (REPEATER_REACH, if self.loadout.tuned_repeater { REPEATER_DAMAGE + 4 } else { REPEATER_DAMAGE }, 0.36)
             }
             Tool::Resonator | Tool::Riveter | Tool::Repeater => return,
         };
+        self.fire_buffer = 0;
         if let Some(i) = self.target(map, self.angle, reach, tolerance) {
             self.hit_ant(i, damage);
         }
@@ -400,13 +404,14 @@ impl Game {
             }
             let dx = ant.pos.x - self.pos.x;
             let dy = ant.pos.y - self.pos.y;
+            // Reject distant/off-axis targets before the floor and sight queries.
+            if dx * cos + dy * sin <= 0.0 || (-dx * sin + dy * cos).abs() >= tolerance
+                || dx.abs() > best || dy.abs() > best { continue; }
             let range = dx.hypot(dy);
+            if range > best { continue; }
             let floor=map.floor(ant.pos);
             let to=slope.map_or(floor+0.48,|slope|from+slope*range);
-            if dx * cos + dy * sin > 0.0
-                && (-dx * sin + dy * cos).abs() < tolerance
-                && range <= best
-                && (floor+0.10..=floor+0.86).contains(&to)
+            if (floor+0.10..=floor+0.86).contains(&to)
                 && (self.loadout.tool!=Tool::Tongue || (to-from).abs()<=0.38)
                 && visible_at_height(map,self.pos,from,ant.pos,to,self.core)
             {
@@ -556,7 +561,7 @@ impl Game {
                 acid.pos = next;
                 acid.height = height;
                 if distance(self.pos, next) < 0.24 && (height - standing - 0.42).abs() < 0.34 {
-                    absorb_damage(&mut self.loadout.hp, &mut self.loadout.armor, acid.damage);
+                    self.loadout.absorb_hit(acid.damage);
                     self.hurt = PLAYER_HURT_TIME;
                     self.portrait_hurt = PORTRAIT_HURT_TIME;
                     self.hurt_side = (acid.velocity.x * self.angle.sin()
@@ -747,6 +752,13 @@ mod weapon_timing_tests {
         game.tick_combat_timers(REPEATER_COOLDOWN);
         game.attack(&map);
         assert_eq!((game.loadout.ammo,game.ants[0].hp),(0,hp-2*REPEATER_DAMAGE));
+        game.ants[0].hp = hp;
+        game.loadout.tuned_repeater = true;
+        game.loadout.ammo = 2;
+        game.tick_combat_timers(REPEATER_COOLDOWN);
+        game.attack(&map);
+        game.attack(&map);
+        assert_eq!((game.loadout.ammo,game.ants[0].hp),(1,hp-17));
     }
 
     #[test]

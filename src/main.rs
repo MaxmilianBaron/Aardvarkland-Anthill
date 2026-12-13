@@ -24,14 +24,16 @@ mod lost_survey;
 mod ant_models;
 mod maps;
 mod ancient_burrow;
+mod forward_route;
+mod linear_campaign;
 mod sectors;
 mod burrow;
 use maps::*;
 use burrow::{
-    AMBER, ARMORY_DOOR, ARMORY_WINDOW, CACHE_DOOR, CELL, CELL_AMMO,
-    DOOR_X, DOOR_Y, EXIT_APPROACH, EXIT_LANDING, LIFT_ENTRY, LIFT_SWITCH,
-    LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, START,
-    START_AMMO, VEST,
+    AMBER, ARMORY_DOOR, ARMORY_SWITCH, ARMORY_WINDOW, CACHE, CACHE_DOOR, CELL, CELL_AMMO,
+    DOOR_X, DOOR_Y, EXIT_APPROACH, EXIT_LANDING, LIFT_CELLS, LIFT_ENTRY, LIFT_MEDKIT, LIFT_SWITCH,
+    LIFT_UPPER_GATE, LIFT_VIEW, LIFT_WINDOW, MEDKIT, PISTOL, RETURN_CELLS, SECRET_TOTAL, START,
+    START_AMMO, VAULT_CELLS, VAULT_MEDKIT, VEST,
 };
 #[cfg(windows)]
 #[path = "win32.rs"]
@@ -45,6 +47,7 @@ mod foundry;
 mod roots;
 mod weapon_animation;
 mod scene;
+mod mipmap;
 mod lighting;
 mod torches;
 mod ant_animation;
@@ -91,7 +94,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
     let mut win=desktop::Window::new()?;
     let mut frame=vec![0;WIDTH*HEIGHT];
     if !update_notes::show_pending(&mut win,&mut frame) { return Ok(()); }
-    let mut direct=start.map(Start::Practice);
+    let mut direct=start.map(|chapter|Start::Practice(chapter,None));
     let maps=Chapter::all().map(Chapter::layout).collect::<Vec<_>>();
     audio::select_music(music::Track::Burrow);
     audio::play(std::iter::empty());
@@ -113,7 +116,7 @@ fn play(start:Option<Chapter>)->Result<(),String> {
                 let failed=save_checkpoint(&path,Checkpoint::from_entry(&entry));
                 (entry,true,failed)
             }
-            Start::Practice(chapter)=>(chapter.begin(None),false,false),
+            Start::Practice(chapter,saved)=>(Checkpoint::practice(chapter,saved),false,false),
         };
         let mut entry=g.clone();
         let mut next_entry=None;

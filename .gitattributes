@@ -26,3 +26,4 @@
 # Preserve raw texture and audio bytes on every platform.
 *.bgra binary
 *.pcm binary
+*.rgb binary

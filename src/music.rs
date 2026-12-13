@@ -182,19 +182,31 @@ fn add(samples:&mut [f32],start:usize,seconds:f32,gain:f32,voice:Hit) {
     }
 }
 
-fn synthesize(score:Score)->Vec<i16> {
+fn synthesize(track:Track)->Vec<i16> {
+    let score = track.score();
     let step=RATE*60/(score.bpm*4);
     let seconds=step as f32/RATE as f32;
     let mut song=vec![0.0;step*STEPS*BARS];
     for (bar, phrase) in ARRANGEMENT.into_iter().enumerate() {
         let at=|beat:usize|(bar*STEPS+beat)*step;
         let riff=score.riffs[phrase];
-        let breakdown=(16..20).contains(&bar);
+        let breakdown=match track {
+            Track::Foundry => (12..16).contains(&bar),
+            Track::Spillway => (18..20).contains(&bar),
+            Track::Survey => (16..24).contains(&bar),
+            _ => (16..20).contains(&bar),
+        };
+        let reprise=(24..28).contains(&bar);
         let fill=bar%8==7 || bar==19;
         let kick=if breakdown { &[0,6,10,14][..] } else { score.kick };
         for &beat in kick.iter().filter(|&&beat| !fill || beat<12) {
             let accent=riff[beat].is_ascii_uppercase() || beat==0 || beat==8;
             add(&mut song,at(beat),0.19,if accent {0.41} else {0.28},Hit::Kick);
+        }
+        if reprise {
+            for beat in [9, 15] {
+                if !kick.contains(&beat) { add(&mut song,at(beat),0.15,0.22,Hit::Kick); }
+            }
         }
         let snares=if breakdown { &[8][..] } else { &[4,12][..] };
         for &beat in snares {
@@ -218,6 +230,10 @@ fn synthesize(score:Score)->Vec<i16> {
             let duration=seconds*(held+if power {0.95} else {0.77});
             let gain=if power {0.38} else if beat%4==0 {0.32} else {0.24};
             add(&mut song,at(beat),duration,gain,Hit::Guitar {note:note+12,power});
+            if reprise && power {
+                // A higher answer follows sustained chords on the returning riff.
+                add(&mut song,at(beat)+step/3,duration*0.78,0.11,Hit::Guitar {note:note+24,power:false});
+            }
             add(&mut song,at(beat),duration,if power {0.16} else {0.13},Hit::Bass(note));
         }
     }
@@ -226,7 +242,7 @@ fn synthesize(score:Score)->Vec<i16> {
 
 pub fn samples(track:Track)->&'static [i16] {
     static TRACKS:[OnceLock<Vec<i16>>;Track::ALL.len()]=[const {OnceLock::new()};Track::ALL.len()];
-    TRACKS[track as usize].get_or_init(||synthesize(track.score()))
+    TRACKS[track as usize].get_or_init(||synthesize(track))
 }
 
 #[cfg(test)]

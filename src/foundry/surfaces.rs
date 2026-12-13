@@ -22,10 +22,15 @@ fn texel(value: f32) -> usize {
     ((value * TILE as f32) as usize).min(TILE - 1)
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool) -> u32 {
-    let quench_sump=(34.0..40.0).contains(&x) && (60.0..63.0).contains(&y);
+pub(crate) fn plane(x: f32, y: f32, roof: bool, depth: f32) -> u32 {
+    let quench_sump=if crate::linear_campaign::reference_fixtures() {
+        (34.0..40.0).contains(&x) && (60.0..63.0).contains(&y)
+    } else {
+        let (cx,cy)=crate::linear_campaign::QUENCH_SUMP;
+        (x-cx as f32-0.5).abs()<6.0 && (y-cy as f32-0.5).abs()<3.0
+    };
     if roof || !quench_sump {
-        return crate::ancient_burrow::paving(crate::Chapter::FOUNDRY,x,y,roof);
+        return crate::ancient_burrow::paving(crate::Chapter::FOUNDRY,x,y,roof,depth);
     }
     let (left,top)=(TILE,0);
     let u = (x * 0.5).rem_euclid(1.0);

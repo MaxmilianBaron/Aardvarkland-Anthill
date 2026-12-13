@@ -1,12 +1,13 @@
 use super::*;
 
 pub(super) enum Plane {
+    Counter(Chapter, linear_campaign::Facade),
     Portal { swap_axes: bool },
     Room(sectors::Style),
     Lift,
     Burrow,
     Spillway,
-    Stone(fn(f32, f32, bool) -> u32),
+    Stone(fn(f32, f32, bool, f32) -> u32),
 }
 
 impl Plane {
@@ -24,7 +25,7 @@ impl Plane {
             Self::Burrow
         } else {
             match chapter {
-                Chapter::Burrow => Self::Stone(|x, y, roof| ancient_burrow::paving(Chapter::BURROW, x, y, roof)),
+                Chapter::Burrow => Self::Stone(|x, y, roof, depth| ancient_burrow::paving(Chapter::BURROW, x, y, roof, depth)),
                 Chapter::Foundry => Self::Stone(foundry::surfaces::plane),
                 Chapter::Roots => Self::Stone(roots::surfaces::plane),
                 Chapter::Relay => Self::Stone(relay::surfaces::plane),
@@ -48,9 +49,16 @@ impl Plane {
                 if !(0.10..=0.90).contains(&u) { 0x8e6335 }
                 else { mine_material(0, u, y.rem_euclid(1.0), 1.04) }
             }
+            Self::Counter(chapter, cabinet) => {
+                let (dx,dy) = (cabinet.face.0 as f32,cabinet.face.1 as f32);
+                let (px,py) = (x-cabinet.wall.0 as f32-0.5,y-cabinet.wall.1 as f32-0.5);
+                let u = (dx*py-dy*px+2.5)/cabinet.width as f32;
+                let depth = (0.5-dx*px-dy*py).clamp(0.0,1.0);
+                linear_campaign::workshop::worktop(chapter,u,depth)
+            }
             Self::Burrow => plane_color(x, y, depth, roof, true),
-            Self::Spillway => spillway::surfaces::plane(x, y, roof, time),
-            Self::Stone(sampler) => sampler(x, y, roof),
+            Self::Spillway => spillway::surfaces::plane(x, y, roof, time, depth),
+            Self::Stone(sampler) => sampler(x, y, roof, depth),
         }
     }
 }
@@ -64,7 +72,7 @@ mod tests {
         let plane = Plane::select(Chapter::BURROW, None, None, false, true);
         for (x, y) in [(1.5, 23.5), (27.5, 6.5)] {
             assert_eq!(plane.sample(x, y, 4.0, true, 0.0),
-                       ancient_burrow::paving(Chapter::BURROW, x, y, true));
+                       ancient_burrow::paving(Chapter::BURROW, x, y, true, 4.0));
         }
     }
 }
@@ -97,6 +105,10 @@ pub(super) enum Wall<'a> {
     CacheDoor,
     ArmoryDoor,
     Breach,
+    Facade(linear_campaign::Feature, f32),
+    Cabinet(f32),
+    Console(usize),
+    Pier(usize),
     Plaque,
     Relief { tag: u8, u: f32 },
     HiddenHandle,
@@ -104,6 +116,7 @@ pub(super) enum Wall<'a> {
     Hearth,
     Chapter(WallSampler),
     Lever(LeverState),
+    SurveyReceiver(LeverState, usize),
     Window,
     Metal,
     Masonry { dressed: bool },
@@ -121,6 +134,12 @@ impl<'a> Wall<'a> {
             } else {
                 Self::Masonry { dressed: false }
             };
+        }
+        if !linear_campaign::reference_fixtures() {
+            if tag==linear_campaign::PIER {return Self::Pier(linear_campaign::district(scene.chapter));}
+            if tag==linear_campaign::JAMB {return Self::Pier(7);}
+            if scene.chapter==Chapter::Relay && tag==linear_campaign::transmitter::MATERIAL {return Self::Console(3);}
+            if scene.chapter==Chapter::Survey && (b'a'..=b'c').contains(&tag) && tag-b'a'>=scene.survey_markers {return Self::Console(2);}
         }
         if let Some(texture) = chapter_wall(scene.chapter, tag) {
             return Self::Chapter(texture);
@@ -146,7 +165,7 @@ impl<'a> Wall<'a> {
             b'7' | b'8' => Self::Lever(scene.spillway_levers[usize::from(tag - b'7')]),
             b'a'..=b'c' => {
                 let progress = if tag - b'a' < scene.survey_markers { OPEN_TIME } else { 0.0 };
-                Self::Lever(LeverState::new(progress, true))
+                Self::SurveyReceiver(LeverState::new(progress, true), usize::from(tag-b'a'))
             }
             b'T' => Self::Lever(scene.exit_lever),
             b'S' => Self::Lever(scene.armory_lever),
@@ -163,6 +182,23 @@ impl<'a> Wall<'a> {
         let along = edge.along;
         match *self {
             Self::Exit => sectors::surfaces::exit(facing_u, v),
+            Self::Pier(panel)=>linear_campaign::pier_texture(panel, facing_u, v),
+            Self::Cabinet(u)=>{
+                let top=linear_campaign::workshop::TOP;
+                linear_campaign::workshop::texture(scene.chapter,u,top+(1.0-top)*v)
+            },
+            Self::Console(index) if (0.03..0.97).contains(&facing_u) && (0.06..0.90).contains(&hardware_v) =>
+                linear_campaign::instrument(index,(facing_u-0.03)/0.94,(hardware_v-0.06)/0.84),
+            Self::Console(_) => ancient_burrow::masonry(scene.chapter, along,z,true, edge.distance),
+            Self::Facade(kind,u) => match kind {
+                linear_campaign::Feature::Origin => ancient_burrow::origin_gate(
+                    ancient_burrow::ORIGIN_LEFT as f32 + 3.0*u,
+                    z * ancient_burrow::ORIGIN_ROOF / scene.map.ceiling_at(face.edge.x-1,face.edge.y)),
+                linear_campaign::Feature::Vista => linear_campaign::vista(scene.chapter,u,v),
+                linear_campaign::Feature::Workshop => linear_campaign::workshop::texture(scene.chapter,u,v*linear_campaign::workshop::TOP),
+                linear_campaign::Feature::Kiln => foundry::surfaces::fire_texture(u,v,scene.time),
+                linear_campaign::Feature::Breach => ancient_burrow::breach_normalized(u,v),
+            },
             Self::Origin => ancient_burrow::origin_gate(along, z),
             Self::SurveyHatch if hardware_v >= 0.0 => sectors::surfaces::survey_hatch(facing_u, hardware_v),
             Self::SurveyHatch => roots::surfaces::wall(facing_u, v, false),
@@ -177,18 +213,27 @@ impl<'a> Wall<'a> {
             Self::ArmoryDoor => clay_door(edge, v),
             Self::Breach => ancient_burrow::breach(along, v),
             Self::Plaque if hardware_v >= 0.0 => ancient_burrow::wall(material, facing_u, hardware_v),
-            Self::Plaque => ancient_burrow::masonry(scene.chapter, along, z, false),
+            Self::Plaque => ancient_burrow::masonry(scene.chapter, along, z, false, edge.distance),
             Self::Relief { tag, u } => ancient_burrow::wall(tag, u, v),
             Self::HiddenHandle => sectors::surfaces::hidden_panel(scene.chapter, facing_u, v),
-            Self::VaultPump(pump) => pump.sample(v),
+            Self::VaultPump(pump) => {
+                let color = pump.sample(v);
+                if scene.pressure_alarm.is_some_and(|p| (p.x-edge.x as f32-0.5).abs()<=1.0 && p.y.floor() as i32==edge.y) {
+                    (color >> 1) & 0x7f7f7f
+                } else { color }
+            },
             Self::Hearth => burrow::hearth::fireplace(along,z,scene.hearth_time)
-                .unwrap_or_else(|| ancient_burrow::masonry(scene.chapter,along,z,false)),
+                .unwrap_or_else(|| ancient_burrow::masonry(scene.chapter, along,z,false, edge.distance)),
             Self::Chapter(texture) => texture(face, v),
+            Self::SurveyReceiver(state, index) => {
+                let name=if linear_campaign::reference_fixtures() {[b"ECHO",b"VENT",b"DRIP"][index]} else {b"DONE"};
+                sectors::surfaces::switch(facing_u, hardware_v, state, sectors::surfaces::SwitchLabel::Text(name))
+            }
             Self::Lever(state) => control_surface(facing_u, hardware_v, state),
             Self::Window if face.full_window => 0x6a4839,
             Self::Window => mine_material(1, along * 0.72, v, 0.98),
             Self::Metal => mine_material(0, u, v, 0.9),
-            Self::Masonry { dressed } => ancient_burrow::masonry(scene.chapter, along, z, dressed),
+            Self::Masonry { dressed } => ancient_burrow::masonry(scene.chapter, along, z, dressed, edge.distance),
         }
     }
 }
@@ -197,10 +242,11 @@ fn chapter_wall(chapter: Chapter, material: u8) -> Option<WallSampler> {
     Some(match (chapter, material) {
         (Chapter::Roots, b'j') => |face, v| roots::surfaces::wall(face.u, v, true),
         (Chapter::Foundry, b'M') => |face, v| foundry::storage_wall(face.u, v),
+        (Chapter::Relay, linear_campaign::transmitter::MATERIAL) => |face, v| relay::surfaces::gate(face.facing_u, v),
         (Chapter::Relay, b'k') => |face, v| relay::surfaces::mast(face.edge, v, face.scene.time),
         (Chapter::Foundry, b'X') => |face, v| foundry::surfaces::kiln(face.edge, v, face.scene.time),
         (_, b'X') => |face, v| foundry::surfaces::fire_texture(face.facing_u, v, face.scene.time),
-        (Chapter::Foundry, b'J' | b'K' | b'Y' | foundry::SUPPLY_SIGN_TILE) => {
+        (Chapter::Foundry, b'J' | b'K' | b'Y') | (_, foundry::SUPPLY_SIGN_TILE | forward_route::WAY_SIGN) => {
             |face, v| foundry::route_plate(face.material, face.facing_u, v)
         }
         (Chapter::Roots, b'J' | b'K' | b'Y') => |face, v| roots::surfaces::wall(face.edge.along, v, false),

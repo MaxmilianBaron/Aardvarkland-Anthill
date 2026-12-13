@@ -166,7 +166,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     title:"THE AMBER RUN", score:music::Track::Burrow, par:125,
     tiles:TileSource::Generated(tiles), entry:START, angle:-FRAC_PI_2, loadout:|_|{},carry_min_cells:0,radio:Some(radio),
     enemy_tactics:EnemyTactics::Pursuit,
-    spawns:SPAWNS, waves:&[], pickups:PICKUPS,
+    spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Burrow).count() }>(Chapter::Burrow, SPAWNS), waves:&[], pickups: &forward_route::pickups::<{ PICKUPS.len() + 2 + forward_route::wing(Chapter::Burrow).supply_count() }>(Chapter::Burrow, PICKUPS),
     exit:Exit {door: Door::sliding((DOOR_X,DOOR_Y), &[(DOOR_X,DOOR_Y)], b'D'), lever:false,requires:Objective,
          required_label:"AMBER CORE REQUIRED",status:"AMBER CORE",results:"DESCENT OPEN"},
     update:Some(update), secret_total:SECRET_TOTAL, secrets:SECRETS, burrow_mechanisms:true, shade:dark_grade,
@@ -175,10 +175,10 @@ pub const DEFINITION: MapDefinition = MapDefinition {
 fn radio(g:&Game)->Option<RadioCue> {
     if let Some(t)=g.objective_at {
         return transmission(g.time-t,&[("MILO","THAT HUM! THE AMBER STILL HOLDS A CHARGE."),
-            ("CELINE","TAKE IT BACK TO THE CLAY DOOR. THE SHAFT IS BELOW.")]);
+            ("CELINE","OPEN THE RED GATE AND TAKE THE TOOL BENCH PASSAGE.")]);
     }
     transmission(g.time,&[("MILO","THE GATE OF ORIGIN. THIS IS WHERE LIBERTARIA BEGAN."),
-        ("SABLE","THROW MILO'S GREEN SWITCH. FIND THE AMBER CORE.")])
+        ("SABLE","OPEN SERVICE INTAKE. THE CORE IS PAST THE NURSERY.")])
 }
 
 fn update(g: &mut Game) {

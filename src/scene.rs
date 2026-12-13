@@ -1,5 +1,6 @@
 use super::*;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc,OnceLock,mpsc};
 
 mod columns;
@@ -9,7 +10,8 @@ const RAY_HEIGHT:usize=HEIGHT;
 const PROP_ALPHA:u8=225;
 const PICKUP_SPRITES:usize=14;
 const FIREWOOD_SLOT:usize=PICKUP_SPRITES+burrow::hearth::CHAIR_VIEWS;
-const PROP_SPRITES:usize=FIREWOOD_SLOT+1;
+const FALLEN_LAMP_SLOT:usize=FIREWOOD_SLOT+1;
+const PROP_SPRITES:usize=FALLEN_LAMP_SLOT+1;
 
 struct SpriteBounds {
     left:usize,
@@ -53,6 +55,29 @@ impl SpriteBounds {
     }
 }
 
+// A pickup faces the camera. Its widest visible side can rotate toward any wall.
+pub(super) fn pickup_extent(pickup: &Pickup) -> (f32, f32) {
+    let sprite = pickup.kind.sprite();
+    let b = SpriteBounds::get(sprite);
+    let texel = pickup.size * sprite.scale / sprite.edge as f32;
+    let radius = (b.anchor() - b.left as f32).max(b.right as f32 - b.anchor());
+    (radius * texel, (b.bottom - b.top) as f32 * texel)
+}
+
+fn pickup_pixels(sprite: PickupSprite, scale: f32) -> (&'static [u8], usize) {
+    static FILTERED: [OnceLock<mipmap::Pyramid>; PICKUP_SPRITES] = [const { OnceLock::new() }; PICKUP_SPRITES];
+    if sprite.bounds_slot >= PICKUP_SPRITES || scale >= 0.70 {
+        return (sprite.pixels, 0);
+    }
+    let mips = FILTERED[sprite.bounds_slot].get_or_init(||
+        mipmap::Pyramid::new(sprite.pixels, sprite.edge, 4, Some(PROP_ALPHA)));
+    let mut shift = 1;
+    while shift < 4 && scale * ((1 << shift) as f32) < 0.70 {
+        shift += 1;
+    }
+    (mips.level(shift), shift)
+}
+
 struct ProjectedProp {
     pos:Point,
     x:f32,
@@ -60,9 +85,10 @@ struct ProjectedProp {
     ground:f32,
     texel_scale:f32,
     contact_radius:f32,
-    room_light:lighting::Light,
+    room_glow:u32,
     pixels:&'static [u8],
     edge:usize,
+    mip_shift:usize,
     bounds:&'static SpriteBounds,
     mirror:bool,
 }
@@ -123,6 +149,7 @@ struct Scene {
     lift_lever:LeverState,
     spillway_levers:[LeverState;2],
     sector_levers:[LeverState;3],
+    pressure_alarm:Option<Point>,
     survey_markers:u8,
     survey_exit_visible:bool,
     doors:[Option<f32>;256],
@@ -140,6 +167,8 @@ struct Scene {
     sconces:Vec<torches::VisibleSconce>,
     burrows:Vec<(Point,f32,f32,usize)>,
     open_burrows:Vec<Option<Point>>,
+    marked_tiles:Vec<usize>,
+    illumination:lighting::Illumination,
     sky:[u32;RAY_HEIGHT],
 }
 
@@ -149,10 +178,11 @@ impl Scene {
             map:Chapter::BURROW.layout(),view_map:Chapter::BURROW.layout(),pos:point(0.0,0.0),
             floor:0.0,platform:0.0,chapter:Chapter::BURROW,time:0.0,hearth_time:0.0,rows:HUD as usize,
             core:false,exit_lever:LeverState::new(0.0,false),
-            armory_lever:LeverState::new(0.0,false),lift_lever:LeverState::new(0.0,false),spillway_levers:[LeverState::new(0.0,true),LeverState::new(0.0,true)],sector_levers:[LeverState::new(0.0,true);3],survey_markers:0,survey_exit_visible:false,doors:[None;256],
+            armory_lever:LeverState::new(0.0,false),lift_lever:LeverState::new(0.0,false),spillway_levers:[LeverState::new(0.0,true),LeverState::new(0.0,true)],sector_levers:[LeverState::new(0.0,true);3],pressure_alarm:None,survey_markers:0,survey_exit_visible:false,doors:[None;256],
             cx:0.0,cy:0.0,dx:0.0,dy:0.0,focal:0.0,dark:false,
             actors:Vec::new(),props:Vec::new(),
-            acid_effects:Vec::new(),spray:Vec::new(),floor_marks:Vec::new(),sconces:Vec::new(),burrows:Vec::new(),open_burrows:vec![None;W*H],
+            acid_effects:Vec::new(),spray:Vec::new(),floor_marks:Vec::new(),sconces:Vec::new(),burrows:Vec::new(),open_burrows:vec![None;W*H],marked_tiles:Vec::new(),
+            illumination:lighting::Illumination::default(),
             sky:std::array::from_fn(|y| {
                 let q=((1.0-(2.0*y as f32/HEIGHT as f32-1.0).abs())*18.0) as u32;
                 rgb(53+q,31+q,26+q)
@@ -179,11 +209,13 @@ impl Scene {
             (cx+(-x*dy+y*dx)*focal/z.max(0.01),z)
         };
         self.burrows.clear();
-        self.open_burrows.fill(None);
+        for tile in self.marked_tiles.drain(..) { self.open_burrows[tile] = None; }
+        if dark { self.illumination.update(g.chapter, g.time, g.hearth_time()); }
         let definition=g.chapter.definition();
         let mut mark=|pos:Point,remaining:f32,opened:bool| {
             if opened || remaining<=enemy_ai::BURROW_CLIMB_TIME {
                 let (x,y)=(pos.x.floor() as usize,pos.y.floor() as usize);
+                self.marked_tiles.push(y*W+x);
                 self.open_burrows[y*W+x]=Some(pos);
             }
             const SOIL_ANIMATION_TIME:f32=0.92;
@@ -212,7 +244,8 @@ impl Scene {
         for (i,ant) in g.ants.iter().enumerate() {
             if ant.shattered || !g.enemy_active(i) || ant.emergence>enemy_ai::BURROW_CLIMB_TIME { continue; }
             let (x,z)=project(ant.pos);
-            if z>0.1 {
+            // Include the widest possible sprite half-width at the edge of the view.
+            if z>0.1 && (x-cx).abs() <= cx + 0.76*focal/z {
                 let view=(g.pos.y-ant.pos.y).atan2(g.pos.x-ant.pos.x);
                 let delta=(view-ant.heading+std::f32::consts::PI)
                     .rem_euclid(std::f32::consts::TAU)-std::f32::consts::PI;
@@ -225,7 +258,6 @@ impl Scene {
         self.actors.sort_by(|a,b| b.1.total_cmp(&a.1));
         self.props.clear();
         let platform=g.platform_height();
-        let lights=lighting::field(g.chapter);
         let mut project_prop=|pos:Point,size:f32,sprite:PickupSprite,mirror:bool| {
             let (x,depth)=project(pos);
             let bounds=SpriteBounds::get(sprite);
@@ -235,16 +267,33 @@ impl Scene {
                 let ground=surface_floor(map,g.chapter,platform,tx,ty);
                 let projected_size=focal*size/depth;
                 let screen_size=if sprite.bounds_slot<PICKUP_SPRITES {projected_size.min(310.0)} else {projected_size};
+                if x + projected_size < 0.0 || x - projected_size > WIDTH as f32 { return; }
+                let texel_scale=screen_size/sprite.edge as f32;
+                let (pixels,mip_shift)=pickup_pixels(sprite,texel_scale);
                 self.props.push(ProjectedProp{
                     pos,x,depth,ground,contact_radius:bounds.contact_radius(size,sprite.edge),
-                    texel_scale:screen_size/sprite.edge as f32,
-                    room_light:lighting::at(lights,tx,ty).torchlight(g.time),pixels:sprite.pixels,edge:sprite.edge,bounds,mirror,
+                    texel_scale, pixels, mip_shift, edge:sprite.edge >> mip_shift, bounds, mirror,
+                    room_glow:self.illumination.patch(tx,ty).sample(pos.x.fract(),pos.y.fract()),
                 });
             }
         };
         for (index,pickup) in g.chapter.definition().pickups.iter().enumerate() {
             if !g.collected[index] {
                 project_prop(pickup.pos,pickup.size,pickup.kind.sprite(),false);
+            }
+        }
+        if matches!(g.map_progress.vest_job,linear_campaign::vest_foundry::Job::OnRack{..}) {
+            project_prop(linear_campaign::vest_foundry::rack(),0.89,PickupKind::Vest(50).sprite(),false);
+        }
+        if g.chapter==Chapter::SURVEY && !linear_campaign::reference_fixtures() {
+            if let Some(camp)=g.chapter.definition().landmarks.iter().find(|l|matches!(l.label,"Elara's camp"|"Elara's datum camp")) {
+                let pos=point(camp.tile.0 as f32+0.5,camp.tile.1 as f32+0.5);
+                let observer=point(g.pos.x-pos.x+burrow::hearth::SEAT.x,g.pos.y-pos.y+burrow::hearth::SEAT.y);
+                let (frame,pixels,mirror)=burrow::hearth::chair(observer);
+                let edge=burrow::hearth::PROP_EDGE;
+                project_prop(point(pos.x+0.6,pos.y+0.65),0.50,torches::fallen_lamp(FALLEN_LAMP_SLOT),false);
+                project_prop(pos,0.78,PickupSprite{pixels,edge,bounds_slot:PICKUP_SPRITES+frame,scale:1.0},mirror);
+                project_prop(point(pos.x+1.3,pos.y),0.50,PickupSprite{pixels:burrow::hearth::FIREWOOD_PIXELS,edge,bounds_slot:FIREWOOD_SLOT,scale:1.0},false);
             }
         }
         if g.chapter==Chapter::BURROW {
@@ -267,6 +316,10 @@ impl Scene {
         self.floor_marks.clear();
         for drop in &g.blood {
             if drop.landed && (drop.fragment==0 || drop.pattern==255) {
+                let offset = point(drop.pos.x-g.pos.x,drop.pos.y-g.pos.y);
+                let forward = offset.x*dx+offset.y*dy;
+                let side = (offset.y*dx-offset.x*dy).abs();
+                if forward + drop.size <= 0.024 || side > forward * cx/focal + drop.size * 1.5 { continue; }
                 self.floor_marks.push(FloorStain{pos:drop.pos,ground:map.floor(drop.pos),radius:drop.size,slime:(drop.fragment==4).then_some(drop.species)});
             } else {
                 let (x,z)=project(drop.pos);
@@ -277,9 +330,12 @@ impl Scene {
         let mut view_map=*map;
         if g.chapter.definition().burrow_mechanisms { for (x,y) in [ARMORY_WINDOW,LIFT_WINDOW,LIFT_VIEW] { view_map[y][x]=b'.'; } }
         self.doors=std::array::from_fn(|material|g.door_motion(material as u8));
+        let campaign = !linear_campaign::reference_fixtures();
+        let passable = self.doors.map(|door| door.is_some_and(|open|open>0.0));
         for (y,row) in view_map.iter_mut().enumerate() {
             for (x,tile) in row.iter_mut().enumerate() {
-                if self.doors[*tile as usize].is_some_and(|open|open>0.0)
+                if *tile==b'W' && campaign { *tile=b'.'; }
+                if passable[*tile as usize]
                     && !map.sector_interlocked(x as i32,y as i32) {
                     *tile=b'.';
                 }
@@ -293,6 +349,13 @@ impl Scene {
         self.platform=platform;
         self.chapter=g.chapter;
         self.time=g.time;
+        self.pressure_alarm=g.pressure_warning.and_then(|(i,left)| {
+            if left <= 0.0 { return None; }
+            let vent=g.ants[i].pos;
+            g.chapter.definition().landmarks.iter().filter(|l|l.label=="Pressure alarm")
+                .map(|l|point(l.tile.0 as f32+0.5,l.tile.1 as f32+0.5))
+                .min_by(|a,b|distance(*a,vent).total_cmp(&distance(*b,vent)))
+        });
         self.hearth_time=g.hearth_time();
         self.rows=if g.is_resting() {HEIGHT} else {HUD as usize};
         self.core=g.core;
@@ -302,7 +365,7 @@ impl Scene {
         self.spillway_levers=g.map_progress.spillway_gate.map(|phase|LeverState::new(phase,true));
         self.sector_levers=g.map_progress.sector_gates.map(|phase|LeverState::new(phase,true));
         self.survey_markers=g.map_progress.survey_markers;
-        self.survey_exit_visible=g.chapter==Chapter::ROOTS && g.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1;
+        self.survey_exit_visible=linear_campaign::reference_fixtures() && g.chapter==Chapter::ROOTS && g.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1;
         self.cx=cx;
         self.cy=cy;
         self.dx=dx;
@@ -313,77 +376,123 @@ impl Scene {
 
 }
 
-struct Job {
-    scene:Arc<Scene>,
-    columns:Vec<u32>,
+// A strip fits a cache line per scanline. Workers share the remaining strips,
+// so a slow ray through a long hall cannot hold up an entire fixed partition.
+const STRIP: usize = 16;
+const _: () = assert!(WIDTH % STRIP == 0);
+
+struct Strip {
+    x: usize,
+    pixels: Vec<[u32; STRIP]>,
 }
 
+#[derive(Default)]
+struct Batch {
+    strips: Vec<Strip>,
+    count: usize,
+    wall: f32,
+}
+
+impl Batch {
+    fn trace(&mut self, scene: &Scene, detail: settings::Detail, next: &AtomicUsize) {
+        let mut depth = [f32::INFINITY; RAY_HEIGHT];
+        let mut column = [0; RAY_HEIGHT];
+        let mut extra = [0; RAY_HEIGHT];
+        let width = if detail == settings::Detail::Fast { 2 } else { 1 };
+        self.count = 0;
+        self.wall = 0.0;
+        loop {
+            let start = next.fetch_add(STRIP, Ordering::Relaxed);
+            if start >= WIDTH { break; }
+            if self.count == self.strips.len() {
+                self.strips.push(Strip { x: start, pixels: vec![[0; STRIP]; RAY_HEIGHT] });
+            }
+            let strip = &mut self.strips[self.count];
+            self.count += 1;
+            strip.x = start;
+            for dx in (0..STRIP).step_by(width) {
+                let x = start + dx;
+                column[..scene.rows].copy_from_slice(&scene.sky[..scene.rows]);
+                depth[..scene.rows].fill(f32::INFINITY);
+                let hit = scene.draw_ray(x as f32, &mut column, &mut depth);
+                if x == WIDTH / 2 { self.wall = hit; }
+                if detail == settings::Detail::Fine {
+                    extra[..scene.rows].copy_from_slice(&scene.sky[..scene.rows]);
+                    depth[..scene.rows].fill(f32::INFINITY);
+                    scene.draw_ray(x as f32 + 0.5, &mut extra, &mut depth);
+                    for (a, &b) in column[..scene.rows].iter_mut().zip(&extra) {
+                        *a = (*a & b) + (((*a ^ b) & 0xfefefe) >> 1);
+                    }
+                }
+                for (line, &pixel) in strip.pixels[..scene.rows].iter_mut().zip(&column) {
+                    line[dx] = pixel;
+                    if width == 2 { line[dx + 1] = pixel; }
+                }
+            }
+        }
+    }
+
+    fn blit(&self, frame: &mut [u32], rows: usize) -> f32 {
+        for strip in &self.strips[..self.count] {
+            for (dst, src) in frame.chunks_exact_mut(WIDTH).zip(&strip.pixels[..rows]) {
+                dst[strip.x..strip.x + STRIP].copy_from_slice(src);
+            }
+        }
+        self.wall
+    }
+}
+
+type Job = (Arc<Scene>, settings::Detail, Batch);
 struct RayWorker {
-    submit:mpsc::SyncSender<Job>,
-    receive:mpsc::Receiver<(Vec<u32>,f32)>,
-    columns:Vec<u32>,
+    submit: mpsc::SyncSender<Job>,
+    receive: mpsc::Receiver<Batch>,
+    batch: Batch,
 }
 
 impl RayWorker {
-    fn new(first_ray:usize,step:usize,ray_count:usize)->Self {
-        let (submit,queue)=mpsc::sync_channel::<Job>(1);
-        let (send,receive)=mpsc::sync_channel(1);
+    fn new(next: Arc<AtomicUsize>) -> Self {
+        let (submit, queue) = mpsc::sync_channel::<Job>(1);
+        let (send, receive) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
-            let mut depth=[f32::INFINITY;RAY_HEIGHT];
-            while let Ok(Job{scene,mut columns})=queue.recv() {
-                let mut wall=0.0;
-                for (i,column) in columns.chunks_exact_mut(RAY_HEIGHT).enumerate() {
-                    column[..scene.rows].copy_from_slice(&scene.sky[..scene.rows]);
-                    depth[..scene.rows].fill(f32::INFINITY);
-                    let x=(first_ray+i*step)*2;
-                    let hit=scene.draw_ray(x,column,&mut depth);
-                    if x==WIDTH/2 { wall=hit; }
-                }
-                // Release the snapshot before the result allows the next frame to update it.
+            while let Ok((scene, detail, mut batch)) = queue.recv() {
+                batch.trace(&scene, detail, &next);
                 drop(scene);
-                if send.send((columns,wall)).is_err() { break; }
+                if send.send(batch).is_err() { break; }
             }
         });
-        Self {submit,receive,columns:vec![0;ray_count*RAY_HEIGHT]}
+        Self { submit, receive, batch: Batch::default() }
     }
 }
 
 struct Renderer {
-    scene:Arc<Scene>,
-    workers:Vec<RayWorker>,
+    scene: Arc<Scene>,
+    workers: Vec<RayWorker>,
+    next: Arc<AtomicUsize>,
+    local: Batch,
 }
 
 impl Renderer {
-    fn new()->Self {
-        let count=std::thread::available_parallelism().map_or(1,|count|count.get().min(6));
-        let ray_count=WIDTH/2;
-        let workers=(0..count).map(|i| RayWorker::new(i,count,(ray_count-i).div_ceil(count))).collect();
-        Self {scene:Arc::new(Scene::new()),workers}
+    fn new() -> Self {
+        let count = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 12));
+        let next = Arc::new(AtomicUsize::new(0));
+        let workers = (1..count).map(|_| RayWorker::new(Arc::clone(&next))).collect();
+        Self { scene: Arc::new(Scene::new()), workers, next, local: Batch::default() }
     }
 
-    fn draw(&mut self,map:&Map,g:&Game,frame:&mut [u32],dark:bool)->(i32,f32) {
-        Arc::get_mut(&mut self.scene).expect("ray workers still hold the previous scene").update(map,g,dark);
+    fn draw(&mut self, map: &Map, g: &Game, frame: &mut [u32], dark: bool, detail: settings::Detail) -> (i32, f32) {
+        Arc::get_mut(&mut self.scene).expect("ray workers still hold the previous scene").update(map, g, dark);
+        self.next.store(0, Ordering::Relaxed);
         for worker in &mut self.workers {
-            let job=Job{scene:Arc::clone(&self.scene),columns:std::mem::take(&mut worker.columns)};
+            let job = (Arc::clone(&self.scene), detail, std::mem::take(&mut worker.batch));
             worker.submit.send(job).expect("ray worker stopped");
         }
-        let mut center_wall=0.0;
+        self.local.trace(&self.scene, detail, &self.next);
+        let mut center_wall = self.local.blit(frame, self.scene.rows);
         for worker in &mut self.workers {
-            let (columns,wall)=worker.receive.recv().expect("ray worker stopped");
-            worker.columns=columns;
-            center_wall+=wall;
+            worker.batch = worker.receive.recv().expect("ray worker stopped");
+            center_wall += worker.batch.blit(frame, self.scene.rows);
         }
-        // Interleave rays so that worker load is balanced even when only one side of the view is busy.
-        let count=self.workers.len();
-        for (y,row) in frame.chunks_exact_mut(WIDTH).take(self.scene.rows).enumerate() {
-            for (i,worker) in self.workers.iter().enumerate() {
-                let colors=worker.columns[y..].iter().step_by(RAY_HEIGHT);
-                for (&color,pair) in colors.zip(row.chunks_exact_mut(2).skip(i).step_by(count)) {
-                    pair.fill(color);
-                }
-            }
-        }
-        (self.scene.cy as i32,center_wall)
+        (self.scene.cy as i32, center_wall)
     }
 }
 
@@ -391,13 +500,57 @@ thread_local! {
     static RENDERER:RefCell<Renderer>=RefCell::new(Renderer::new());
 }
 
-pub(super) fn render(map:&Map,g:&Game,frame:&mut [u32],dark:bool)->(i32,f32) {
-    RENDERER.with(|renderer|renderer.borrow_mut().draw(map,g,frame,dark))
+pub(super) fn render(map:&Map,g:&Game,frame:&mut [u32],dark:bool,detail:settings::Detail)->(i32,f32) {
+    RENDERER.with(|renderer|renderer.borrow_mut().draw(map,g,frame,dark,detail))
 }
 
 #[cfg(test)]
 mod pickup_tests {
     use super::*;
+
+    #[test]
+    fn work_distribution_preserves_every_pixel_and_the_center_distance() {
+        let game = Game::new();
+        let map = game.level(&game.chapter.layout());
+        let mut serial = Renderer {
+            scene: Arc::new(Scene::new()),
+            workers: Vec::new(),
+            next: Arc::new(AtomicUsize::new(0)),
+            local: Batch::default(),
+        };
+        let mut threaded = Renderer::new();
+        let mut expected = vec![0; WIDTH * HEIGHT];
+        let mut actual = vec![0; WIDTH * HEIGHT];
+        use settings::Detail::{Fast, Full, Fine};
+        for detail in [Full, Fast, Fine, Full] {
+            expected.fill(0);
+            actual.fill(u32::MAX);
+            let result = serial.draw(&map, &game, &mut expected, true, detail);
+            assert_eq!(threaded.draw(&map, &game, &mut actual, true, detail), result);
+            let end = serial.scene.rows * WIDTH;
+            assert!(expected[..end] == actual[..end]);
+            assert!(actual[end..].iter().all(|&p| p == u32::MAX));
+        }
+    }
+
+    #[test]
+    fn full_detail_samples_the_missing_columns_without_moving_the_camera() {
+        let g=Game::new();
+        let map=g.level(&g.chapter.layout());
+        let mut fast=vec![0;WIDTH*HEIGHT];
+        let mut full=fast.clone();
+        let mut again=fast.clone();
+        use settings::Detail::{Fast, Full, Fine};
+        let center=render(&map,&g,&mut fast,true,Fast);
+        assert_eq!(render(&map,&g,&mut full,true,Full),center);
+        assert_eq!(render(&map,&g,&mut again,true,Fast),center);
+        assert!(fast==again);
+        assert_eq!(render(&map,&g,&mut again,true,Fine),center);
+        assert!(again.iter().zip(&full).any(|(a,b)|a!=b));
+        assert!(fast.chunks_exact(2).all(|p|p[0]==p[1]));
+        assert!(full.chunks_exact(2).any(|p|p[0]!=p[1]));
+        assert!(fast.iter().step_by(2).eq(full.iter().step_by(2)));
+    }
 
     #[test]
     fn resting_edges_fit_the_surfaces_under_all_campaign_pickups() {
@@ -444,7 +597,7 @@ mod pickup_tests {
             scene.update(map,game,true);
             let mut column=[0;RAY_HEIGHT];
             let mut depth=[f32::INFINITY;RAY_HEIGHT];
-            scene.draw_ray(WIDTH/2,&mut column,&mut depth);
+            scene.draw_ray((WIDTH/2) as f32,&mut column,&mut depth);
             column
         };
         let empty=capture(&open,&game);
@@ -477,7 +630,7 @@ mod door_tests {
             scene.update(&level,game,true);
             let mut column=[0;RAY_HEIGHT];
             let mut depth=[f32::INFINITY;RAY_HEIGHT];
-            scene.draw_ray(WIDTH/2,&mut column,&mut depth);
+            scene.draw_ray((WIDTH/2) as f32,&mut column,&mut depth);
             let center=scene.cy as usize;
             [depth[center-70],depth[center+115]]
         };

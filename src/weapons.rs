@@ -57,6 +57,10 @@ pub(super) struct PlayerLoadout {
     pub armor: u8,
     pub ammo: u16,
     pub backpack: bool,
+    pub repair_plate: bool,
+    pub guided_riveter: bool,
+    pub focused_resonator: bool,
+    pub tuned_repeater: bool,
     pub rivets: u8,
     pub tool: Tool,
     owned: [bool; Tool::ALL.len()],
@@ -73,6 +77,15 @@ impl PlayerLoadout {
         if self.rivets < cap { self.rivets = self.rivets.saturating_add(amount).min(cap); }
     }
 
+    pub fn absorb_hit(&mut self, damage: u8) {
+        let before = self.armor;
+        crate::combat::absorb_damage(&mut self.hp, &mut self.armor, damage);
+        if self.repair_plate && self.hp > 0 && self.armor < before && self.armor <= 20 {
+            self.armor += 20;
+            self.repair_plate = false;
+        }
+    }
+
     pub fn add_cells(&mut self, amount: u16) {
         let cap = self.cells_capacity();
         if self.ammo < cap { self.ammo = self.ammo.saturating_add(amount).min(cap); }
@@ -84,6 +97,10 @@ impl PlayerLoadout {
             armor: 0,
             ammo: 0,
             backpack: false,
+            repair_plate: false,
+            guided_riveter: false,
+            focused_resonator: false,
+            tuned_repeater: false,
             rivets: 0,
             tool: Tool::Tongue,
             owned: [false; Tool::ALL.len()],

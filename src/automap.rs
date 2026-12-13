@@ -67,16 +67,28 @@ impl LabelBox {
 }
 
 fn discovered_landmarks(g:&Game)->impl Iterator<Item=&'static Landmark>+'_ {
-    g.chapter.definition().landmarks.iter().chain(ancient_burrow::landmarks(g.chapter))
-        .chain(std::iter::once(ancient_burrow::annex_landmark(g.chapter)))
+    g.chapter.definition().landmarks.iter()
+        .chain(linear_campaign::reference_fixtures().then(|| ancient_burrow::landmarks(g.chapter)).into_iter().flatten())
+        .chain(linear_campaign::reference_fixtures().then(|| ancient_burrow::annex_landmark(g.chapter)))
         .filter(|mark|known(g,mark.tile.0,mark.tile.1))
 }
+
+mod stations;
 
 fn draw_landmarks(g:&Game,frame:&mut [u32],factor:usize,at:impl Fn(i32,i32)->(i32,i32),tile_size:i32,player:(i32,i32)) {
     let mut occupied=Vec::new();
     let (px,py)=player;
     let arrow=LabelBox { left:px-13,top:py-13,right:px+14,bottom:py+14 };
     let text_scale=if tile_size>=24*factor as i32 {2} else {1};
+    let stations=stations::discovered(g);
+    for pin in &stations {
+        let (x,y)=at(pin.tile.0,pin.tile.1);
+        let x=(x+tile_size/2)/factor as i32;
+        let y=(y+tile_size/2)/factor as i32;
+        if let Some(bounds)=pin.draw(frame,factor,(x,y),text_scale==2,arrow,&occupied) {
+            occupied.push(bounds);
+        }
+    }
     let plan=sectors::plan(g.chapter);
     let room=plan.room.landmark;
     let exit=plan.exit.stand;
@@ -84,26 +96,39 @@ fn draw_landmarks(g:&Game,frame:&mut [u32],factor:usize,at:impl Fn(i32,i32)->(i3
         Landmark {tile:(room.0 as i32,room.1 as i32),label:plan.room.name},
         Landmark {tile:(exit.x as i32,exit.y as i32),label:"EXIT"},
     ];
-    let additions=additions.iter().filter(|mark|known(g,mark.tile.0,mark.tile.1));
+    let legacy = linear_campaign::reference_fixtures().then(|| [
+        ancient_burrow::store_landmark(g.chapter), forward_route::wing(g.chapter).landmark(),
+    ]);
+    let additions=additions.iter().chain(legacy.iter().flatten())
+        .filter(|mark| known(g, mark.tile.0, mark.tile.1));
     let levers=["Gate 1 Lever","Gate 2 Lever","Gate 3 Lever"];
     let levers=plan.links.iter().zip(levers).enumerate().filter_map(|(index,(link,label))| {
         let panel=(link.panel.0 as i32,link.panel.1 as i32);
         let stand=(link.stand.x as i32,link.stand.y as i32);
         known(g,panel.0,panel.1).then_some((stand,label,sectors::COLORS[index+1]))
     });
-    let survey=roots::SURVEY_ENTRANCE;
-    let hidden_exit=(g.chapter==Chapter::ROOTS
-        && g.map_progress.secret_progress.get(roots::LOST_SURVEY_SECRET).is_some_and(|&(_,found)|found)
-        && known(g,survey.x as i32,survey.y as i32))
-        .then_some(((survey.x as i32,survey.y as i32),"Secret Exit",0xe2c0fa));
-    let from_seed=(roots::SHORTCUT_APPROACH.x as i32,roots::SHORTCUT_APPROACH.y as i32);
-    let from_entrance=(roots::SHORTCUT_RETURN.x as i32,roots::SHORTCUT_RETURN.y as i32);
-    let shortcut=if known(g,from_seed.0,from_seed.1) {from_seed} else {from_entrance};
-    let root_shortcut=(g.chapter==Chapter::ROOTS && known(g,shortcut.0,shortcut.1))
-        .then_some((shortcut,if g.map_progress.core_gate>=OPEN_TIME {"Seed Shortcut Open"} else {"Seed Shortcut Locked"},0xb2d9be));
+    let reference = linear_campaign::reference_fixtures();
+    let survey_unlocked = reference && g.chapter == Chapter::Roots
+        && g.map_progress.secret_progress.get(roots::LOST_SURVEY_SECRET).is_some_and(|&(_, found)| found);
+    let hidden_exits = [roots::SURVEY_ENTRANCE, forward_route::SURVEY_BRANCH_STAND].into_iter()
+        .map(|pos| (pos.x as i32, pos.y as i32))
+        .filter(|&(x,y)| survey_unlocked && known(g,x,y))
+        .map(|tile| (tile, "Secret Exit", 0xe2c0fa));
+    let root_shortcut = (g.chapter == Chapter::Roots).then(|| {
+        if reference {
+            let from_seed=(roots::SHORTCUT_APPROACH.x as i32,roots::SHORTCUT_APPROACH.y as i32);
+            if known(g,from_seed.0,from_seed.1) { from_seed } else { (roots::SHORTCUT_RETURN.x as i32,roots::SHORTCUT_RETURN.y as i32) }
+        } else {
+            let (x,y) = linear_campaign::mission(g.chapter).seed_gate.expect("Roots has a seed gate");
+            (x as i32,y as i32)
+        }
+    }).filter(|&(x,y)| known(g,x,y)).map(|tile|
+        (tile,if g.map_progress.core_gate>=OPEN_TIME {"Seed Shortcut Open"} else {"Seed Shortcut Locked"},0xb2d9be));
     let coordinates=|mark:&Landmark| (mark.tile,mark.label,0xdec9ab);
-    for (mark_tile,mark_label,color) in hidden_exit.into_iter().chain(root_shortcut).chain(levers)
-        .chain(additions.map(coordinates)).chain(discovered_landmarks(g).map(coordinates)) {
+    for (mark_tile,mark_label,color) in hidden_exits.chain(root_shortcut).chain(levers)
+        .chain(additions.map(coordinates)).chain(discovered_landmarks(g)
+            .filter(|m| !stations.iter().any(|p| p.tile.0.abs_diff(m.tile.0)+p.tile.1.abs_diff(m.tile.1)<=1))
+            .map(coordinates)) {
         let (x,y)=at(mark_tile.0,mark_tile.1);
         let cx=(x+tile_size/2)/factor as i32;
         let cy=(y+tile_size/2)/factor as i32;

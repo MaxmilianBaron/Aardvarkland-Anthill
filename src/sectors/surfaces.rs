@@ -14,9 +14,11 @@ fn sample(tile:usize,u:f32,v:f32)->u32 {
     rgb(ATLAS[i+2].into(),ATLAS[i+1].into(),ATLAS[i].into())
 }
 
+#[inline]
 pub(crate) fn mix(a:u32,b:u32,weight:u32)->u32 {
-    let blend=|shift| (((a>>shift)&255u32)*(256-weight)+((b>>shift)&255u32)*weight)/256u32;
-    rgb(blend(16),blend(8),blend(0))
+    // Red and blue have one byte of headroom each for the 8-bit weights.
+    let blend=|mask| (((a & mask)*(256-weight)+(b & mask)*weight)>>8) & mask;
+    blend(0xff00ff) | blend(0x00ff00)
 }
 
 fn square_sample(atlas:&[u8],columns:usize,quadrant:usize,u:f32,v:f32)->u32 {
@@ -97,21 +99,28 @@ pub(crate) fn gate(face:&GateFace,v:f32,index:usize)->u32 {
     label.unwrap_or_else(||mix(stone,color,if accent {88} else {36}))
 }
 
-pub(crate) fn switch(u:f32,v:f32,state:LeverState,sector:Option<usize>)->u32 {
+pub(crate) enum SwitchLabel {
+    Sector(usize),
+    Text(&'static [u8]),
+}
+
+pub(crate) fn switch(u:f32,v:f32,state:LeverState,label:SwitchLabel)->u32 {
     let panel_u=(u-0.18)/0.64;
     let panel_v=(v-0.20)/0.58;
     if !(0.0..1.0).contains(&panel_u) || !(0.0..1.0).contains(&panel_v) {
         return square_sample(HARDWARE,2,2,u,v.rem_euclid(1.0));
     }
-    if let Some(index)=sector {
-        // The inset nameplate is centred at (91, 29) in both lever poses.
-        let mark_u = (panel_u * EDGE as f32 - 91.0) / 20.0 + 0.5;
-        let mark_v = (panel_v * EDGE as f32 - 29.0) / 15.0 + 0.5;
-        if let Some(mark)=numbered_triangle(mark_u,mark_v,index) {
-            return mark;
+    match label {
+        SwitchLabel::Sector(index) => {
+            // The inset nameplate is centred at (91, 29) in both lever poses.
+            let mark_u = (panel_u * EDGE as f32 - 91.0) / 20.0 + 0.5;
+            let mark_v = (panel_v * EDGE as f32 - 29.0) / 15.0 + 0.5;
+            if let Some(mark) = numbered_triangle(mark_u,mark_v,index) {
+                return mark;
+            }
         }
-    } else if inscription(b"GATE",(panel_u-0.595)/0.235,(panel_v-0.196)/0.062) {
-        return 0xe4c69d;
+        SwitchLabel::Text(text) if inscription(text,(panel_u-0.595)/0.235,(panel_v-0.196)/0.062) => return 0xe4c69d,
+        SwitchLabel::Text(_) => {}
     }
     let lamp=(0.55..0.89).contains(&panel_u) && (0.36..0.70).contains(&panel_v);
     let pose=if lamp {state.open} else {state.thrown};
@@ -119,7 +128,7 @@ pub(crate) fn switch(u:f32,v:f32,state:LeverState,sector:Option<usize>)->u32 {
 }
 
 pub(crate) fn lever(u:f32,v:f32,state:LeverState,index:usize)->u32 {
-    switch(u,v,state,Some(index))
+    switch(u,v,state,SwitchLabel::Sector(index))
 }
 
 pub(crate) fn room_wall(style:Style,u:f32,v:f32)->u32 {

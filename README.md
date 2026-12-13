@@ -6,7 +6,7 @@
 
 <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Setup.exe"><img src="media/install-windows-amber.svg" alt="Windows installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Linux.sh"><img src="media/installer-linux-amber.svg" alt="Linux installer" height="38"></a> <a href="https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/latest/download/Aardvarkland-Anthill-Mac.dmg"><img src="media/installer-mac-amber.svg" alt="macOS installer" height="38"></a>
 
-A single-player retro FPS set beneath Aardvarkland. Follow the missing signals through six campaign maps, find the hidden passage to Elara’s Lost Survey, and face the Flood Regent in The Last Spillway. Your health, armor, and gear carry into the next map. The current source adds the torchlit stone halls of `Ancient Burrow`, climbable stairs, lifts, and a new metal soundtrack.
+A single-player retro FPS set beneath Libertaria. Elara has gone missing on a survey of Ancient Burrow. Pick up the Resonator in the first chamber, follow her signal through seven maps and take on the Flood Regent. Your health, armor and equipment carry over between maps.
 
 [Gameplay](#gameplay) · [Desktop installers](#desktop-installers) · [Controls](#controls) · [Updates](#updates) · [Feedback](#feedback) · [Build from source](#build-from-source) · [License](#license)
 
@@ -14,15 +14,21 @@ A single-player retro FPS set beneath Aardvarkland. Follow the missing signals t
 
 <h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
 
-Explore Ancient Burrow by torchlight, fight across terraces and stairs, and follow the campaign into The Last Spillway. This update preview shows the new areas, enemy reinforcements, weapons, and soundtrack.
+[**Watch the v0.2.0 gameplay trailer (MP4)**](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/download/v0.2.0/Anthill-v0.2.0.mp4) · [What changed in v0.2.0](CHANGELOG.md#v020)
 
-https://github.com/user-attachments/assets/17a09cc5-36c3-4f05-a968-65e3d3aeb001
+Build the Riveter at the amber press. Cool your first vest at just the right moment for a spare repair plate. Deep in Whispering Roots, a workbench tangled in vines holds the parts for the Repeater.
 
-| **The Molting Works** | **Whispering Roots** |
+Elara’s Lost Survey is now the fourth stop on the main route. Use her instruments to track a signal, match the waves at The Echo Relay and meter out four litres in The Signal Vault. Each puzzle unlocks a different upgrade before the final fight.
+
+| **The Amber Run** | **The Amber Workshop** |
 | --- | --- |
-| ![Ants surround the lit kiln as the player aims the Resonator in The Molting Works](media/gameplay/foundry-crossfire.png) | ![The Riveter faces charging ants beneath a stone terrace in Whispering Roots](media/gameplay/whispering-roots-riveter.png) |
+| ![The first patrol comes through the amber colonnade](media/gameplay/first-patrol.png) | ![Stamping a batch of rivets at the press](media/gameplay/riveter-press.png) |
+| **The Molting Works** | **Whispering Roots** |
+| ![Molten metal pours into the foundry](media/gameplay/molting-works.png) | ![An amber coil and a bank of contacts on the overgrown workbench](media/gameplay/roots-workshop.png) |
+| **Elara’s Lost Survey** | **The Echo Relay** |
+| ![An ant charges past Elara’s telescope](media/gameplay/elara-observatory.png) | ![Tuning two waves on the transmitter](media/gameplay/echo-transmitter.png) |
 | **The Signal Vault** | **The Last Spillway** |
-| ![A worker ant climbs out of a freshly opened burrow in The Signal Vault](media/gameplay/signal-vault-burrow.png) | ![The Flood Regent charges a volley of acid while the player aims the Repeater](media/gameplay/flood-regent.png) |
+| ![A pump valve between two measuring tanks](media/gameplay/vault-pumps.png) | ![The Flood Regent at the spillway](media/gameplay/flood-regent.png) |
 
 The game contains stylized insect violence and gore.
 
@@ -44,7 +50,9 @@ The game contains stylized insect violence and gore.
 
 <h2><img src="media/readme/controls.svg" alt="Controls" width="960"></h2>
 
-Start with `New Campaign`. Use `WASD` to move and the mouse to aim. Hold the left mouse button to keep firing and press `Space` to use doors and levers. Switch between unlocked weapons with the mouse wheel or `1`–`4`. Press `Tab` to open the automap. While it is open, scroll up for a closer view around you or down for the whole level. Use the green, yellow, and red switches in order. At the marked `EXIT`, press `Space` to finish the map. Press `Space` on the results screen to continue. Customize the gameplay controls in `Keybinds`.
+Start with `New Campaign`. Use `WASD` to move and the mouse to aim. Hold the left mouse button to keep firing and press `Space` to use doors, levers and workbenches. Switch between unlocked weapons with the mouse wheel or `1`–`4`. Press `Tab` to open the automap. While it is open, scroll up for a closer view around you or down for the whole level. Use the green, yellow, and red switches in order. At the marked `EXIT`, press `Space` to finish the map. Press `Space` on the results screen to continue. Customize the gameplay controls in `Keybinds`.
+
+At a workshop, follow the work order and the controls on each instrument. Finish the Riveter and Repeater before you leave their maps. Supply rooms hold ammunition for them. For sharper distant edges, choose `Fine` scene detail in the options.
 
 <a name="updates"></a>
 

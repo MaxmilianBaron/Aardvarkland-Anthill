@@ -40,6 +40,22 @@ impl Checkpoint {
         g.episode_time=self.time;
         Some(g)
     }
+    pub fn practice(chapter: Chapter, saved: Option<Self>) -> Game {
+        let mut game=chapter.begin(None);
+        if let Some(checkpoint)=saved {
+            // Map selection must neither bypass a workshop nor require replaying
+            // a finished campaign to try an upgrade on a later map.
+            for earlier in linear_campaign::COMPLETE_ORDER.into_iter().take_while(|&m|m!=chapter) {
+                let tool=match earlier {
+                    Chapter::Burrow=>Tool::Riveter,
+                    Chapter::Roots=>Tool::Repeater,
+                    _=>continue,
+                };
+                if checkpoint.loadout.owns(tool) {game.loadout.grant(tool);}
+            }
+        }
+        game
+    }
     pub fn path()->io::Result<PathBuf> {
         let folder=std::env::var_os("AARDVARKLAND_SAVE_DIR").map(PathBuf::from)
             .or_else(crate::profile_store::default_directory)
@@ -54,11 +70,16 @@ impl Checkpoint {
         match parts.as_slice() {
             ["aardvarkland-3", chapter, hp, armor, ammo, rivets, tool, time, status, owned, extra @ ..] => {
                 let mut loadout = PlayerLoadout::new();
-                loadout.backpack=match extra {
-                    [] => false,
-                    ["backpack"] => true,
-                    _ => return None,
-                };
+                for &item in extra {
+                    match item {
+                        "backpack" if !loadout.backpack => loadout.backpack = true,
+                        "rivet-guide" if !loadout.guided_riveter => loadout.guided_riveter = true,
+                        "relay-lens" if !loadout.focused_resonator => loadout.focused_resonator = true,
+                        "tuned-coil" if !loadout.tuned_repeater => loadout.tuned_repeater = true,
+                        "plate" if !loadout.repair_plate => loadout.repair_plate = true,
+                        _ => return None,
+                    }
+                }
                 if *owned != "-" {
                     for id in owned.split(',') {
                         if !loadout.grant(Tool::from_save_id(id.parse().ok()?)?) { return None; }
@@ -97,6 +118,9 @@ impl Checkpoint {
         loadout.tool = Tool::from_save_id(tool.parse().ok()?)?;
         let time: f32 = time.parse().ok()?;
         if loadout.hp==0 || loadout.hp>PLAYER_HP || loadout.armor>100 || !loadout.owns(loadout.tool)
+            || (loadout.guided_riveter && !loadout.owns(Tool::Riveter))
+            || (loadout.focused_resonator && !loadout.owns(Tool::Resonator))
+            || (loadout.tuned_repeater && !loadout.owns(Tool::Repeater))
             || loadout.ammo>PlayerLoadout::MAX_SAVED_CELLS || !time.is_finite() || time<0.0 {
             return None;
         }
@@ -111,7 +135,7 @@ impl Checkpoint {
     fn encode(self) -> String {
         let loadout = self.loadout;
         // Keep saves usable by released builds until an acquired weapon needs the ID list.
-        if loadout.backpack || loadout.owned_tools().any(|tool| tool != Tool::Tongue && !LEGACY_WEAPONS.contains(&tool)) {
+        if loadout.guided_riveter || loadout.focused_resonator || loadout.backpack || loadout.repair_plate || loadout.tuned_repeater || loadout.owned_tools().any(|tool| tool != Tool::Tongue && !LEGACY_WEAPONS.contains(&tool)) {
             return self.encode_ids();
         }
         let [resonator, riveter, repeater] = LEGACY_WEAPONS.map(|tool| u8::from(loadout.owns(tool)));
@@ -126,7 +150,11 @@ impl Checkpoint {
             .map(|tool| tool.save_id().to_string()).collect::<Vec<_>>().join(",");
         let owned = if ids.is_empty() { "-" } else { &ids };
         let backpack = if loadout.backpack { " backpack" } else { "" };
-        format!("aardvarkland-3 {} {} {} {} {} {} {} {} {owned}{backpack}\n",
+        let guide = if loadout.guided_riveter { " rivet-guide" } else { "" };
+        let lens = if loadout.focused_resonator { " relay-lens" } else { "" };
+        let coil = if loadout.tuned_repeater { " tuned-coil" } else { "" };
+        let plate = if loadout.repair_plate { " plate" } else { "" };
+        format!("aardvarkland-3 {} {} {} {} {} {} {} {} {owned}{backpack}{plate}{coil}{lens}{guide}\n",
             self.chapter.save_id(), loadout.hp, loadout.armor, loadout.ammo, loadout.rivets,
             loadout.tool.save_id(), self.time, self.status())
     }
@@ -143,7 +171,24 @@ pub fn verify_new_process(expected:Checkpoint)->Result<(),String> {
 
 pub fn check()->Result<(),String> {
     let path=Checkpoint::path().map_err(|error|error.to_string())?;
+    if !linear_campaign::reference_fixtures() {
+        let mut earned=Chapter::Spillway.begin(None);
+        earned.loadout.grant(Tool::Riveter);
+        earned.loadout.grant(Tool::Repeater);
+        let saved=Checkpoint::from_entry(&earned);
+        let mut available=(false,false);
+        for chapter in linear_campaign::COMPLETE_ORDER {
+            let tools=|g:Game|(g.owns_tool(Tool::Riveter),g.owns_tool(Tool::Repeater));
+            if tools(Checkpoint::practice(chapter,None))!=(false,false)
+                || tools(Checkpoint::practice(chapter,Some(saved)))!=available {
+                return Err(format!("Incorrect workshop access on {}",chapter.title()));
+            }
+            if chapter==Chapter::Burrow {available.0=true;}
+            if chapter==Chapter::Roots {available.1=true;}
+        }
+    }
     let mut previous=Chapter::ROOTS.begin(None);
+    previous.loadout.grant(Tool::Riveter);
     previous.loadout.hp=47;
     previous.loadout.armor=31;
     previous.loadout.ammo=19;
@@ -175,6 +220,67 @@ pub fn check()->Result<(),String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rivet_guide_is_carried_to_spillway_and_requires_a_riveter() {
+        let mut vault = Chapter::Vault.begin(None);
+        vault.loadout.grant(Tool::Riveter);
+        vault.loadout.guided_riveter = true;
+        let spillway = Chapter::Spillway.begin(Some(&vault));
+        let save = Checkpoint::from_entry(&spillway).encode();
+        assert_eq!(Checkpoint::parse(&save).unwrap().resume().unwrap().loadout,spillway.loadout);
+        assert!(Checkpoint::parse(&save.replace("rivet-guide","rivet-guide rivet-guide")).is_none());
+        assert!(Checkpoint::parse("aardvarkland-3 spillway 90 5 20 1 1 12 active 1 rivet-guide").is_none());
+        assert!(!Checkpoint::parse(&save.replace(" rivet-guide","")).unwrap().loadout.guided_riveter);
+    }
+
+    #[test]
+    fn relay_lens_crosses_the_vault_checkpoint_only_with_a_resonator() {
+        let mut relay = Chapter::Relay.begin(None);
+        relay.loadout.grant(Tool::Resonator);
+        relay.loadout.focused_resonator = true;
+        let vault = Chapter::Vault.begin(Some(&relay));
+        let save = Checkpoint::from_entry(&vault).encode();
+        assert_eq!(Checkpoint::parse(&save).unwrap().resume().unwrap().loadout, relay.loadout);
+        assert!(Checkpoint::parse(&save.replace("relay-lens", "relay-lens relay-lens")).is_none());
+        assert!(Checkpoint::parse("aardvarkland-3 relay 90 5 20 1 1 12 active - relay-lens").is_none());
+        assert!(!Checkpoint::parse(&save.replace(" relay-lens","")).unwrap().loadout.focused_resonator);
+    }
+
+    #[test]
+    fn survey_coil_crosses_the_relay_checkpoint_and_requires_a_repeater() {
+        let mut game = Chapter::SURVEY.begin(None);
+        game.loadout.grant(Tool::Repeater);
+        game.loadout.tuned_repeater = true;
+        let relay = Chapter::RELAY.begin(Some(&game));
+        let save = Checkpoint::from_entry(&relay);
+        let text = save.encode();
+        assert_eq!(Checkpoint::parse(&text).unwrap().resume().unwrap().loadout, game.loadout);
+        assert!(Checkpoint::parse(&text.replace("tuned-coil", "tuned-coil tuned-coil")).is_none());
+        assert!(Checkpoint::parse("aardvarkland-3 relay 90 5 20 1 1 12 active 1,2 tuned-coil").is_none());
+        assert!(!Checkpoint::parse("aardvarkland-3 relay 90 5 20 1 1 12 active 1,2,3").unwrap().loadout.tuned_repeater);
+    }
+
+    #[test]
+    fn spare_plate_is_carried_and_saved_independently_of_the_backpack() {
+        for backpack in [false, true] {
+            let mut foundry = Chapter::FOUNDRY.begin(None);
+            foundry.loadout.armor = 21;
+            foundry.loadout.backpack = backpack;
+            foundry.loadout.repair_plate = true;
+            let next = Chapter::ROOTS.begin(Some(&foundry));
+            let saved = Checkpoint::from_entry(&next);
+            let mut restored = Checkpoint::parse(&saved.encode()).unwrap().resume().unwrap();
+            assert_eq!(restored.loadout, foundry.loadout);
+            restored.loadout.absorb_hit(2);
+            assert_eq!(restored.loadout.armor, 40);
+            assert!(!restored.loadout.repair_plate);
+            let spent = Checkpoint::from_entry(&restored);
+            assert_eq!(Checkpoint::parse(&spent.encode()), Some(spent));
+        }
+        let legacy = "aardvarkland-2 foundry 85 10 1 1 40 6 2 120.5 0 active";
+        assert!(!Checkpoint::parse(legacy).unwrap().resume().unwrap().loadout.repair_plate);
+    }
+
     #[test]
     fn backpack_capacity_and_supply_survive_checkpoint_roundtrip() {
         let mut game=Chapter::BURROW.begin(None);

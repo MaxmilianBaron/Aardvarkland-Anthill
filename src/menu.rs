@@ -4,7 +4,7 @@ use settings::{Action,Settings};
 use std::path::Path;
 use std::sync::OnceLock;
 
-pub enum Start { Continue(Checkpoint), Campaign, Practice(Chapter) }
+pub enum Start { Continue(Checkpoint), Campaign, Practice(Chapter, Option<Checkpoint>) }
 pub enum Pause { Resume, Restart, MainMenu, Quit }
 
 pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:&mut Settings,config_path:Option<&Path>)->Option<Start> {
@@ -28,7 +28,7 @@ pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:
             2=>{
                 let options=Chapter::main_route().map(|chapter|(chapter.title(),true)).collect::<Vec<_>>();
                 if let Some(selected)=choose(win,frame,"Select Map","PRACTICE DOES NOT CHANGE YOUR CHECKPOINT",&options,0) {
-                    return Chapter::main_route().nth(selected).map(Start::Practice);
+                    return Chapter::main_route().nth(selected).map(|chapter| Start::Practice(chapter,checkpoint));
                 }
             }
             3=>keybinds(win,frame,config,config_path),
@@ -43,7 +43,7 @@ pub fn main(win:&mut desktop::Window,frame:&mut [u32],path:Option<&Path>,config:
 }
 
 fn main_options(has_checkpoint:bool)->[(&'static str,bool);7] {
-    [("Continue",has_checkpoint),("New Campaign",true),("Select Map",true),("Keybinds",true),("Sounds",true),("Feedback",true),("Quit",true)]
+    [("Continue",has_checkpoint),("New Campaign",true),("Select Map",true),("Keybinds",true),("Audio / Video",true),("Feedback",true),("Quit",true)]
 }
 
 fn checkpoint_status(checkpoint:Option<Checkpoint>)->String {
@@ -69,7 +69,7 @@ pub fn preview(path:Option<&Path>)->Result<(),String> {
 pub fn pause(win:&mut desktop::Window,frame:&mut [u32],chapter:Chapter,config:&mut Settings,config_path:Option<&Path>)->Pause {
     loop {
         match choose(win,frame,"Paused",chapter.title(),
-            &[("Resume",true),("Restart Map",true),("Keybinds",true),("Sounds",true),("Main Menu",true),("Quit",true)],0) {
+            &[("Resume",true),("Restart Map",true),("Keybinds",true),("Audio / Video",true),("Main Menu",true),("Quit",true)],0) {
             Some(1)=>return Pause::Restart,
             Some(2)=>keybinds(win,frame,config,config_path),
             Some(3)=>sounds(win,frame,config,config_path),
@@ -201,7 +201,8 @@ fn sounds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Op
         if win.pressed(27) || win.pressed(13) || click.is_some_and(|p|bounds(642,804,450,491,p)) {
             break;
         }
-        if win.pressed(38) || win.pressed(40) {selected=1-selected;}
+        if win.pressed(38) { selected=(selected+2)%3; }
+        if win.pressed(40) { selected=(selected+1)%3; }
         if let Some((x,y))=click.filter(|p|bounds(SLIDER_LEFT-6,SLIDER_LEFT+SLIDER_WIDTH+7,255,387,*p)) {
             selected=usize::from(y>=330);
             drag=Some((selected,x));
@@ -217,7 +218,11 @@ fn sounds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Op
             *target=value;
         }
         let step=if win.pressed(37) {-5} else if win.pressed(39) {5} else {0};
-        if step!=0 {
+        if click.is_some_and(|p|bounds(277,779,386,431,p)) || (selected==2 && (step!=0 || win.pressed(32))) {
+            selected=2;
+            config.detail=config.detail.cycle(step<0);
+            save_settings(config,path,&mut status);
+        } else if step!=0 {
             let value=if selected==0 {&mut config.master} else {&mut config.music};
             *value=(i32::from(*value)+step).clamp(0,100) as u8;
             save_settings(config,path,&mut status);
@@ -238,7 +243,7 @@ fn sounds(win:&mut desktop::Window,frame:&mut [u32],config:&mut Settings,path:Op
 fn draw_sounds(frame:&mut [u32],config:&Settings,selected:usize,status:&str) {
     const SLIDER_LEFT:i32=293;
     const SLIDER_WIDTH:i32=470;
-    draw_panel(frame,"Sounds","Game and music volume");
+    draw_panel(frame,"Audio / Video","Volume and scene detail");
     for (row,(label,value)) in [("Game volume",config.master),("Music volume",config.music)].into_iter().enumerate() {
         let y=226+row as i32*81;
         ui_label(frame,1,SLIDER_LEFT,y,label,3,if selected==row {0xffdfad} else {0xe4c3a7});
@@ -249,9 +254,17 @@ fn draw_sounds(frame:&mut [u32],config:&Settings,selected:usize,status:&str) {
         if filled>0 {ui_rect(frame,1,SLIDER_LEFT,y+38,filled,9,0xcb8d5c);}
         ui_rect(frame,1,SLIDER_LEFT+filled-4,y+33,8,19,0xffdfad);
     }
+    ui_rect(frame,1,277,386,502,45,if selected==2 {0x784c35} else {0x33231f});
+    ui_label(frame,1,293,399,"Scene detail",3,0xffdfad);
+    let quality=match config.detail {
+        settings::Detail::Fast=>"Fast   528",
+        settings::Detail::Full=>"Full  1056",
+        settings::Detail::Fine=>"Fine  2112",
+    };
+    ui_label(frame,1,583,399,quality,3,0xaac7b7);
     settings_button(frame,252,162,"Reset volumes",false);
     settings_button(frame,642,162,"Back",false);
-    ui_center(frame,1,528,503,if status.is_empty() {"Drag a slider or use arrow keys"} else {status},2,0xa78a79);
+    ui_center(frame,1,528,503,if !status.is_empty() {status} else if selected==2 {"Click or use arrows to change rays per frame"} else {"Drag a slider or use arrow keys"},2,0xa78a79);
 }
 
 pub fn preview_sounds()->Result<(),String> {

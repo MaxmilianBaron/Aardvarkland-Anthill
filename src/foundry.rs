@@ -72,6 +72,10 @@ pub const SUPPLIES: &[Pickup] = &[
     Pickup::new(QUENCH_COURT_SUPPLIES[1], Armor(25), 0.62, 0.58),
 ];
 
+pub const PATROLS: &[((Point, Point), std::ops::Range<usize>)] = &[
+    (GALLERY_STORES, 13..21), (PRESS_STORES, 21..29),
+    (BASIN_STORES, 29..37), (COOLANT_STORES, 37..45),
+];
 const SPAWNS: &[Spawn] = &[
     Spawn::spitter(EAST_SPITTERS[0], Always),
     Spawn::guard(WEST_GUARD, Always),
@@ -176,7 +180,7 @@ pub const DEFINITION: MapDefinition = MapDefinition {
     title: "THE MOLTING WORKS", score: music::Track::Foundry, par: 210,
     tiles: TileSource::Text { source: include_str!("foundry.tiles"), fill: b'#' },
     entry: ENTRY, angle: 0.0, loadout, carry_min_cells: 9, radio: Some(radio),
-    enemy_tactics: EnemyTactics::Tactical, spawns: SPAWNS, waves: &[], pickups: SUPPLIES,
+    enemy_tactics: EnemyTactics::Tactical, spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Foundry).count() }>(Chapter::Foundry, SPAWNS), waves: &[], pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Foundry).supply_count() }>(Chapter::Foundry, SUPPLIES),
     exit: Exit { door: Door::sliding(LEVER, GATES, b'F'), lever: true, requires: Always,
 
         required_label: "",
@@ -220,7 +224,8 @@ pub fn route_plate(material:u8,u:f32,v:f32)->u32 {
         return 0x91694c;
     }
     let text:&[u8]=match material {
-        b'J'=>b"GALLERY", b'K'=>b"PRESS LINE", SUPPLY_SIGN_TILE=>b"SUPPLIES", _=>b"SERVICE",
+        b'J'=>b"GALLERY", b'K'=>b"PRESS LINE", SUPPLY_SIGN_TILE=>b"SUPPLIES",
+        forward_route::WAY_SIGN=>b"TO EXIT", _=>b"SERVICE",
     };
     let span=(text.len() as f32*0.064).min(0.73);
     let sample=(u-0.5)/span+0.5;
@@ -448,7 +453,7 @@ fn radio(g:&Game)->Option<RadioCue> {
         return transmission(g.time-t,&[("CELINE","THE SHAFT IS OPEN. I CAN HEAR ROOTS BELOW IT.")]);
     }
     let mut cue=transmission(g.time,&[
-        ("CELINE","BOTH LINES REACH THE KILN. GALLERY HIGH, PRESSES LOW."),
+        ("CELINE","GALLERY FOR A CLEAR VIEW. PRESSES FOR COVER."),
         ("SABLE","BUREAU SEALS ON OUR CASTINGS. WHO ORDERED THOSE?")])?;
     if (0.35..1.60).contains(&g.time) { cue.portrait=PortraitCue::Concern; }
     Some(cue)

@@ -13,10 +13,13 @@ pub const RETURN_GATES: &[(usize,usize)] = &[
 ];
 pub const EXIT_CONTROL: (usize,usize) = (37,60);
 pub const EXIT_APPROACH: Point = point(37.5,59.5);
+pub const EXIT_LANDING: Point = point(41.5,62.5);
 const EXIT: &[(usize,usize)] = &[(39,60),(40,60),(41,60),(42,60),(43,60)];
 pub const MARKERS: [(usize,usize);3] = [(15,23),(40,12),(64,23)];
 pub const APPROACH: [Point;3] = [point(15.5,24.5),point(40.5,13.5),point(64.5,24.5)];
 pub const NOTEBOOK: Point = point(63.5,48.5);
+pub const PANELS: [(usize,usize);2] = [(11,36),(69,30)];
+pub const SECRET_APPROACH: [Point;2] = [point(11.5,35.5),point(68.5,30.5)];
 pub const CACHES: [Point;2] = [point(8.5,40.5),point(74.5,31.5)];
 const SECRETS: &[Secret] = &[
     Secret {
@@ -95,7 +98,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::guard(point(66.5, 82.5), Nearby),
     Spawn::spitter(point(70.5, 82.5), Nearby),
     Spawn::spitter(point(74.5, 83.5), Nearby),
-    Spawn::spitter(point(77.5, 83.5), Nearby),
+    Spawn::spitter(point(78.5, 81.5), Nearby),
     Spawn::worker(point(66.5, 86.5), Nearby),
     Spawn::spitter(point(72.5, 86.5), Nearby),
     Spawn::spitter(point(77.5, 87.5), Nearby),
@@ -155,7 +158,7 @@ pub const DEFINITION:MapDefinition=MapDefinition {
     score:music::Track::Survey,par:240,tiles:TileSource::Text { source:include_str!("lost_survey.tiles"),fill:b'Z' },
     entry:ENTRY,angle:-0.68,loadout,
     carry_min_cells:0,radio:Some(radio),enemy_tactics:EnemyTactics::Tactical,
-    spawns:SPAWNS,waves:WAVES,pickups:SUPPLIES,
+    spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Survey).count() }>(Chapter::Survey, SPAWNS),waves:WAVES,pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Survey).supply_count() }>(Chapter::Survey, SUPPLIES),
     exit:Exit {door: Door::sliding(EXIT_CONTROL, EXIT, b'F'), lever:true,requires:Objective,
 
         required_label:"ELARA'S NOTEBOOK REQUIRED",status:"RETURN PATH",results:"SURVEY RECOVERED"},
@@ -173,16 +176,20 @@ fn loadout(game:&mut Game) {
 
 const MARKER_NAMES: [&str;3] = ["I ECHO MARK", "II VENT MARK", "III DRIP MARK"];
 pub fn control_hint(game:&Game,tile:(usize,usize))->Option<(&'static str,&'static str)> {
-    if game.chapter==Chapter::ROOTS && tile==roots::LOST_SURVEY_PANEL
+    if game.chapter==Chapter::ROOTS && roots::is_survey_exit(tile)
         && game.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1 {
         return Some(("SECRET EXIT",if game.core {"SPACE TO REVIEW"} else {"ROOT SEED REQUIRED"}));
     }
     if game.chapter!=Chapter::SURVEY {return None;}
-    let index=MARKERS.iter().position(|&marker|marker==tile)?;
+    let index=linear_campaign::markers().iter().position(|&marker|marker==tile)?;
     let next=usize::from(game.map_progress.survey_markers);
     let status=if index<next {"TONE RECORDED"} else if index==next {"SPACE TO SOUND MARKER"} else {
         match next {0=>"SOUND THE ECHO MARK FIRST",_=>"SOUND THE VENT MARK NEXT"}
     };
+    if !linear_campaign::reference_fixtures() {
+        let hint = if index < next { "BEARING LOGGED" } else if index == next { "SPACE - UNFOLD RECEIVER" } else { status };
+        return Some((linear_campaign::survey::NAMES[index], hint));
+    }
     Some((MARKER_NAMES[index],status))
 }
 
@@ -195,5 +202,5 @@ fn radio(g:&Game)->Option<RadioCue> {
         return transmission(g.time-t,&[("SURVEY ARCHIVE","THREE TONES MATCH. ELARA'S NOTEBOOK IS INSIDE.")]);
     }
     transmission(g.time,&[("ELARA'S FIELD NOTE","I CAME TO THE DEEP TUNNELS TO HEAR FOR MYSELF."),
-        ("ELARA'S FIELD NOTE","SOUND THE ECHO, THE VENT, THEN THE DRIP MARK.")])
+        ("ELARA'S FIELD NOTE","FROM THE TABLE: ECHO, VENT, THEN DRIP.")])
 }

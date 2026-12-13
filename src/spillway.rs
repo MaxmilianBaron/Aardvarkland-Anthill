@@ -6,7 +6,10 @@ use Activation::*;
 use PickupKind::*;
 
 pub const ENTRY: Point = point(50.5, 73.5);
+pub const NORTH: Point = point(57.5, 18.5);
 pub const EXIT_CONTROL: (usize, usize) = (81, 20);
+pub const EXIT_APPROACH: Point = point(81.5, 19.5);
+pub const EXIT_LANDING: Point = point(95.5, 23.5);
 const EXIT: &[(usize, usize)] = &[(82, 16), (82, 17), (82, 18), (82, 19)];
 pub const REPEATER: Point = point(52.5, 71.5);
 pub const LOCKKEEPER: usize = Spawn::lockkeeper_index(SPAWNS);
@@ -14,6 +17,8 @@ const EXTENT: (usize, usize) = (100, 81);
 
 pub struct Crossing {
     pub panel: (usize, usize),
+    pub approach: Point,
+    pub gate: u8,
     pub tiles: &'static [(usize, usize)],
     pub name: &'static str,
 }
@@ -21,11 +26,15 @@ pub struct Crossing {
 pub const CROSSINGS: [Crossing; 2] = [
     Crossing {
         panel: (20, 49),
+        approach: point(19.5, 49.5),
+        gate: b'5',
         tiles: &[(16, 48), (17, 48), (18, 48), (19, 48)],
         name: "COVERED WALKWAY",
     },
     Crossing {
         panel: (79, 52),
+        approach: point(78.5, 52.5),
+        gate: b'6',
         tiles: &[(52, 40), (53, 40), (54, 40), (55, 40), (56, 40),
             (57, 40), (58, 40), (59, 40), (60, 40)],
         name: "DIRECT BRIDGE",
@@ -37,6 +46,8 @@ const SECRET_DOORS: [&[(usize, usize)]; 3] = [
     &[(7, 25), (8, 25), (9, 25), (10, 25)],
     &[(78, 41), (79, 41), (80, 41), (81, 41)],
 ];
+pub const PANELS: [(usize, usize); 3] = [(19, 62), (9, 25), (79, 41)];
+pub const SECRET_APPROACH: [Point; 3] = [point(19.5, 61.5), point(9.5, 26.5), point(79.5, 42.5)];
 pub const CACHES: [Point; 3] = [point(15.5, 65.5), point(7.5, 21.5), point(81.5, 36.5)];
 const SECRETS: &[Secret] = &[
     Secret { name: "WINCH TOOL LOCKER", door: Door::secret(SECRET_DOORS[0], b'1'), discovery: &[CACHES[0]] },
@@ -64,8 +75,8 @@ pub const SUPPLIES: &[Pickup] = &[
     Pickup::new(point(87.5,60.5), Cells(40), 0.53, 0.58),
     Pickup::new(CACHES[2], FirstAid(40), 0.53, 0.58),
     Pickup::new(point(58.5,19.5), Backpack, 0.53, 0.70),
-    Pickup::new(point(68.5,11.5), Cells(40), 0.53, 0.58),
-    Pickup::new(point(72.5,19.5), Vest(40), 0.62, 0.58),
+    Pickup::new(point(59.5,19.5), Cells(56), 0.53, 0.58),
+    Pickup::new(point(60.5,19.5), Vest(40), 0.62, 0.58),
     Pickup::new(point(90.5,21.5), FirstAid(40), 0.53, 0.58),
 ];
 
@@ -177,7 +188,7 @@ const SPAWNS: &[Spawn] = &[
     Spawn::guard(point(161.5, 49.5), Nearby),
     Spawn::spitter(point(163.5, 51.5), Nearby),
     Spawn::spitter(point(169.5, 51.5), Nearby),
-    Spawn::worker(point(172.5, 50.5), Nearby),
+    Spawn::worker(point(168.5, 53.5), Nearby),
     Spawn::worker(point(154.5, 54.5), Nearby),
     Spawn::spitter(point(158.5, 54.5), Nearby),
     Spawn::spitter(point(163.5, 54.5), Nearby),
@@ -232,13 +243,14 @@ pub const DEFINITION: MapDefinition = MapDefinition {
         Landmark { tile: (56, 34), label: "Direct bridge" },
         Landmark { tile: (75, 54), label: "Bridge machinery" },
         Landmark { tile: (36, 20), label: "Gauge tower" },
+        Landmark { tile: (59, 19), label: "Regent approach supplies" },
         Landmark { tile: (65, 14), label: "Regent chamber" },
         Landmark { tile: (90, 19), label: "Outflow portal" },
     ],
     title: "THE LAST SPILLWAY", score: music::Track::Spillway, par: 330,
     tiles: TileSource::Text { source: include_str!("spillway.tiles"), fill: b'R' },
     entry: ENTRY, angle: -FRAC_PI_2, loadout, carry_min_cells: 0,
-    radio: Some(radio), enemy_tactics: EnemyTactics::Tactical, spawns: SPAWNS, waves: WAVES, pickups: SUPPLIES,
+    radio: Some(radio), enemy_tactics: EnemyTactics::Tactical, spawns: &forward_route::spawns::<{ SPAWNS.len() + forward_route::wing(Chapter::Spillway).count() }>(Chapter::Spillway, SPAWNS), waves: WAVES, pickups: &forward_route::pickups::<{ SUPPLIES.len() + 2 + forward_route::wing(Chapter::Spillway).supply_count() }>(Chapter::Spillway, SUPPLIES),
     exit: Exit { door: Door::sliding(EXIT_CONTROL, EXIT, b'F'), lever: true, requires: LockkeeperDown,
 
         required_label: "DEFEAT THE FLOOD REGENT",
@@ -266,5 +278,14 @@ fn radio(g:&Game)->Option<RadioCue> {
             portrait:PortraitCue::None});
     }
     transmission(g.time,&[("CELINE","THE PUMPS ARE QUIET. WATER STILL FILLS OUR TUNNELS."),
-        ("SABLE","OPEN THE BRIDGE OR USE THE COVERED WEST WALKWAY.")])
+        ("SABLE","BRIDGE FOR SPEED. WEST WALKWAY FOR COVER.")])
+}
+
+
+pub(crate) fn panel_index(tile:(usize,usize))->Option<usize> {
+    if crate::linear_campaign::reference_fixtures() {
+        CROSSINGS.iter().position(|c|c.panel==tile)
+    } else {
+        crate::linear_campaign::floodway::WINCHES.iter().position(|&winch| winch == tile)
+    }
 }

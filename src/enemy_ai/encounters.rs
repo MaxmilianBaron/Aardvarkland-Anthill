@@ -6,7 +6,7 @@ use crate::Game;
 
 const BURROW_TRIGGER: f32 = 4.65;
 const BURROW_CLEARANCE: f32 = 3.55;
-const PATROL_WAKE_RANGE: f32 = 9.0;
+const PATROL_WAKE_RANGE: f32 = 13.5;
 
 impl Game {
     pub(super) fn tick_encounters(&mut self, map: &Map, dt: f32) {
@@ -17,6 +17,7 @@ impl Game {
             self.encounter_delay - dt
         };
         self.activate_ants(true);
+        if let Some((_,left)) = &mut self.pressure_warning { *left -= dt; }
         self.tick_waves(map);
         self.wake_nearest_patrol(map);
     }
@@ -95,19 +96,39 @@ impl Game {
             .filter(|(ant,active)|**active && ant.hp>0).take(2).count()==2 {
             return;
         }
+        let vault_alarm = self.chapter == crate::Chapter::Vault && !crate::linear_campaign::reference_fixtures();
+        if vault_alarm {
+            if let Some((index,left))=self.pressure_warning {
+                let origin=self.ants[index].pos;
+                if !self.core || distance(self.pos,origin)<BURROW_CLEARANCE || !self.spawn_clear_of_ants(index) {
+                    self.pressure_warning=None;
+                } else {
+                    if left<=0.0 {
+                        self.pressure_warning=None;
+                        self.start_burrow(index);
+                    }
+                    return;
+                }
+            }
+        }
         let mut next=start;
         let requirements=ActivationState::from_game(self);
         for wave in definition.waves {
             let end=next+wave.count;
-            if requirements.met(wave.requires) && distance(self.pos,wave.stand)<1.9 {
+            if requirements.met(wave.requires) && distance(self.pos,wave.stand)<if vault_alarm {8.0} else {1.9} {
                 let ready=(next..end).find(|&index| {
                     let ant=&self.ants[index];
                     !self.active_ants[index] && ant.hp>0
-                        && (BURROW_CLEARANCE..=BURROW_TRIGGER).contains(&distance(self.pos,ant.pos))
+                        && (BURROW_CLEARANCE..=if vault_alarm {8.0} else {BURROW_TRIGGER}).contains(&distance(self.pos,ant.pos))
                         && visible(map,self.pos,ant.pos,self.core)
                         && self.spawn_clear_of_ants(index)
                 });
                 if let Some(index)=ready {
+                    if vault_alarm {
+                        self.pressure_warning=Some((index,0.8));
+                        self.sound=Some(Sound::Mechanism);
+                        return;
+                    }
                     self.start_burrow(index);
                     return;
                 }

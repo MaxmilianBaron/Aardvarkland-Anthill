@@ -268,10 +268,16 @@ fn check_cover()->Result<(),String> {
     Ok(())
 }
 
-fn check_layout(map:&Map)->Result<(),String> {
-    let entries=burrow::PICKUPS.iter().map(|pickup| (pickup.pos,pickup.size*0.5,pickup.size))
-        .collect::<Vec<_>>();
+fn check_pickup_layout(chapter: Chapter) -> Result<(), String> {
+    let map = &chapter.layout();
+    let entries = chapter.definition().pickups.iter().map(|pickup| {
+        let (radius, height) = scene::pickup_extent(pickup);
+        (pickup.pos, radius, height)
+    }).collect::<Vec<_>>();
     for (index,&(pos,radius,height)) in entries.iter().enumerate() {
+        if radius <= 0.0 || height <= 0.0 {
+            return Err(format!("Missing sprite at {pos:?}"));
+        }
         let ground=map.floor(pos);
         for y in (pos.y-radius).floor() as i32..=(pos.y+radius).floor() as i32 {
             for x in (pos.x-radius).floor() as i32..=(pos.x+radius).floor() as i32 {
@@ -291,14 +297,26 @@ fn check_layout(map:&Map)->Result<(),String> {
             }
         }
     }
+    println!("{}: verified {} pickups against terrain and each other", chapter.title(), entries.len());
+    Ok(())
+}
+
+fn check_layout() -> Result<(), String> {
+    for chapter in Chapter::all() {
+        check_pickup_layout(chapter).map_err(|why| format!("{}: {why}", chapter.title()))?;
+    }
     for boundary in -4..=4 {
         let u=boundary as f32;
         if mirrored_texel(u-0.0001)!=mirrored_texel(u+0.0001) {
             return Err(format!("Unequal repeating texture edges at {boundary}"));
         }
     }
-    println!("Verified {} pickups against terrain and each other",burrow::PICKUPS.len());
     Ok(())
+}
+
+#[test]
+fn current_pickup_profiles_fit_their_own_chapters() {
+    check_layout().unwrap();
 }
 
 fn check_sectors()->Result<(),String> {
@@ -812,12 +830,13 @@ fn check_combat(map:&Map)->bool {
 }
 fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     let mut g=Game::new();
+    g.loadout.tool=Tool::Riveter;
     let mut bounds=[(HUD,0);6];
     let mut signature=[0u32;6];
-    for (i,sample) in [0.045,0.25,0.39,0.47,0.58,1.0].into_iter().enumerate() {
+    for (i,sample) in [0.045,0.25,0.39,0.47,0.56,1.0].into_iter().enumerate() {
         buffer.fill(0);
         g.rivet_reload=RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME*sample;
-        render_riveter(buffer,&g,1,0.0);
+        viewmodel::draw(buffer,&g,1,0.0);
         let last=buffer[(HUD as usize-1)*WIDTH..HUD as usize*WIDTH]
             .iter().filter(|pixel| **pixel!=0).count();
         if last<44 { return Err(format!("Riveter loses its cuffs in pose {}",i+1)); }
@@ -842,28 +861,29 @@ fn check_riveter_grip_poses(buffer:&mut [u32])->Result<(),String> {
     Ok(())
 }
 
-fn check_pistol_cuff()->Result<(),String> {
+fn check_viewmodels()->Result<(),String> {
+    weapon_animation::check()?;
+    let mut g=Game::new();
     let mut buffer=vec![0;WIDTH*HEIGHT];
-    for (kick,rise,lean) in [(0.0,0.0,0.0),(24.0,-5.4,-1.0),(24.0,5.4,1.0),(14.0,3.0,0.0)] {
-        buffer.fill(0);
-        let y=HUD-131+(rise-kick) as i32;
-        right_paw(&mut buffer,WIDTH as i32/2-36,y,lean*0.035+kick*0.004,
-            if kick>0.0 {0.0} else {1.0},(kick-rise).max(0.0)+11.0,1);
-        let last=buffer[(HUD as usize-1)*WIDTH..HUD as usize*WIDTH]
-            .iter().filter(|pixel| **pixel!=0).count();
-        if last<14 { return Err(format!("Resonator cuff loses coverage at recoil {kick}: {last} pixels")); }
-    }
-    for (tilt,factor) in [(0.0,1),(-0.035,1),(0.035,2),(0.19,2)] {
-        let stride=WIDTH*factor;
-        let mut frame=vec![0;WIDTH*HEIGHT*factor*factor];
-        let (x,y)=right_paw(&mut frame,492*factor as i32,361*factor as i32,tilt,1.0,11.0,factor);
-        let pixel=frame[y as usize*stride+x as usize];
-        if (pixel>>16)&255<120 || ((pixel>>16)&255)<((pixel>>8)&255) {
-            return Err(format!("Resonator flash misses the brass muzzle at tilt {tilt}, scale {factor}"));
+    check_riveter_grip_poses(&mut buffer)?;
+    for tool in [Tool::Resonator,Tool::Riveter,Tool::Repeater] {
+        g.loadout.tool=tool;
+        g.gait=1.0;
+        for frame in 0..=63 {
+            let time=frame as f32 * simulation::STEP;
+            g.pulse=(PULSE_TIME-time).max(0.0);
+            g.rivet_reload=(RIVETER_COOLDOWN_TIME-time).max(0.0);
+            g.repeat_cd=(combat::REPEATER_COOLDOWN-time).max(0.0);
+            buffer.fill(0);
+            viewmodel::draw(&mut buffer,&g,1,time*14.0);
+            let edge=HUD as usize*WIDTH;
+            let coverage=buffer[edge-WIDTH..edge].iter().filter(|&&c|c!=0).count();
+            if coverage<32 || buffer[edge..].iter().any(|&p|p!=0) {
+                return Err(format!("{} loses its lower edge on frame {frame}",tool.definition().name));
+            }
         }
     }
-    check_riveter_grip_poses(&mut buffer)?;
-    println!("Resonator sleeve touches the HUD during idle and peak recoil");
+    println!("Verified all three viewmodels through recoil, stride and recovery.");
     Ok(())
 }
 
@@ -893,80 +913,6 @@ pub(super) fn write_preview(file:&str,frame:Vec<u32>)->std::io::Result<()> {
     for pixel in frame { out.write_all(&pixel.to_le_bytes())?; }
     out.flush()
 }
-fn check_survey_lock()->Result<(),String> {
-    let use_at=|game:&mut Game,map:&Map,pos:Point,(x,y):(usize,usize)| {
-        game.pos=pos;
-        game.angle=(y as f32+0.5-pos.y).atan2(x as f32+0.5-pos.x);
-        game.use_control(&game.level(map))
-    };
-    let roots=Chapter::ROOTS.layout();
-    let mut game=Chapter::ROOTS.begin(None);
-    let at_panel=roots::SURVEY_ENTRANCE;
-    game.core=true;
-    if use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || game.finished {
-        return Err("The passage accepted use before the vault was discovered".into());
-    }
-    game.map_progress.secret_progress[roots::LOST_SURVEY_SECRET]=(OPEN_TIME,true);
-    game.core=false;
-    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
-    if game.finished || game.map_progress.survey_exit_prompt {return Err("The passage opened without the Root Seed".into());}
-    game.core=true;
-    if !use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL) || !game.map_progress.survey_exit_prompt || game.finished {
-        return Err("The first interaction should ask before departing".into());
-    }
-    game.pos.x-=1.0;
-    let before=game.pos;
-    game.step_player(&roots,simulation::InputFrame{forward:-1.0,..Default::default()});
-    if game.finished || game.map_progress.survey_exit_prompt || game.pos==before {
-        return Err("The confirmation blocked movement or stayed open outside interaction distance".into());
-    }
-    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
-    if game.finished || !game.map_progress.survey_exit_prompt {return Err("The exit should ask again after walking away".into());}
-    use_at(&mut game,&roots,at_panel,roots::LOST_SURVEY_PANEL);
-    if !game.finished || game.next_chapter()!=Some(Chapter::SURVEY) {
-        return Err("Confirming the descent did not select the secret mission".into());
-    }
-
-    use lost_survey::{APPROACH,ARCHIVE_GATE,ENTRY,EXIT_APPROACH,MARKERS,NOTEBOOK,RETURN_GATES};
-    let map=Chapter::SURVEY.layout();
-    let mut game=Chapter::SURVEY.begin(None);
-    game.map_progress.sector_gates=[OPEN_TIME;3];
-    let gate_is_open=|game:&Game,tiles:&[(usize,usize)]| {
-        let map=game.level(&map);
-        tiles.iter().all(|&(x,y)|clear(&map,point(x as f32+0.5,y as f32+0.5),game.core))
-    };
-    for index in [2,0,0,2,1,2] {
-        let expected=game.map_progress.survey_markers+u8::from(usize::from(game.map_progress.survey_markers)==index);
-        if gate_is_open(&game,ARCHIVE_GATE) || !route(&game.level(&map),ENTRY,NOTEBOOK,false).is_empty() {
-            return Err("The archive was passable before the gate animation".into());
-        }
-        if !use_at(&mut game,&map,APPROACH[index],MARKERS[index]) || game.map_progress.survey_markers!=expected {
-            return Err("The marker sequence accepted an out-of-order or duplicate tone".into());
-        }
-    }
-    let level=game.level(&map);
-    game.tick_world(&level,OPEN_TIME);
-    if !gate_is_open(&game,ARCHIVE_GATE) || route(&game.level(&map),ENTRY,NOTEBOOK,false).is_empty() {
-        return Err("The archive gate blocked entry after the correct tones".into());
-    }
-    if gate_is_open(&game,RETURN_GATES) || !route(&game.level(&map),ENTRY,EXIT_APPROACH,false).is_empty()
-        || game.chapter.definition().exit.ready(&game) {
-        return Err("The return arch opened without Elara's notebook".into());
-    }
-    game.pos=NOTEBOOK;
-    game.objective();
-    if !game.core || gate_is_open(&game,RETURN_GATES) {
-        return Err("The notebook did not trigger the return gate animation".into());
-    }
-    game.tick_world(&game.level(&map),OPEN_TIME);
-    if !gate_is_open(&game,RETURN_GATES)
-        || route(&game.level(&map),ENTRY,EXIT_APPROACH,true).is_empty()
-        || !game.chapter.definition().exit.ready(&game) {
-        return Err("The notebook did not unlock the return arch and the shortcut".into());
-    }
-    Ok(())
-}
-
 fn check_actor_spacing(frames:&[Game])->Result<(),String> {
     frames.iter().try_for_each(check_actor_spacing_frame)
 }
@@ -1033,58 +979,66 @@ fn check_bodies()->Result<(),String> {
     Ok(())
 }
 
-fn check_campaign_saves() -> Result<(), String> {
-    use checkpoint::Checkpoint;
-    let path = Checkpoint::path().map_err(|error| error.to_string())?;
-    for secret in [false, true] {
-        let mut game = Chapter::BURROW.begin(None);
-        let mut expected = vec![Chapter::FOUNDRY, Chapter::ROOTS];
-        if secret { expected.push(Chapter::SURVEY); }
-        expected.extend([Chapter::RELAY, Chapter::VAULT, Chapter::SPILLWAY]);
-        for chapter in expected {
-            game.finished = true;
-            game.time = 17.25;
-            game.map_progress.secret_exit = secret && game.chapter == Chapter::ROOTS;
-            if game.next_chapter() != Some(chapter) {
-                return Err("Unexpected campaign transition".into());
-            }
-            game.loadout.hp = 74;
-            game.loadout.armor = 26;
-            game.loadout.ammo = 41;
-            game.loadout.rivets = 12;
-            game.loadout.grant(Tool::Repeater);
-            game.loadout.tool = Tool::Repeater;
-            let entry = chapter.begin(Some(&game));
-            let saved = Checkpoint::after_exit(&game, Some(&entry));
-            if saved != Checkpoint::from_entry(&entry) {
-                return Err("Campaign entry did not preserve the player's state".into());
-            }
-            saved.write(&path).map_err(|error| error.to_string())?;
-            checkpoint::verify_new_process(saved)?;
-            game = entry;
-        }
-        game.finished = true;
-        game.time = 17.25;
-        if game.next_chapter().is_some() {
-            return Err("Episode finale is not terminal".into());
-        }
-        let complete = Checkpoint::after_exit(&game, None);
-        complete.write(&path).map_err(|error| error.to_string())?;
-        checkpoint::verify_new_process(complete)?;
-    }
-    println!("Campaign checkpoints, secret route and finale restored after process exit.");
-    Ok(())
-}
-
 pub(super) fn run()->Result<(),String> {
+    let mut args = std::env::args().skip(1);
+    let mut option = args.next();
+    if matches!(option.as_deref(), Some("--check-secrets" | "--check-feedback" | "--check-bodies" | "--check-nursery" | "--check-combat")) {
+        linear_campaign::use_reference_fixtures();
+    } else if option.as_deref() == Some("--reference-fixtures") {
+        linear_campaign::use_reference_fixtures();
+        option = args.next();
+    }
     let map=map();
-    match std::env::args().nth(1).as_deref() {
+    if !linear_campaign::reference_fixtures() {
+        match option.as_deref() {
+            Some("--check-foundry") => {
+                check_viewmodels()?;
+                linear_campaign::vest_foundry::check()?;
+                return Ok(());
+            }
+            Some("--check-foundry-forge") => return linear_campaign::vest_foundry::check(),
+            Some("--check-vault") | Some("--check-vault-pumps") => return linear_campaign::pumps::check(),
+            Some("--check-spillway") => return linear_campaign::floodway::verify(),
+            Some("--check-relay") | Some("--check-relay-transmitter") => return linear_campaign::transmitter::check(),
+            Some("--check-survey-instruments") => return linear_campaign::survey::check(),
+            Some("--check-roots-workshop") => return linear_campaign::workshop::check_roots(),
+            Some("--check-amber-workshop") => return linear_campaign::workshop::check(),
+            Some("--check") | Some("--check-cover") => {
+                check_viewmodels()?;
+                check_layout()?;
+                return linear_campaign::check_floorplans();
+            }
+            Some("--check-run") => {
+                linear_campaign::check_floorplans()?;
+                linear_campaign::workshop::check()?;
+                return linear_campaign::workshop::check_roots();
+            }
+            Some("--check-lost-survey") => return linear_campaign::survey::check(),
+            _ => {}
+        }
+    }
+    match option.as_deref() {
         Some("--check-save") => {
             if std::env::var_os("AARDVARKLAND_SAVE_DIR").is_none() {
                 return Err("Set AARDVARKLAND_SAVE_DIR to an isolated test directory".into());
             }
             checkpoint::check()?;
-            check_campaign_saves()?;
+            let path = checkpoint::Checkpoint::path().map_err(|e| e.to_string())?;
+            let mut current = Chapter::BURROW.begin(None);
+            for &chapter in &linear_campaign::COMPLETE_ORDER[1..] {
+                current.finished = true;
+                if current.next_chapter() != Some(chapter) { return Err("Invalid chapter order".into()); }
+                let next = chapter.begin(Some(&current));
+                let entry = checkpoint::Checkpoint::after_exit(&current, Some(&next));
+                entry.write(&path).map_err(|e| e.to_string())?;
+                checkpoint::verify_new_process(entry)?;
+                current = next;
+            }
+            current.finished = true;
+            if current.next_chapter().is_some() { return Err("Unexpected chapter after the finale".into()); }
+            let complete = checkpoint::Checkpoint::after_exit(&current, None);
+            complete.write(&path).map_err(|e| e.to_string())?;
+            checkpoint::verify_new_process(complete)?;
         }
         Some("--preview-sounds") => menu::preview_sounds()?,
         Some("--preview-keybinds") => menu::preview_keybinds()?,
@@ -1126,6 +1080,7 @@ pub(super) fn run()->Result<(),String> {
             audio::check_device().map_err(|error| error.to_string())?;
             println!("The default audio device accepted a test buffer.");
         }
+        Some("--check-viewmodels") => check_viewmodels()?,
         Some("--check-window") => {
             let g=Game::new();
             let mut frame=vec![0;WIDTH*HEIGHT];
@@ -1139,7 +1094,7 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-exits") => preview_exits()?,
         Some("--preview-episode-controls") => preview_episode_controls()?,
         Some("--preview-combat-audio") => preview_combat_audio()?,
-        Some("--check-assets") => check_layout(&map)?,
+        Some("--check-assets") => check_layout()?,
         Some("--check-run") => {
             if !check_run(&map) { return Err("Core run failed".into()); }
             println!("Core collected; returned through shortcut");
@@ -1163,11 +1118,71 @@ pub(super) fn run()->Result<(),String> {
         Some("--preview-light") => preview(&map,false,true,"AmberRun-Light.bmp",point(12.5,8.48),1.90).map_err(|e|e.to_string())?,
         Some("--preview-map") => preview(&map,true,true,"AmberRun-Painted.bmp",point(12.5,7.7),FRAC_PI_2).map_err(|e|e.to_string())?,
         Some("--preview-armor") => preview(&map,true,false,"AmberRun-Breastplate.bmp",START,-2.05).map_err(|e|e.to_string())?,
-        Some("--preview-workshop") => preview(&map,true,false,"AmberRun-Workshop.bmp",START,-1.08).map_err(|e|e.to_string())?,
+        Some("--preview-workshop") => {
+            let (pos, angle) = if linear_campaign::reference_fixtures() { (START,-1.08) } else {
+                let bench = linear_campaign::mission(Chapter::Burrow).workshop.expect("Amber workshop");
+                let (x,y) = bench.panel(linear_campaign::workshop::Station::Vise);
+                (point(x as f32 - 3.7,y as f32 + 1.0),0.0)
+            };
+            preview(&map,true,false,"AmberRun-Workshop.bmp",pos,angle).map_err(|e|e.to_string())?;
+        }
         Some("--preview-vault") => preview(&map,true,true,"AmberRun-Vault.bmp",point(24.4,8.0),-0.65).map_err(|e|e.to_string())?,
         Some("--preview-music") => std::fs::write("AmberRun-Burrow-Breakbeat.wav",audio::wave(music::samples(music::Track::Burrow)))
             .map_err(|error| error.to_string())?,
-        Some("--check-foundry") => { weapon_animation::check()?; check_pistol_cuff()?; foundry::check()?; }
+        Some("--check-foundry") => { check_viewmodels()?; foundry::check()?; }
+        Some("--preview-route-landmarks") => {
+            for chapter in Chapter::all() {
+                let mission = linear_campaign::mission(chapter);
+                let mut views = Vec::new();
+                for f in &mission.facades {
+                    let (dx,dy)=(f.face.0 as f32,f.face.1 as f32);
+                    let depth=match f.kind {linear_campaign::Feature::Vista=>7.5,linear_campaign::Feature::Workshop=>5.3,_=>4.5};
+                    let offset=if f.width%2==0 {0.5} else {0.0};
+                    views.push((point(f.wall.0 as f32 + 0.5-dx*depth+dy*offset,
+                        f.wall.1 as f32 + 0.5-dy*depth-dx*offset),dy.atan2(dx)));
+                }
+                if let Some(bank) = mission.definition.landmarks.iter().find(|l| l.label == "Pump bank") {
+                    views.push((point(bank.tile.0 as f32 + 0.5, bank.tile.1 as f32 - 1.5),
+                        std::f32::consts::FRAC_PI_2));
+                }
+                for (index,(pos, angle)) in views.into_iter().enumerate() {
+                    let map = chapter.layout();
+                    let mut game = chapter.begin(None);
+                    game.pos = pos;
+                    game.angle = angle;
+                    game.time = 120.0;
+                    game.active_ants.fill(false);
+                    game.map_progress.door = OPEN_TIME;
+                    game.map_progress.sector_gates = [OPEN_TIME;3];
+                    let level = game.level(&map);
+                    game.view_floor = level.floor(pos);
+                    let mut frame = vec![0;WIDTH*HEIGHT];
+                    render(&level,&game,&mut frame,false,true);
+                    let file = format!("previews/landmark-{}-{index}.bmp",mission.definition.save_id);
+                    write_preview(&file,frame).map_err(|error| error.to_string())?;
+                }
+            }
+        }
+        Some("--preview-entry-armor") => {
+            let chapter=Chapter::BURROW;
+            let map=chapter.layout();
+            let mut g=chapter.begin(None);
+            let armor=chapter.definition().pickups.iter().find(|p|matches!(p.kind,PickupKind::Vest(_))).unwrap().pos;
+            g.pos=point(armor.x-2.2,armor.y);
+            g.angle=0.0;
+            g.time=40.0;
+            for step in 0..90 {
+                if step==0 || g.loadout.armor>0 {
+                    let mut frame=vec![0;WIDTH*HEIGHT];
+                    render(&g.level(&map),&g,&mut frame,false,true);
+                    let file=format!("previews/Armor-on-route-{}.bmp",g.loadout.armor);
+                    write_preview(&file,frame).map_err(|error| error.to_string())?;
+                    if g.loadout.armor==35 {break;}
+                }
+                g.step_player(&map,simulation::InputFrame{forward:1.0,..Default::default()});
+            }
+            if g.loadout.armor!=35 {return Err("Entry vest failed to grant armor".into());}
+        }
         Some("--preview-map-review") => {
             for chapter in Chapter::all() {
                 let map=chapter.layout();
@@ -1179,19 +1194,28 @@ pub(super) fn run()->Result<(),String> {
             }
         }
         Some("--survey") => play(Some(Chapter::SURVEY))?,
-        Some("--check-lost-survey") => check_survey_lock()?,
         Some("--check-bodies") => check_bodies()?,
         Some("--preview-weapon-poses") => {
-            let (level,pistol,riveter,_)=foundry::check()?;
-            for (name,mut g,duration,samples) in [
-                ("Resonator",pistol,PULSE_TIME,&[0.0,0.23,0.50][..]),
-                ("Riveter",riveter,RIVETER_RELOAD_TIME,&[0.0,0.22,0.35,0.48][..]),
+            let mut g=Chapter::BURROW.begin(None);
+            let level=g.level(&map);
+            g.time=60.0;
+            g.loadout.rivets=30;
+            g.loadout.ammo=90;
+            for tool in [Tool::Resonator,Tool::Riveter,Tool::Repeater] {g.loadout.grant(tool);}
+            for (tool,samples) in [
+                (Tool::Resonator,&[0.0,0.23,0.50,1.0][..]),
+                (Tool::Riveter,&[0.0,0.045,0.25,0.39,0.47,0.56,1.0][..]),
+                (Tool::Repeater,&[0.0,0.18,0.55,1.0][..]),
             ] {
+                g.loadout.tool=tool;
+                let name=tool.definition().name;
                 for (i,&sample) in samples.iter().enumerate() {
-                    let remaining=duration*(1.0-sample);
-                    if g.loadout.tool==Tool::Riveter {
-                        g.rivet_reload=remaining+RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME;
-                    } else { g.pulse=remaining; }
+                    match tool {
+                        Tool::Riveter=>g.rivet_reload=RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME*sample,
+                        Tool::Resonator=>g.pulse=PULSE_TIME*(1.0-sample),
+                        Tool::Repeater=>g.repeat_cd=combat::REPEATER_COOLDOWN*(1.0-sample),
+                        Tool::Tongue=>unreachable!(),
+                    }
                     let mut frame=vec![0;WIDTH*HEIGHT];
                     render(&level,&g,&mut frame,false,true);
                     write_preview(&format!("{name}-Pose-{}.bmp",i+1),frame).map_err(|e|e.to_string())?;

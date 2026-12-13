@@ -14,6 +14,23 @@ const BODY: &[u8; BODY_EDGE * BODY_EDGE * 2 * 4] =
 const FLAME: &[u8; FLAME_EDGE * FLAME_EDGE * FLAME_FRAMES * 4] =
     include_bytes!("../assets/libertaria-torch-flames.bgra");
 
+// The surveyor's unlit lamp uses the side view of the same fixture, resting on its side.
+pub(super) fn fallen_lamp(bounds_slot:usize) -> PickupSprite {
+    static SIDEWAYS: OnceLock<Vec<u8>> = OnceLock::new();
+    let pixels=SIDEWAYS.get_or_init(|| {
+        let mut pixels=vec![0;BODY_EDGE*BODY_EDGE*4];
+        for y in 0..BODY_EDGE {
+            for x in 0..BODY_EDGE {
+                let from=((BODY_EDGE+y)*BODY_EDGE+x)*4;
+                let to=(x*BODY_EDGE+BODY_EDGE-1-y)*4;
+                pixels[to..to+4].copy_from_slice(&BODY[from..from+4]);
+            }
+        }
+        pixels
+    });
+    PickupSprite {pixels,edge:BODY_EDGE,bounds_slot,scale:1.0}
+}
+
 struct Sconce {
     wall: Point,
     normal: Point,
@@ -88,7 +105,7 @@ pub(super) fn mounts(chapter: Chapter) -> &'static [Mount] {
                 }
             }
         }
-        sources.extend_from_slice(route_sconces(chapter));
+        if linear_campaign::reference_fixtures() { sources.extend_from_slice(route_sconces(chapter)); }
         sources
     })
 }
@@ -106,7 +123,10 @@ pub(super) fn flicker(time: f32, phase: u8) -> f32 {
     let frame = step as usize % FLAME_FRAMES;
     let levels = [0.89, 0.94, 1.0, 0.88, 0.68, 0.79, 1.0, 0.86];
     let current = levels[frame];
-    current + (levels[(frame + 1) % FLAME_FRAMES] - current) * step.fract()
+    let blend = step.fract();
+    let eased = blend * blend * (3.0 - 2.0 * blend);
+    let flutter = 0.035 * (time * 13.0 + f32::from(phase)).sin();
+    (current + (levels[(frame + 1) % FLAME_FRAMES] - current) * eased + flutter).min(1.0)
 }
 
 fn sconces(chapter: Chapter) -> &'static [Sconce] {

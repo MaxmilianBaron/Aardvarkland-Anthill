@@ -12,16 +12,27 @@ fn sample(tile: usize, u: f32, v: f32) -> u32 {
     rgb(ATLAS[i + 2].into(), ATLAS[i + 1].into(), ATLAS[i].into())
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool, time: f32) -> u32 {
+pub(crate) fn plane(x: f32, y: f32, roof: bool, time: f32, depth: f32) -> u32 {
     let strip = (52.0..53.0).contains(&x) || (60.0..61.0).contains(&x);
     let repeat = |value: f32| (value * 0.52).rem_euclid(1.0);
+    if !crate::linear_campaign::reference_fixtures() {
+        let (fx,fy)=crate::linear_campaign::FLOODWAY;
+        let (bx,by)=crate::linear_campaign::REGENT_BASIN;
+        let u=x-fx as f32-0.5;
+        let v=y-fy as f32-0.5;
+        let gutter=(v.abs()-3.0).abs()<0.65 && u.abs()<11.0;
+        let basin=((x-bx as f32-0.5).abs()-10.0).abs()<0.65 && (y-by as f32-0.5).abs()<7.0;
+        if !roof && (gutter || basin) {return sample(2,repeat(x),repeat(y+time*0.13));}
+        if !roof && v.abs()<=2.4 && u.abs()<11.0 {return sample(3,repeat(x),repeat(y));}
+        return crate::ancient_burrow::paving(crate::Chapter::SPILLWAY,x,y,roof,depth);
+    }
     if !roof && ((strip && (24.0..40.0).contains(&y))
         || ((85.0..90.0).contains(&x) && (62.0..65.0).contains(&y))) {
         sample(2, repeat(x), repeat(y + time * 0.13))
     } else if !roof && (53.0..60.0).contains(&x) && (24.0..40.0).contains(&y) {
         sample(3, repeat(x), repeat(y))
     } else {
-        crate::ancient_burrow::paving(crate::Chapter::SPILLWAY,x,y,roof)
+        crate::ancient_burrow::paving(crate::Chapter::SPILLWAY,x,y,roof,depth)
     }
 }
 

@@ -19,9 +19,16 @@ impl Chapter {
     pub const COUNT: usize = Self::ORDER.len();
 
     pub fn all() -> impl ExactSizeIterator<Item = Self> { Self::ORDER.iter().copied() }
-    pub fn main_route() -> impl Iterator<Item = Self> { Self::all().filter(|&chapter|chapter!=Self::SURVEY) }
+    pub fn main_route() -> impl Iterator<Item = Self> {
+        linear_campaign::COMPLETE_ORDER.into_iter().filter(|&c| c != Self::Survey || !linear_campaign::reference_fixtures())
+    }
     pub fn index(self) -> usize { Self::all().position(|chapter|chapter==self).expect("chapter in map order") }
     pub fn definition(self) -> &'static MapDefinition {
+        if linear_campaign::reference_fixtures() { self.reference_definition() }
+        else { &linear_campaign::mission(self).definition }
+    }
+
+    pub(super) fn reference_definition(self) -> &'static MapDefinition {
         match self {
             Self::Burrow => &burrow::DEFINITION,
             Self::Foundry => &foundry::DEFINITION,
@@ -37,8 +44,12 @@ impl Chapter {
     pub fn title(self) -> &'static str { self.definition().title }
     pub fn score(self) -> music::Track { self.definition().score }
     pub fn par(self) -> u32 { self.definition().par }
-    pub fn extent(self) -> (usize,usize) { ancient_burrow::extent(self) }
+    pub fn extent(self) -> (usize,usize) {
+        if linear_campaign::reference_fixtures() { ancient_burrow::extent(self) }
+        else { linear_campaign::extent(self) }
+    }
     pub fn layout(self) -> Map {
+        if !linear_campaign::reference_fixtures() { return linear_campaign::layout(self); }
         let definition=self.definition();
         let (columns,rows)=definition.map_extent;
         assert!((1..=W).contains(&columns) && (1..=H).contains(&rows),"Invalid extent for {}",definition.title);
@@ -47,6 +58,7 @@ impl Chapter {
             TileSource::Text { source, fill } => world::load_tiles(definition.title,source,(columns,rows),fill),
         };
         ancient_burrow::fit(self,&mut tiles);
+        forward_route::fit(self,&mut tiles);
         sectors::fit(self,&mut tiles);
         Map::new(tiles,definition.geometry)
     }
@@ -63,11 +75,12 @@ impl Chapter {
 
     pub fn begin(self, previous: Option<&Game>) -> Game {
         let mut game = Game::at_entry(self);
-        (self.definition().loadout)(&mut game);
         if let Some(old) = previous {
             game.loadout=old.loadout;
             game.loadout.ammo=game.loadout.ammo.max(self.definition().carry_min_cells);
             game.episode_time=old.episode_time+old.time;
+        } else {
+            (self.definition().loadout)(&mut game);
         }
         game
     }
@@ -137,6 +150,31 @@ mod placement_tests {
     use super::*;
 
     #[test]
+    fn no_campaign_supply_unlocks_a_workshop_weapon() {
+        use PickupKind::*;
+        for chapter in Chapter::all() {
+            let mut game = chapter.begin(None);
+            game.loadout = crate::weapons::PlayerLoadout::new();
+            // Unit tests also load old layouts. Inspect the active campaign explicitly.
+            for supply in linear_campaign::mission(chapter).definition.pickups {
+                assert!(!matches!(supply.kind, Riveter(_) | Repeater(_)), "{}", chapter.title());
+                if matches!(supply.kind, Rivets(_) | RiveterAmmo(_) | Cells(_) | Cache(_) | Backpack) {
+                    supply.kind.collect(&mut game);
+                }
+            }
+            assert!(!game.owns_tool(Tool::Riveter) && !game.owns_tool(Tool::Repeater));
+            assert_eq!(game.loadout.tool, Tool::Tongue);
+        }
+        let mut game = Chapter::Burrow.begin(None);
+        game.loadout = crate::weapons::PlayerLoadout::new();
+        Rivets(8).collect(&mut game);
+        Cells(21).collect(&mut game);
+        assert_eq!((game.loadout.rivets, game.loadout.ammo), (10, 42));
+        RiveterAmmo(6).collect(&mut game);
+        assert!(!game.owns_tool(Tool::Riveter));
+    }
+
+    #[test]
     fn an_empty_player_can_restock_cells_before_the_first_sector_gate() {
         for chapter in Chapter::all() {
             let mut game=chapter.begin(None);
@@ -163,11 +201,13 @@ impl Chapter {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum TileSource {
     Generated(fn() -> world::Tiles),
     Text { source: &'static str, fill: u8 },
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct MapDefinition {
     pub title: &'static str,
     // Released IDs are part of the save format and must remain stable.
@@ -246,7 +286,7 @@ pub(super) struct ActivationState {
 impl ActivationState {
     pub fn from_game(game: &Game) -> Self {
         Self { objective:game.core, exit:game.door_open(), armory:game.armory_open(),
-            lockkeeper_down:game.chapter==Chapter::SPILLWAY && game.ants[spillway::LOCKKEEPER].hp==0 }
+            lockkeeper_down:game.chapter==Chapter::SPILLWAY && linear_campaign::regent(game).hp==0 }
     }
     pub fn met(&self, requirement: Activation) -> bool {
         match requirement {
@@ -284,6 +324,7 @@ impl Wave {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Spawn { pub pos: Point, kind: AntKind, pub when: Activation }
 impl Spawn {
     pub const fn worker(pos: Point, when: Activation) -> Self { Self {pos,kind:AntKind::Worker,when} }
@@ -329,7 +370,7 @@ pub(super) enum MissionItem {
 
 #[derive(Clone, Copy)]
 pub(super) enum PickupKind {
-    Backpack, Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
+    RelayCrystal, VestLiner, WorkshopStock, Backpack, Armor(u8), Vest(u8), Aid(u8), FirstAid(u8), Cells(u8), Cache(u8), Rivets(u8),
     RiveterAmmo(u8), Resonator(u8), Riveter(u8), Repeater(u8), ObjectiveItem(MissionItem),
 }
 
@@ -342,6 +383,10 @@ pub(super) struct PickupSprite {
 }
 
 impl PickupSprite {
+    fn display(pixels: &'static [u8; 384 * 384 * 4], bounds_slot: usize, scale: f32) -> Self {
+        Self { pixels, edge: 384, bounds_slot, scale }
+    }
+
     fn atlas(atlas: &'static [u8], tile: usize, bounds_slot: usize, scale: f32) -> Self {
         const EDGE: usize = 192;
         const TILE_BYTES: usize = EDGE * EDGE * 4;
@@ -359,6 +404,17 @@ impl PickupKind {
         match self {
             Self::Aid(_) if game.loadout.hp==PLAYER_HP => return false,
             Self::Resonator(_) if game.owns_tool(Tool::Resonator) => return false,
+            Self::RelayCrystal => {
+                if game.map_progress.relay_crystal_at.is_some() { return false; }
+                game.map_progress.relay_crystal_at = Some(game.time);
+                game.sound = Some(Sound::Mechanism);
+            }
+            Self::VestLiner => {
+                if !game.map_progress.vest_job.unpack(game.time) { return false; }
+            }
+            Self::WorkshopStock => {
+                if !game.map_progress.workshop.unpack(game.time) { return false; }
+            }
             Self::Backpack => {
                 game.loadout.backpack=true;
                 game.loadout.add_cells(24);
@@ -379,14 +435,13 @@ impl PickupKind {
                 let amount=if matches!(self,Self::Riveter(_)) {amount}
                     else {amount.saturating_add(amount.div_ceil(4))};
                 game.loadout.add_rivets(amount);
-                let acquired=!game.owns_tool(Tool::Riveter);
-                if !matches!(self,Self::Rivets(_)) { game.loadout.grant(Tool::Riveter); }
-                if acquired && matches!(self,Self::Riveter(_)) { game.equip(Tool::Riveter); }
+                if linear_campaign::reference_fixtures() && matches!(self,Self::Riveter(_)) && game.loadout.grant(Tool::Riveter) {
+                    game.equip(Tool::Riveter);
+                }
             }
             Self::Repeater(amount) => {
                 game.loadout.add_cells(u16::from(amount));
-                if !game.owns_tool(Tool::Repeater) {
-                    game.loadout.grant(Tool::Repeater);
+                if linear_campaign::reference_fixtures() && game.loadout.grant(Tool::Repeater) {
                     game.equip(Tool::Repeater);
                 }
             }
@@ -415,19 +470,19 @@ impl PickupKind {
         const RIVETS: &[u8; AMMO_EDGE * AMMO_EDGE * 4] = include_bytes!("../assets/rivets-pickup-hd.bgra");
         match self {
             Backpack => PickupSprite::atlas(include_bytes!("../assets/military-backpack.bgra"),0,13,0.70),
-            Armor(_)|Vest(_) => PickupSprite::atlas(SUPPLIES,3,0,0.65),
+            Armor(_)|Vest(_) => PickupSprite::atlas(SUPPLIES,3,0,1.04),
             Aid(_)|FirstAid(_) => PickupSprite::atlas(SUPPLIES,2,1,0.66),
             Cells(_) => PickupSprite { pixels: CELLS, edge: AMMO_EDGE, bounds_slot: 2, scale: 0.61 },
-            Cache(_) => PickupSprite::atlas(SUPPLIES,4,3,0.66),
-            ObjectiveItem(MissionItem::AmberCore) => PickupSprite::atlas(PICKUPS,3,4,0.77),
+            VestLiner | WorkshopStock | Cache(_) => PickupSprite::atlas(SUPPLIES,4,3,0.66),
+            RelayCrystal | ObjectiveItem(MissionItem::AmberCore) => PickupSprite::atlas(PICKUPS,3,4,0.77),
             ObjectiveItem(item) => {
                 let tile = item as usize;
                 PickupSprite::atlas(OBJECTIVES,tile,9+tile,0.77)
             }
             Rivets(_)|RiveterAmmo(_) => PickupSprite { pixels: RIVETS, edge: AMMO_EDGE, bounds_slot: 5, scale: 0.61 },
-            Resonator(_) => PickupSprite::atlas(RESONATOR_STAND,0,6,0.75),
-            Riveter(_) => PickupSprite::atlas(RIVETER_PICKUP,0,7,0.66),
-            Repeater(_) => PickupSprite::atlas(include_bytes!("../assets/repeater-pickup.bgra"),0,8,0.88),
+            Resonator(_) => PickupSprite::display(include_bytes!("../assets/resonator-display.bgra"),6,0.80),
+            Riveter(_) => PickupSprite::display(include_bytes!("../assets/riveter-case.bgra"),7,0.94),
+            Repeater(_) => PickupSprite::display(include_bytes!("../assets/repeater-profile.bgra"),8,1.04),
         }
     }
 }

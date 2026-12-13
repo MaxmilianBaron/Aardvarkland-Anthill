@@ -12,11 +12,16 @@ fn sample(tile: usize, u: f32, v: f32) -> u32 {
     rgb(ATLAS[i + 2].into(), ATLAS[i + 1].into(), ATLAS[i].into())
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool) -> u32 {
+pub(crate) fn plane(x: f32, y: f32, roof: bool, depth: f32) -> u32 {
     let repeat = |value: f32| (value * 0.62).rem_euclid(1.0);
-    let sounding_chamber=(44.0..55.0).contains(&x) && (5.0..15.0).contains(&y);
+    let sounding_chamber=if crate::linear_campaign::reference_fixtures() {
+        (44.0..55.0).contains(&x) && (5.0..15.0).contains(&y)
+    } else {
+        let (cx,cy)=crate::linear_campaign::SOUNDING_CHAMBER;
+        (x-cx as f32-0.5).abs()<6.0 && (y-cy as f32-0.5).abs()<4.0
+    };
     if !roof && sounding_chamber { sample(2,repeat(x),repeat(y)) }
-    else { crate::ancient_burrow::paving(crate::Chapter::SURVEY,x,y,roof) }
+    else { crate::ancient_burrow::paving(crate::Chapter::SURVEY,x,y,roof,depth) }
 }
 
 pub(crate) fn wall(u: f32, v: f32) -> u32 {

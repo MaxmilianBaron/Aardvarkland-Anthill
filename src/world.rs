@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ops::{Deref,DerefMut};
 
 pub(super) const W: usize = 256;
-pub(super) const H: usize = 135;
+pub(super) const H: usize = 182;
 
 fn tile_index(x:i32,y:i32)->Option<usize> {
     if (0..W as i32).contains(&x) && (0..H as i32).contains(&y) {
@@ -79,6 +79,24 @@ impl Geometry {
         self
     }
 
+    pub fn boxed_flat() -> Box<Self> {
+        static FLAT: Geometry = Geometry::flat();
+        let mut geometry = Box::<Self>::new_uninit();
+        // Copy both initialized height layers directly into the distinct heap allocation.
+        unsafe {
+            geometry.as_mut_ptr().copy_from_nonoverlapping(&FLAT, 1);
+            geometry.assume_init()
+        }
+    }
+
+    pub fn set_floor(&mut self, (left, top, right, bottom): (usize,usize,usize,usize), height: f32) {
+        for row in &mut self.floor[top..=bottom] { row[left..=right].fill(height); }
+    }
+
+    pub fn set_ceiling(&mut self, (left, top, right, bottom): (usize,usize,usize,usize), height: f32) {
+        for row in &mut self.ceiling[top..=bottom] { row[left..=right].fill(height); }
+    }
+
     pub const fn ceiling_region(mut self,(x0,y0,x1,y1):(usize,usize,usize,usize),height:f32)->Self {
         let mut y=y0;
         while y<=y1 {
@@ -97,7 +115,7 @@ impl Geometry {
 pub(super) struct Map {
     tiles:Tiles,
     geometry:&'static Geometry,
-    moving_floor:Option<((i32,i32),f32)>,
+    moving_floor:Option<((i32,i32,i32),f32)>,
     sector_interlocks:TileSet,
 }
 
@@ -112,11 +130,14 @@ impl Map {
     pub fn sector_interlocked(&self,x:i32,y:i32)->bool { self.sector_interlocks.contains(x,y) }
 
     pub fn set_moving_floor(&mut self, (x,y):(usize,usize), height:f32) {
-        self.moving_floor=Some(((x as i32,y as i32),height));
+        self.set_floor_strip(x,y,y,height);
+    }
+    pub fn set_floor_strip(&mut self,x:usize,first:usize,last:usize,height:f32) {
+        self.moving_floor=Some(((x as i32,first as i32,last as i32),height));
     }
     pub fn floor_at(&self,x:i32,y:i32)->f32 {
-        if let Some((cell,height))=self.moving_floor {
-            if cell==(x,y) { return height; }
+        if let Some(((col,first,last),height))=self.moving_floor {
+            if x==col && (first..=last).contains(&y) { return height; }
         }
         height_at(&self.geometry.floor,x,y).unwrap_or(0.0)
     }

@@ -12,11 +12,16 @@ fn sample(tile: usize, u: f32, v: f32) -> u32 {
     rgb(ATLAS[i + 2].into(), ATLAS[i + 1].into(), ATLAS[i].into())
 }
 
-pub(crate) fn plane(x: f32, y: f32, roof: bool) -> u32 {
+pub(crate) fn plane(x: f32, y: f32, roof: bool, depth: f32) -> u32 {
     let repeat = |value: f32| (value * 0.45).rem_euclid(1.0);
-    let test_bank=(94.0..109.0).contains(&x) && y>=119.0;
+    let test_bank=if crate::linear_campaign::reference_fixtures() {
+        (94.0..109.0).contains(&x) && y>=119.0
+    } else {
+        crate::linear_campaign::PUMP_CENTERS.iter().any(|&(cx,cy)|
+            (x-cx as f32-0.5).abs()<5.0 && (y-cy as f32-0.5).abs()<3.0)
+    };
     if !roof && test_bank { sample(3,repeat(x),repeat(y)) }
-    else { crate::ancient_burrow::paving(crate::Chapter::VAULT,x,y,roof) }
+    else { crate::ancient_burrow::paving(crate::Chapter::VAULT,x,y,roof,depth) }
 }
 
 pub(crate) fn wall(u: f32, v: f32) -> u32 {
@@ -31,7 +36,7 @@ pub(crate) struct PumpFace {
 
 impl PumpFace {
     pub(crate) fn new(map: &Map, hit: Hit, direction: Point) -> Self {
-        if hit.x >= 94 && hit.y >= 119 {
+        if !crate::linear_campaign::reference_fixtures() || (hit.x >= 94 && hit.y >= 119) {
             // Fit the test-bank hardware across the entire face, instead of repeating it per tile.
             let (dx, dy) = if hit.side { (0, 1) } else { (1, 0) };
             let on_housing = |offset| tile(map, hit.x + dx * offset, hit.y + dy * offset) == b'k';
@@ -41,6 +46,11 @@ impl PumpFace {
             let axis = if hit.side { hit.y } else { hit.x };
             let u = (hit.along - (axis + first) as f32) / (last - first + 1) as f32;
             let reverse = if hit.side { direction.x < 0.0 } else { direction.y > 0.0 };
+            if !crate::linear_campaign::reference_fixtures() && !hit.side {
+                for (i,&(_,y)) in crate::linear_campaign::PUMP_CENTERS.iter().enumerate() {
+                    if hit.y==y as i32-3 {return Self{material:4+i,u:if reverse {1.0-u} else {u}};}
+                }
+            }
             let north_face = !hit.side && direction.y > 0.0;
             return Self { material: if north_face { 2 } else { 1 }, u: if reverse { 1.0 - u } else { u } };
         }
@@ -54,6 +64,12 @@ impl PumpFace {
     }
 
     pub(crate) fn sample(self, v: f32) -> u32 {
+        if self.material>=4 {
+            if (0.18..0.82).contains(&self.u) && (0.035..0.95).contains(&v) {
+                return crate::linear_campaign::instrument(self.material-4,(self.u-0.18)/0.64,(v-0.035)/0.915);
+            }
+            return sample(1,self.u,v);
+        }
         sample(self.material, self.u, v)
     }
 }

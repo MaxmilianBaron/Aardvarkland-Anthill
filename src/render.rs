@@ -4,10 +4,10 @@ pub(super) fn sprite_alpha(alpha:u8)->u8 {
 }
 
 use super::*;
+pub(crate) mod instruments;
+pub(crate) mod viewmodel;
 
-pub(super) const RESONATOR_STAND:&[u8;192*192*4]=include_bytes!("../assets/resonator-stand.bgra");
 pub(super) const PICKUPS:&[u8;192*192*4*4]=include_bytes!("../assets/mine-pickups-finish.bgra");
-pub(super) const RESONATOR: &[u8;116*116*4] = include_bytes!("../assets/resonator-aligned-grip.bgra");
 pub(super) const MINE_FINISH:&[u8;4*256*256*4]=include_bytes!("../assets/mine-finish-materials.bgra");
 pub(super) const MATERIALS:&[u8;4*256*256*4]=include_bytes!("../assets/nursery-materials.bgra");
 pub(super) fn is_nursery(x:f32,y:f32)->bool {
@@ -97,7 +97,7 @@ pub(super) fn plane_color(wx:f32,wy:f32,t:f32,roof:bool,cozy:bool)->u32 {
         };
         rgb(channel(16),channel(8),channel(0))
     };
-    blend_nursery(ancient_burrow::paving(Chapter::BURROW,wx,wy,roof))
+    blend_nursery(ancient_burrow::paving(Chapter::BURROW,wx,wy,roof,t))
 }
 
 #[derive(Clone,Copy)]
@@ -110,76 +110,9 @@ impl LeverState {
 }
 
 pub(super) fn control_surface(u:f32,v:f32,state:LeverState)->u32 {
-    sectors::surfaces::switch(u,v,state,None)
+    sectors::surfaces::switch(u,v,state,sectors::surfaces::SwitchLabel::Text(b"GATE"))
 }
 
-pub(super) fn right_paw(frame:&mut [u32],left:i32,top:i32,tilt:f32,shot:f32,continuation:f32,factor:usize)->(i32,i32) {
-    const WIDTH_ON_SCREEN:i32=139;
-    const HEIGHT_ON_SCREEN:i32=139;
-    const PIVOT:(f32,f32)=(69.0,116.0);
-    const MUZZLE_TEXEL:(f32,f32)=(35.5,4.0);
-    let stride=WIDTH*factor;
-    let scale=factor as i32;
-    let (sin,cos)=tilt.sin_cos();
-    const CUFF_START:f32=119.0;
-    let cuff_scale=(HEIGHT_ON_SCREEN as f32-CUFF_START)
-        /(HEIGHT_ON_SCREEN as f32-CUFF_START+continuation);
-
-    for y in (top-20*scale).max(0)..(top+(HEIGHT_ON_SCREEN+12+continuation.ceil() as i32)*scale).min(HUD*scale) {
-        for x in (left-27*scale).max(0)..(left+(WIDTH_ON_SCREEN+32)*scale).min(stride as i32) {
-            let u=(x-left) as f32/factor as f32-PIVOT.0;
-            let v=(y-top) as f32/factor as f32-PIVOT.1;
-            let sx=u*cos+v*sin+PIVOT.0;
-            let raw_y=-u*sin+v*cos+PIVOT.1;
-            // Keep the cuff anchored below the viewport even when recoil lifts the hand.
-            let sy=if raw_y>CUFF_START {CUFF_START+(raw_y-CUFF_START)*cuff_scale} else {raw_y};
-            if sx<0.0 || sx>=WIDTH_ON_SCREEN as f32 || sy<0.0 || sy>=HEIGHT_ON_SCREEN as f32 { continue; }
-            let fx=(sx+0.5)*116.0/WIDTH_ON_SCREEN as f32-0.5;
-            let fy=(sy+0.5)*116.0/HEIGHT_ON_SCREEN as f32-0.5;
-            let tx=fx.floor() as i32;
-            let ty=fy.floor() as i32;
-            let dx=fx-tx as f32;
-            let dy=fy-ty as f32;
-            let at=|x:i32,y:i32|->Option<usize> {
-                if (0..116).contains(&x) && (0..116).contains(&y) {
-                    Some((y as usize*116+x as usize)*4)
-                } else {None}
-            };
-            let samples=[
-                (at(tx,ty),(1.0-dx)*(1.0-dy)),(at(tx+1,ty),dx*(1.0-dy)),
-                (at(tx,ty+1),(1.0-dx)*dy),(at(tx+1,ty+1),dx*dy),
-            ];
-            let mut opacity=0.0;
-            let mut channels=[0.0f32;3];
-            for (p,weight) in samples {
-                let Some(i)=p else {continue};
-                let alpha=f32::from(sprite_alpha(RESONATOR[i+3]))/255.0*weight;
-                opacity+=alpha;
-                for c in 0..3 { channels[c]+=RESONATOR[i+c] as f32*alpha; }
-            }
-            if opacity<0.015 { continue; }
-            if opacity>0.995 {
-                if let Some(i)=at(fx.round() as i32,fy.round() as i32) {
-                    channels=[RESONATOR[i] as f32,RESONATOR[i+1] as f32,RESONATOR[i+2] as f32];
-                    opacity=1.0;
-                }
-            }
-            let highlight=if shot<0.18 && sy<44.0 { (1.0-shot/0.18)*26.0 } else {0.0};
-            channels[0]+=highlight*0.5*opacity;
-            channels[1]+=highlight*opacity;
-            let out=&mut frame[y as usize*stride+x as usize];
-            let mix=|index:usize| {
-                let background=((*out>>(index*8))&255) as f32;
-                (channels[index]+background*(1.0-opacity)).clamp(0.0,255.0) as u32
-            };
-            *out=rgb(mix(2),mix(1),mix(0));
-        }
-    }
-    let sx=(MUZZLE_TEXEL.0+0.5)*WIDTH_ON_SCREEN as f32/116.0-0.5-PIVOT.0;
-    let sy=(MUZZLE_TEXEL.1+0.5)*HEIGHT_ON_SCREEN as f32/116.0-0.5-PIVOT.1;
-    (left+((PIVOT.0+sx*cos-sy*sin)*factor as f32).round() as i32,
-        top+((PIVOT.1+sx*sin+sy*cos)*factor as f32).round() as i32)
-}
 pub(super) fn clay_door(edge:Hit,v:f32)->u32 {
     let u=edge.along.rem_euclid(1.0);
     let jamb=!(0.11..0.89).contains(&u) || v<0.07;
@@ -193,58 +126,6 @@ pub(super) fn clay_door(edge:Hit,v:f32)->u32 {
     else if trim {rgb(102+shade,56+shade,40+shade)}
     else {mine_material(3,u,h,1.10)}
 }
-pub(super) const RIVETER_PICKUP:&[u8;192*192*4]=include_bytes!("../assets/riveter-matching-pickup.bgra");
-const RIVETER_WIDTH:usize=320;
-const RIVETER_HEIGHT:usize=240;
-const RIVETER_FRAME_BYTES:usize=RIVETER_WIDTH*RIVETER_HEIGHT*4;
-const RIVETER_FRAME_COUNT:usize=weapon_animation::RIVETER_FRAME_COUNT;
-const RIVETER_CYCLE:&[u8;RIVETER_FRAME_BYTES*RIVETER_FRAME_COUNT]=
-    include_bytes!("../assets/riveter-fixed-assembly.bgra");
-const RIVETER_MUZZLE:&[u8;2*RIVETER_FRAME_COUNT]=
-    include_bytes!("../assets/riveter-fixed-assembly-muzzle.bin");
-
-pub(super) fn render_riveter(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
-    const VIEW_SCALE:f32=1.82;
-    const VIEW_DROP:f32=162.0;
-    let remaining=g.rivet_reload-(RIVETER_COOLDOWN_TIME-RIVETER_RELOAD_TIME);
-    let (pose,flash,drop,recoil)=weapon_animation::riveter_view(remaining);
-    let view_scale=VIEW_SCALE+0.18*recoil;
-    let view_width=(RIVETER_WIDTH as f32*view_scale).round() as usize;
-    let view_height=(RIVETER_HEIGHT as f32*view_scale).round() as usize;
-    let sprite=&RIVETER_CYCLE[pose*RIVETER_FRAME_BYTES..(pose+1)*RIVETER_FRAME_BYTES];
-    let stride=WIDTH*factor;
-    let rows=HUD as usize*factor;
-    let scale=factor as i32;
-    let px=|value:f32| (value*scale as f32).round() as i32;
-    let swap=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
-    let left=(stride/2) as i32-(view_width*factor/2) as i32
-        +px(g.lean*10.0+phase.sin()*g.gait*7.0+swap*55.0);
-    let top=rows as i32-(view_height*factor) as i32
-        +px(VIEW_DROP+drop+46.0*recoil+swap*170.0+(phase*2.0).cos()*g.gait*4.0);
-    for row in top.max(0)..(top+(view_height*factor) as i32).min(rows as i32) {
-        let source_y=(row-top) as usize/factor*RIVETER_HEIGHT/view_height;
-        for column in left.max(0)..(left+(view_width*factor) as i32).min(stride as i32) {
-            let source_x=(column-left) as usize/factor*RIVETER_WIDTH/view_width;
-            let source=(source_y*RIVETER_WIDTH+source_x)*4;
-            if sprite[source+3]==0 { continue; }
-            frame[row as usize*stride+column as usize]=rgb(
-                u32::from(sprite[source+2]),u32::from(sprite[source+1]),u32::from(sprite[source]),
-            );
-        }
-    }
-    if flash!=0 {
-        let muzzle_x=left+px(f32::from(RIVETER_MUZZLE[2*pose])*view_width as f32/RIVETER_WIDTH as f32);
-        let muzzle_y=top+px(f32::from(RIVETER_MUZZLE[2*pose+1])*view_height as f32/RIVETER_HEIGHT as f32);
-        let length=px(if flash==1 {24.0} else {13.0});
-        let spread=px(if flash==1 {10.0} else {6.0});
-        for y in 0..length {
-            let half=((length-y)*spread/length).max(1);
-            let tint=if y<6*scale {0xfff3be} else {0xec9e39};
-            rect_on(frame,stride,rows,muzzle_x-half,muzzle_y-y,half*2+1,1,tint);
-        }
-    }
-}
-
 pub(super) fn render(map:&Map,g:&Game,frame:&mut [u32],show_map:bool,dark:bool) {
     render_with_settings(map,g,frame,show_map,dark,&settings::Settings::default());
 }
@@ -254,7 +135,7 @@ pub(super) fn render_with_settings(map:&Map,g:&Game,frame:&mut [u32],show_map:bo
         automap::render(map,g,frame,1);
         return;
     }
-    let (cy,center_wall)=scene::render(map,g,frame,dark);
+    let (cy,center_wall)=scene::render(map,g,frame,dark,settings.detail);
     let flash=if g.hurt>0.0 {Some((0xab241e,g.hurt/0.22,0.22))}
         else {g.pickup_flash.map(|(color,left)|(color,left/0.28,0.15))};
     if let Some((color,phase,peak))=flash {
@@ -276,37 +157,15 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
         render_rest_status(frame,g,factor,&interact);
         return;
     }
-    let stride=WIDTH*factor;
-    let rows=HEIGHT*factor;
-    let scale=factor as i32;
+    let at_forge = g.chapter==Chapter::Foundry && center_wall<=linear_campaign::vest_foundry::REACH &&
+        linear_campaign::vest_foundry::facing(g,trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{}));
+    if !g.finished && g.loadout.hp>0 && instruments::draw(frame,factor,g,settings,at_forge) {
+        render_status(frame,g,dark,factor,settings);
+        return;
+    }
     let phase=g.stride*std::f32::consts::TAU/1.52;
     let cx=(WIDTH/2) as i32;
-    if g.loadout.hp>0 && g.loadout.tool==Tool::Resonator {
-        let (kick,flash)=weapon_animation::pistol(g.pulse);
-        let shot=if flash {0.0} else {1.0};
-        let lower=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
-        let lower=lower.clamp(0.0,1.0);
-        let lowered=lower*lower*(3.0-2.0*lower);
-        let sway=phase.sin()*g.gait*7.0+g.lean*9.0;
-        let rise=(phase*2.0).cos()*g.gait*5.4;
-        let left=cx-36+(sway+lowered*89.0) as i32;
-        let top=HUD-131+(rise+lowered*171.0-kick) as i32;
-        let tilt=lowered*0.20+g.lean*0.035;
-        let (mx,my)=right_paw(frame,left*scale,top*scale,tilt,shot,(kick-rise).max(0.0)+11.0,factor);
-        if flash {
-            let (sin,cos)=tilt.sin_cos();
-            for y in 0..11i32 {
-                let half=(5-y/2).max(1);
-                let offset=(y*scale) as f32;
-                let center=mx+(offset*sin).round() as i32;
-                let row=my-(offset*cos).round() as i32;
-                rect_on(frame,stride,rows,center-half*scale,row,(half*2+1)*scale,scale,
-                    if y<6 {0xdcf8ff} else {0x75c7e9});
-            }
-        }
-    }
-    if g.loadout.hp>0 && g.loadout.tool==Tool::Repeater { render_repeater(frame,g,factor,phase); }
-    if g.loadout.hp>0 && g.loadout.tool==Tool::Riveter { render_riveter(frame,g,factor,phase); }
+    if g.loadout.hp>0 { viewmodel::draw(frame,g,factor,phase); }
     if g.loadout.hp>0 && g.tongue>0.0 {
         let length=weapon_animation::tongue(g.tongue);
         let base=HUD;
@@ -319,7 +178,61 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
     render_status(frame,g,dark,factor,settings);
     let interact_upper=interact.to_ascii_uppercase();
     let control_hint=|hint:&str| hint.replace("SPACE",&interact_upper);
-    if matches!(g.chapter,Chapter::ROOTS|Chapter::SURVEY) && !g.finished && g.loadout.hp>0 && center_wall<=1.40 {
+    if matches!(g.chapter, Chapter::Burrow | Chapter::Roots | Chapter::Survey | Chapter::Relay | Chapter::Vault) && !g.finished && g.loadout.hp > 0 {
+        let station = if center_wall <= linear_campaign::workshop::REACH {
+            let hit = trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
+            linear_campaign::workshop::facing(g, hit)
+        } else { None };
+        if let Some((title, hint)) = g.map_progress.workshop.prompt(station,g.time,g.chapter) {
+            let width = ((title.len().max(hint.len()) as i32 * 12) + 32).max(270);
+            ui_rect(frame,factor,cx-width/2,HUD-90,width,44,0x302320);
+            ui_center(frame,factor,cx,HUD-85,title,2,0xffcb82);
+            ui_center(frame,factor,cx,HUD-65,&control_hint(hint),2,0xe8dbc3);
+            if let Some(fraction) = g.map_progress.workshop.fraction(g.time) {
+                ui_rect(frame,factor,cx-width/2,HUD-47,(width as f32 * fraction) as i32,3,0xe6a348);
+            }
+        }
+    }
+    if g.chapter == Chapter::Vault && !g.finished && g.loadout.hp>0 {
+        use linear_campaign::pumps::{self,Bank};
+        let circuit=g.map_progress.pumps;
+        if center_wall<=3.3 && !circuit.online {
+            let hit=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
+            if let Some(bank)=pumps::facing(g,hit) {
+                let cue=match (bank,circuit.primed) {
+                    (Bank::Intake,false)=>"SPACE - PRIME THE INTAKE",
+                    (Bank::Intake,true)=>"INTAKE LIVE - FOLLOW THE HEADER",
+                    (Bank::Meter,false)=>"PRIME THE INTAKE FIRST",
+                    (Bank::Meter,true)=>"SPACE - OPEN METERING VALVES",
+                };
+                ui_rect(frame,factor,cx-205,HUD-78,410,34,0x18272a);
+                ui_center(frame,factor,cx,HUD-70,&control_hint(cue),2,0xffcb82);
+            }
+        }
+    }
+    if g.chapter == Chapter::Relay && !g.finished && g.loadout.hp > 0 {
+        use linear_campaign::transmitter::{Band, MATERIAL};
+        let tuner = g.map_progress.tuner;
+        if center_wall<=linear_campaign::INSTRUMENT_REACH {
+            let hit=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
+            if hit.distance <= linear_campaign::INSTRUMENT_REACH && map[hit.y as usize][hit.x as usize] == MATERIAL {
+                let label = if tuner.band==Band::Locked { "TRANSMITTER LOCKED".to_owned() } else { control_hint("SPACE - TUNE TRANSMITTER") };
+                ui_rect(frame,factor,cx-168,HUD-74,336,32,0x18272a);
+                ui_center(frame,factor,cx,HUD-67,&label,2,0xd4e8df);
+            }
+        }
+        if g.map_progress.relay_crystal_at.is_some_and(|at| g.time-at < 3.0) {
+            ui_rect(frame,factor,cx-196,HUD-83,392,49,0x232b30);
+            ui_center(frame,factor,cx,HUD-78,"RELAY CRYSTAL RECOVERED",2,0xffcb82);
+            ui_center(frame,factor,cx,HUD-58,"SERVICE BRIDGE LOWERING",2,0xd4e8df);
+        }
+    }
+    if g.map_progress.survey_markers < 3 && !g.finished && g.loadout.hp > 0
+        && g.map_progress.bearing_logged_at.is_some_and(|at| g.time-at < 2.0) {
+        ui_rect(frame,factor,cx-145,HUD-86,290,31,0x211d30);
+        ui_center(frame,factor,cx,HUD-78,&format!("BEARING LOGGED  {}/3",g.map_progress.survey_markers),2,0xb5e1c4);
+    }
+    if g.map_progress.reading.is_none() && matches!(g.chapter,Chapter::ROOTS|Chapter::SURVEY) && !g.finished && g.loadout.hp>0 && center_wall<=linear_campaign::INSTRUMENT_REACH {
         let edge=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
         if let Some((name,hint))=lost_survey::control_hint(g,(edge.x as usize,edge.y as usize)) {
             ui_rect(frame,factor,cx-196,cy+18,392,46,0x29233c);
@@ -327,14 +240,20 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             ui_center(frame,factor,cx,cy+43,&control_hint(hint),2,0xe2d6c3);
         }
     }
+    if g.chapter==Chapter::Foundry && !g.finished && g.loadout.hp>0 {
+        let job=g.map_progress.vest_job;
+        if let Some((title,action))=job.hint(at_forge,g.time) {
+            let hint=control_hint(action);
+            let half=((title.len().max(hint.len()) as i32*12 + 30)/2).max(170);
+            ui_rect(frame,factor,cx-half,HUD-109,half*2,62,0x2d211b);
+            ui_center(frame,factor,cx,HUD-105,title,2,0xffcf83);
+            ui_center(frame,factor,cx,HUD-67,&hint,2,0xe8dbc3);
+        }
+    }
     if g.chapter==Chapter::SPILLWAY && !g.finished && g.loadout.hp>0 && center_wall<=1.40 {
         let edge=trace(map,g.pos,g.angle.cos(),g.angle.sin(),g.core,|_,_,_|{});
-        if let Some((index,crossing))=spillway::CROSSINGS.iter().enumerate()
-            .find(|(_,crossing)|crossing.panel==(edge.x as usize,edge.y as usize)) {
-            ui_rect(frame,factor,cx-174,cy+18,348,47,0x38241e);
-            ui_center(frame,factor,cx,cy+22,crossing.name,2,0xffd3a4);
-            let label=if g.map_progress.spillway_gate[index]==0.0 {"SPACE TO OPEN"} else {"CROSSING RELEASED"};
-            ui_center(frame,factor,cx,cy+44,&control_hint(label),2,0xe2d6c3);
+        if let Some(index)=spillway::panel_index((edge.x as usize,edge.y as usize)) {
+            instruments::crossing(frame,factor,settings,index,g.map_progress.spillway_gate[index]>0.0);
         }
     }
     if let Some(lever)=g.chapter.lever().filter(|_|!g.finished && g.map_progress.door==0.0) {
@@ -363,12 +282,26 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             ui_center(frame,factor,cx,HUD-90,description,2,0xe0ded2);
         } else if center_wall<=1.40 && plan.exit.faces_panel(edge,dx,dy) {
             ui_rect(frame,factor,cx-142,HUD-105,284,26,0x38241e);
-            let hint=if g.can_depart() {"SPACE TO EXIT"} else {"EXIT LOCKED"};
+            let ready = g.can_depart();
+            if ready && !linear_campaign::reference_fixtures() {
+                let unfinished = match g.chapter {
+                    Chapter::Burrow if !g.owns_tool(Tool::Riveter) => Some("RIVETER NOT BUILT  /  AMBER WORKSHOP"),
+                    Chapter::Roots if !g.owns_tool(Tool::Repeater) => Some("REPEATER NOT BUILT  /  BARKWRIGHTS"),
+                    _ => None,
+                };
+                if let Some(message) = unfinished {
+                    ui_rect(frame,factor,cx-238,HUD-134,476,26,0x38241e);
+                    ui_center(frame,factor,cx,HUD-128,message,2,0xffbd63);
+                }
+            }
+            let hint=if ready {"SPACE TO EXIT"} else {"EXIT LOCKED"};
             ui_center(frame,factor,cx,HUD-99,&control_hint(hint),2,0xfac8b5);
         } else if let Some(index)=sectors::panel_index(material)
             .filter(|&index|center_wall<=1.40 && plan.links[index].faces_panel(edge,dx,dy)) {
             let hint=match sectors::gate_state(g.map_progress.sector_gates,index) {
                 sectors::GateState::Locked=>format!("Open gate {} first",sectors::IDENTIFIERS[index-1]),
+                sectors::GateState::Ready if g.chapter==Chapter::SURVEY && !linear_campaign::reference_fixtures()
+                    && usize::from(g.map_progress.survey_markers)<=index => "Log the field bearing first".to_owned(),
                 sectors::GateState::Ready=>format!("{interact} - Open gate"),
                 sectors::GateState::Opening=>"Gate opening".to_owned(),
                 sectors::GateState::Open=>"Gate open".to_owned(),
@@ -378,7 +311,7 @@ pub(super) fn render_foreground(map:&Map,g:&Game,frame:&mut [u32],dark:bool,fact
             let hint=if sectors::gate_state(g.map_progress.sector_gates,index)==sectors::GateState::Opening {"Gate opening"}
                 else {"Find the matching lever"};
             render_gate_hint(frame,factor,index,plan.links[index].destination,hint);
-        } else if g.chapter==Chapter::ROOTS && roots::SHORTCUT_GATES.contains(&(edge.x as usize,edge.y as usize)) {
+        } else if g.chapter==Chapter::ROOTS && matches!(material,b'G'|b'Q') {
             let hint=if g.core {"Opening"} else {"Root Seed Required"};
             ui_rect(frame,factor,28,HUD-117,250,44,0x272326);
             ui_label(frame,factor,40,HUD-111,"Seed Shortcut",2,0xb2d9be);
@@ -432,40 +365,4 @@ fn render_gate_hint(frame:&mut [u32],factor:usize,index:usize,destination:&str,h
     ui_rect(frame,factor,28,HUD-117,width,44,0x272326);
     ui_label(frame,factor,40,HUD-111,&title,2,sectors::COLORS[index+1]);
     ui_label(frame,factor,40,HUD-92,hint,2,0xe2d6c3);
-}
-
-fn render_repeater(frame:&mut [u32],g:&Game,factor:usize,phase:f32) {
-    const SPRITE:&[u8;400*260*4]=include_bytes!("../assets/repeater-view.bgra");
-    let scale=factor as i32;
-    let stride=WIDTH*factor;
-    let bottom=HUD as i32*scale;
-    let recoil=((g.repeat_cd-0.09)/0.07).clamp(0.0,1.0);
-    let swap=if g.swap>SWAP_IN {(SWAP_TIME-g.swap)/SWAP_OUT} else {g.swap/SWAP_IN};
-    let left=stride as i32/2-266*scale+((g.lean*10.0+phase.sin()*g.gait*7.0)*scale as f32) as i32;
-    let top=bottom-246*scale+((swap*175.0-recoil*5.0)*scale as f32) as i32;
-    if g.repeat_cd>=0.119 {
-        const FLASH:&[u8;48*32*4]=include_bytes!("../assets/repeater-flash.bgra");
-        let flash_x=left+(266-24)*scale;
-        let flash_y=top+(113-16)*scale;
-        for y in flash_y.max(0)..(flash_y+32*scale).min(bottom) {
-            for x in flash_x.max(0)..(flash_x+48*scale).min(stride as i32) {
-                let i=(((y-flash_y)/scale) as usize*48+((x-flash_x)/scale) as usize)*4;
-                if FLASH[i+3]>=150 {
-                    frame[y as usize*stride+x as usize]=rgb(FLASH[i+2] as u32,FLASH[i+1] as u32,FLASH[i] as u32);
-                }
-            }
-        }
-    }
-    for y in top.max(0)..bottom.min(top+260*scale) {
-        for x in left.max(0)..(stride as i32).min(left+400*scale) {
-            let i=(((y-top)/scale) as usize*400+((x-left)/scale) as usize)*4;
-            if SPRITE[i+3]>=150 {
-                let glow=(recoil*27.0) as u32;
-                frame[y as usize*stride+x as usize]=rgb(
-                    (SPRITE[i+2] as u32+glow).min(255),
-                    (SPRITE[i+1] as u32+glow/2).min(255),
-                    SPRITE[i] as u32);
-            }
-        }
-    }
 }

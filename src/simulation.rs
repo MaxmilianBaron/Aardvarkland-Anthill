@@ -1,3 +1,4 @@
+use crate::{linear_campaign, distance, visible};
 use super::{automap, audio::Sound, combat::Tool, world::Map, Game};
 use std::time::Duration;
 
@@ -43,13 +44,59 @@ impl InputFrame {
 }
 
 impl Game {
+    // Approaching with forward still held should not close a panel or walk past it.
+    fn read_instrument(&mut self, input: &InputFrame) -> bool {
+        let back = input.forward < -0.1;
+        let axis = (input.turn + input.strafe).clamp(-1.0, 1.0);
+        let progress = &mut self.map_progress;
+        if let Some(selected) = progress.workshop.selected {
+            if back {
+                progress.workshop.close();
+            } else {
+                progress.workshop.choose(axis, input.mouse_turn);
+                if input.interact { self.workshop_input(selected); }
+            }
+        } else if progress.pumps.active {
+            if back {
+                progress.pumps.close();
+            } else {
+                progress.pumps.select(axis, input.mouse_turn);
+                if input.interact { self.operate_pump(linear_campaign::pumps::Bank::Meter); }
+            }
+        } else if progress.tuner.active() {
+            if back {
+                progress.tuner.close();
+            } else {
+                progress.tuner.turn(axis * STEP * 0.42 + input.mouse_turn * 0.28);
+                if input.interact { self.lock_transmitter(); }
+            }
+        } else if let Some(reading) = progress.reading {
+            if back || !reading.in_range(self.pos) {
+                progress.reading = None;
+            } else {
+                self.angle = (self.angle + input.mouse_turn + axis * STEP * 1.55)
+                    .rem_euclid(std::f32::consts::TAU);
+                if input.interact { self.log_bearing(reading); }
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+
     pub(super) fn step_player(&mut self,base:&Map,input:InputFrame) {
         if self.finished || self.loadout.hp==0 {return;}
+        if input.interact || self.is_resting() { self.fire_buffer = 0; }
         if self.is_resting() {
             self.step_rest(input.interact);
             return;
         }
         let level=self.level(base);
+        if self.read_instrument(&input) {
+            self.fire_buffer = 0;
+            self.finish_step(&level, STEP);
+            return;
+        }
         self.angle=(self.angle+input.mouse_turn+input.turn*STEP*2.0)
             .rem_euclid(std::f32::consts::TAU);
         self.move_player(&level,input.forward,input.strafe,input.sprint,STEP);
@@ -57,10 +104,24 @@ impl Game {
         if input.interact && self.sit_by_hearth(&level) {return;}
         if let Some(tool)=input.equip {self.equip(tool);}
         if input.interact {
-            self.use_control(&level);
+            let reheat = input.sprint && self.chapter==crate::Chapter::Foundry
+                && linear_campaign::vest_foundry::facing(self,crate::trace(&level,self.pos,self.angle.cos(),self.angle.sin(),self.core,|_,_,_|{}))
+                && self.map_progress.vest_job.retry(self.time);
+            if reheat {self.sound=Some(Sound::Mechanism);} else {self.use_control(&level);}
             if self.finished { return; }
         }
-        if input.fire_press || input.fire_hold {self.attack(&level);}
+        let panel = self.map_progress.workshop.selected.is_some() || self.map_progress.pumps.active
+            || self.map_progress.tuner.active() || self.map_progress.reading.is_some();
+        if panel || self.swap > 0.0 || !self.has_ammo(self.loadout.tool) {
+            self.fire_buffer = 0;
+        } else {
+            // Remember one tap for up to five ticks. Holding fire never queues an extra shot.
+            if input.fire_press { self.fire_buffer = 6; }
+            if input.fire_hold || self.fire_buffer > 0 {
+                self.attack(&level);
+                self.fire_buffer = self.fire_buffer.saturating_sub(1);
+            }
+        }
         self.finish_step(&level,STEP);
         self.equip_loaded_weapon();
     }
@@ -68,13 +129,28 @@ impl Game {
     pub(super) fn finish_step(&mut self,level:&Map,dt:f32) {
         if self.finished { return; }
         self.tick_world(level,dt);
-        if self.loadout.hp>0 {self.objective();}
+        if self.loadout.hp>0 {
+            self.objective();
+            self.finish_workshop_job();
+            self.map_progress.vest_job.tick(self.time);
+            self.map_progress.tuner.advance(dt);
+            if let Some(reading)=&mut self.map_progress.reading {reading.listen(self.angle,dt);}
+        }
     }
 
     pub(super) fn tick_world(&mut self,map:&Map,dt:f32) {
         let hp_before=self.loadout.hp;
         automap::survey(map,&mut self.survey,self.pos,self.angle,self.core);
         if self.loadout.hp>0 && !self.finished { self.time+=dt; }
+        if !linear_campaign::reference_fixtures() && self.inscription_at.is_none() {
+            let mark=linear_campaign::mission(self.chapter).inscription;
+            if distance(self.pos,mark)<3.0 && visible(map,self.pos,mark,self.core) {
+                self.inscription_at=Some(self.time);
+            }
+        }
+        if self.map_progress.reading.is_some_and(|r| !r.in_range(self.pos)) {
+            self.map_progress.reading = None;
+        }
         self.tick_combat_timers(dt);
         let standing=self.tick_movers(map,dt);
         // Move existing projectiles before enemies can launch new ones.
@@ -87,7 +163,8 @@ impl Game {
     }
 
     fn tick_movers(&mut self,map:&Map,dt:f32)->f32 {
-        self.map_progress.tick_doors(self.chapter.definition(), self.core, dt);
+        let unlock = if self.chapter == crate::Chapter::Relay && !linear_campaign::reference_fixtures() { self.map_progress.relay_crystal_at.is_some() } else { self.core };
+        self.map_progress.tick_doors(self.chapter.definition(), unlock, dt);
         let aboard=self.on_lift();
         let centered=self.centered_on_lift();
         let occupied=self.occupies_lift();
@@ -104,6 +181,27 @@ mod tests {
     use crate::{checkpoint::Checkpoint, combat::Acid, point, sectors};
     use crate::maps::Chapter;
     use crate::map_progress::OPEN_TIME;
+    #[test]
+    fn tap_near_recovery_fires_once_and_never_carries_over_a_swap() {
+        let map = Chapter::Foundry.layout();
+        let mut g = Chapter::Foundry.begin(None);
+        let ammo = g.loadout.ammo;
+        let tap = || InputFrame { fire_press: true, ..Default::default() };
+        g.pulse_cd = 3.0 * STEP;
+        g.step_player(&map,tap());
+        assert_eq!(g.loadout.ammo,ammo);
+        for _ in 0..28 { g.step_player(&map,InputFrame::default()); }
+        assert_eq!(g.loadout.ammo,ammo-1);
+        g.pulse_cd = 8.0 * STEP;
+        g.step_player(&map,tap());
+        for _ in 0..11 { g.step_player(&map,InputFrame::default()); }
+        assert_eq!(g.loadout.ammo,ammo-1);
+        g.pulse_cd = 2.0 * STEP;
+        g.step_player(&map,tap());
+        g.step_player(&map,InputFrame{equip:Some(Tool::Tongue),..Default::default()});
+        assert_eq!(g.fire_buffer,0);
+    }
+
     #[test]
     fn twenty_hz_and_sixty_hz_drive_the_same_simulation() {
         let map=Chapter::BURROW.layout();

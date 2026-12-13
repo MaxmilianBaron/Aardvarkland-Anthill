@@ -11,6 +11,7 @@ pub(super) struct Game {
     pub(super) chapter: Chapter,
     pub(super) core: bool,
     pub(super) objective_at: Option<f32>,
+    pub(super) inscription_at: Option<f32>,
     pub(super) collected: Vec<bool>,
     pub(super) survey: world::TileSet,
     pub(super) finished: bool,
@@ -31,12 +32,14 @@ pub(super) struct Game {
     pub(super) ants: Vec<Ant>,
     pub(super) active_ants: Vec<bool>,
     pub(super) wave_delay: f32,
+    pub(super) pressure_warning: Option<(usize,f32)>,
     pub(super) encounter_delay: f32,
     pub(super) blood: Vec<Blood>,
     pub(super) acid: Vec<Acid>,
     pub(super) tongue: f32,
     pub(super) pulse: f32,
     pub(super) pulse_cd: f32,
+    pub(super) fire_buffer: u8,
     pub(super) spit_cd: f32,
     pub(super) repeat_cd: f32,
     pub(super) rivet_reload: f32,
@@ -69,6 +72,7 @@ impl Game {
             chapter,
             core: false,
             objective_at: None,
+            inscription_at: None,
             collected: vec![false; map.pickups.len()],
             survey: world::TileSet::empty(),
             finished: false,
@@ -91,12 +95,14 @@ impl Game {
                 .chain(std::iter::repeat_n(false, chapter.foes() - map.spawns.len()))
                 .collect(),
             wave_delay: 0.0,
+            pressure_warning: None,
             encounter_delay: 0.0,
             blood: Vec::new(),
             acid: Vec::new(),
             tongue: 0.0,
             pulse: 0.0,
             pulse_cd: 0.0,
+            fire_buffer: 0,
             spit_cd: 0.0,
             repeat_cd: 0.0,
             rivet_reload: 0.0,
@@ -116,6 +122,9 @@ impl Game {
         }
     }
 
+    pub(super) fn sounds(&self)->[Option<Sound>;6] {
+        [self.sound,self.alert_sound,self.impact_sound,self.ant_sound,self.burrow_sound,self.player_sound]
+    }
     pub(super) fn take_sounds(&mut self)->[Option<Sound>;6] {
         [self.sound.take(),self.alert_sound.take(),self.impact_sound.take(),
          self.ant_sound.take(),self.burrow_sound.take(),self.player_sound.take()]
@@ -157,13 +166,16 @@ impl Game {
         let progress = &self.map_progress;
         let mut current=*map;
         definition.exit.door.clear_passage(&mut current, progress.door);
+        if self.chapter == Chapter::BURROW && linear_campaign::reference_fixtures() && self.door_open() {
+            for &(x, y) in forward_route::AMBER_SHORTCUT { current[y][x] = b'.'; }
+        }
         for (secret, (phase, _)) in definition.secrets.iter().zip(&progress.secret_progress) {
             secret.door.clear_passage(&mut current, *phase);
         }
-        if self.chapter==Chapter::SURVEY && self.map_progress.survey_gate>=OPEN_TIME {
+        if self.chapter==Chapter::SURVEY && linear_campaign::reference_fixtures() && self.map_progress.survey_gate>=OPEN_TIME {
             for &(x,y) in lost_survey::ARCHIVE_GATE { current[y][x]=b'.'; }
         }
-        if self.chapter==Chapter::SPILLWAY {
+        if self.chapter==Chapter::SPILLWAY && linear_campaign::reference_fixtures() {
             for (crossing, phase) in spillway::CROSSINGS.iter().zip(self.map_progress.spillway_gate) {
                 if phase>=OPEN_TIME {
                     for &(x,y) in crossing.tiles { current[y][x]=b'.'; }
@@ -176,6 +188,22 @@ impl Game {
             }
         }
         sectors::close(self.chapter,&mut current,progress.sector_gates,self.core);
+        if !linear_campaign::reference_fixtures() {
+            if let Some(((x,y),half)) = linear_campaign::mission(self.chapter).drawbridge {
+                let phase = match self.chapter {
+                    Chapter::Relay if progress.relay_crystal_at.is_some() => progress.core_gate,
+                    Chapter::Spillway => {
+                        linear_campaign::floodway::open_gallery(&mut current, progress.spillway_gate[0]);
+                        progress.spillway_gate[1]
+                    }
+                    _ => 0.0,
+                };
+                if phase < OPEN_TIME {
+                    let deck=map.floor_at(x as i32,y as i32)+1.55*(1.0-map_progress::sliding_motion(phase));
+                    current.set_floor_strip(x,y-half,y+half,deck);
+                }
+            }
+        }
         if !definition.burrow_mechanisms { return current; }
         burrow::ARMORY_GATE.clear_passage(&mut current, progress.armory_door);
         burrow::CACHE_GATE.clear_passage(&mut current, progress.cache_door);
@@ -226,11 +254,42 @@ impl Game {
         self.map_progress.lift.height()
     }
     pub(super) fn use_control(&mut self,map:&Map)->bool {
+        if let Some(reading) = self.map_progress.reading {
+            if reading.in_range(self.pos) {
+                self.log_bearing(reading);
+                return true;
+            }
+            self.map_progress.reading = None;
+        }
+        if self.map_progress.pumps.active { self.operate_pump(linear_campaign::pumps::Bank::Meter); return true; }
+        if self.map_progress.tuner.active() { self.lock_transmitter(); return true; }
         if self.use_exit(map) { return true; }
         let (sin,cos)=self.angle.sin_cos();
         let edge=trace(map,self.pos,cos,sin,self.core,|_,_,_|{});
-        if edge.distance>1.40 { return false; }
+        if let Some(bank) = linear_campaign::pumps::facing(self, edge) {
+            self.operate_pump(bank);
+            return true;
+        }
+        if let Some(station) = linear_campaign::workshop::facing(self, edge) {
+            self.workshop_input(station);
+            return true;
+        }
+        if linear_campaign::vest_foundry::facing(self, edge) {
+            self.work_at_furnace();
+            return true;
+        }
+        if edge.distance>linear_campaign::INSTRUMENT_REACH { return false; }
         let tile=(edge.x as usize,edge.y as usize);
+        let remote_instrument= !linear_campaign::reference_fixtures() && match self.chapter {
+            Chapter::Survey=>linear_campaign::markers().contains(&tile),
+            Chapter::Relay=>map[tile.1][tile.0]==linear_campaign::transmitter::MATERIAL,
+            _=>false,
+        };
+        if !remote_instrument && edge.distance>1.40 {return false;}
+        if self.chapter == Chapter::Relay && map[tile.1][tile.0] == linear_campaign::transmitter::MATERIAL {
+            self.map_progress.tuner.open();
+            return true;
+        }
         let plan=sectors::plan(self.chapter);
         if plan.exit.faces_panel(edge,cos,sin) {
             if self.can_depart() {
@@ -243,16 +302,26 @@ impl Game {
         }
         if let Some(index)=plan.links.iter().position(|link|link.faces_panel(edge,cos,sin)) {
             let state=sectors::gate_state(self.map_progress.sector_gates,index);
+            let needs_mark = self.chapter == Chapter::SURVEY && !linear_campaign::reference_fixtures()
+                && usize::from(self.map_progress.survey_markers) <= index;
+            if needs_mark {
+                self.sound = Some(Sound::Click);
+                return true;
+            }
             if state==sectors::GateState::Ready {
                 start_opening(&mut self.map_progress.sector_gates[index]);
                 self.sound=Some(Sound::Mechanism);
                 self.map_progress.sector_notice=Some((index,self.time+3.0));
+            }
+            if self.chapter == Chapter::BURROW && linear_campaign::reference_fixtures() && index == 2 && state != sectors::GateState::Locked
+                && self.chapter.definition().exit.ready(self) {
+                self.start_exit_door();
             } else if state==sectors::GateState::Locked {
                 self.sound=Some(Sound::Click);
             }
             return true;
         }
-        if self.chapter==Chapter::ROOTS && tile==roots::LOST_SURVEY_PANEL && self.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1 {
+        if self.chapter==Chapter::ROOTS && roots::is_survey_exit(tile) && self.map_progress.secret_progress[roots::LOST_SURVEY_SECRET].1 {
             if self.core && self.map_progress.survey_exit_prompt {
                 self.map_progress.survey_exit_prompt=false;
                 self.map_progress.secret_exit=true;
@@ -265,8 +334,13 @@ impl Game {
             return true;
         }
         if self.chapter==Chapter::SURVEY {
-            if let Some(index)=lost_survey::MARKERS.iter().position(|&marker|marker==tile) {
+            if let Some(index)=linear_campaign::markers().iter().position(|&marker|marker==tile) {
                 if index==usize::from(self.map_progress.survey_markers) {
+                    if !linear_campaign::reference_fixtures() {
+                        self.map_progress.reading = Some(linear_campaign::survey::Reading::new(index, self.pos));
+                        self.sound = Some(Sound::SurveyTone(index as u8));
+                        return true;
+                    }
                     self.map_progress.survey_markers+=1;
                     if self.map_progress.survey_markers==3 { self.map_progress.archive_opened_at=Some(self.time); }
                     self.sound=Some(Sound::SurveyTone(index as u8));
@@ -285,7 +359,7 @@ impl Game {
             }
         }
         if self.chapter==Chapter::SPILLWAY {
-            if let Some(index)=spillway::CROSSINGS.iter().position(|crossing|crossing.panel==tile) {
+            if let Some(index)=spillway::panel_index(tile) {
                 if start_opening(&mut self.map_progress.spillway_gate[index]) {
                     self.sound=Some(Sound::Mechanism);
                 }
@@ -323,7 +397,7 @@ impl Game {
         if self.map_progress.survey_exit_prompt {
             let edge=trace(map,self.pos,self.angle.cos(),self.angle.sin(),self.core,|_,_,_| {});
             self.map_progress.survey_exit_prompt=self.loadout.hp>0 && edge.distance<=1.40
-                && (edge.x as usize,edge.y as usize)==roots::LOST_SURVEY_PANEL;
+                && roots::is_survey_exit((edge.x as usize,edge.y as usize));
         }
     }
     pub(super) fn can_depart(&self)->bool {
