@@ -14,7 +14,9 @@ A single-player retro FPS set beneath Libertaria. Elara has gone missing on a su
 
 <h2><img src="media/readme/gameplay.svg" alt="Gameplay" width="960"></h2>
 
-[**Watch the v0.2.0 gameplay trailer (MP4)**](https://github.com/MaxmilianBaron/Aardvarkland-Anthill/releases/download/v0.2.0/Anthill-v0.2.0.mp4) · [What changed in v0.2.0](CHANGELOG.md#v020)
+https://github.com/user-attachments/assets/ed7ad95b-d884-46de-bb90-f010af9a7f34
+
+[What changed in v0.2.0](CHANGELOG.md#v020)
 
 Build the Riveter at the amber press. Cool your first vest at just the right moment for a spare repair plate. Deep in Whispering Roots, a workbench tangled in vines holds the parts for the Repeater.
 
